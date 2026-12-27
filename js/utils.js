@@ -1,0 +1,151 @@
+export const FONTS = [
+  'Cairo', 'Tajawal', 'Almarai', 'El Messiri',
+  'IBM Plex Sans Arabic', 'Reem Kufi', 'Changa', 'Readex Pro'
+];
+
+export const M = {
+  bankily: 'بنكيلي',
+  sedad: 'سداد',
+  masrvi: 'مصرفي',
+  cash: 'نقدًا'
+};
+
+export const L = {
+  draft: 'مسودة',
+  unpaid: 'مستحقة',
+  partial: 'مدفوعة جزئيًا',
+  paid: 'مدفوعة',
+  overdue: 'متأخرة'
+};
+
+export const PS = {
+  available: 'متاحة',
+  rented: 'مؤجرة',
+  stopped: 'متوقفة',
+  renewal: 'بانتظار التجديد'
+};
+
+export const CY = {
+  monthly: 'شهري',
+  weekly: 'أسبوعي',
+  campaign: 'حملة'
+};
+
+export const PAYK = {
+  phone: 'هاتف المحل',
+  address: 'العنوان',
+  bankily: 'بنكيلي',
+  sedad: 'السداد',
+  masrvi: 'مصرفي'
+};
+
+export const IMG_OK = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
+
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+export const day = n => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return d.toLocaleDateString('en-CA');
+};
+
+export const ym = () => day(0).slice(0, 7);
+
+export const sum = a => a.reduce((s, x) => s + Number(x || 0), 0);
+
+export const f = n => Number(n || 0).toLocaleString('en-US') + ' أوقية';
+
+export const waNum = n => {
+  const d = String(n || '').replace(/\D/g, '');
+  return d.length === 8 ? '222' + d : d;
+};
+
+export const wa = (n, t) => `https://wa.me/${waNum(n)}?text=${encodeURIComponent(t)}`;
+
+export const font = x => FONTS.includes(x) ? x : 'Tajawal';
+
+export const hex = x => /^#[0-9a-f]{6}$/i.test(x) ? x : '#888888';
+
+export function useFonts(d) {
+  if (!d) return;
+  for (const n of [font(d.heading_font), font(d.body_font)]) {
+    const id = 'f-' + n.replace(/ /g, '');
+    if (!document.getElementById(id)) {
+      document.head.insertAdjacentHTML(
+        'beforeend',
+        `<link id="${id}" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${n.replace(/ /g, '+')}:wght@400;700&display=swap">`
+      );
+    }
+  }
+}
+
+export const logoURL = d =>
+  IMG_OK.test(d?.logo_img || '')
+    ? d.logo_img
+    : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(d?.logo_svg || '');
+
+export const lum = h =>
+  parseInt(h.slice(1, 3), 16) * 0.3 +
+  parseInt(h.slice(3, 5), 16) * 0.59 +
+  parseInt(h.slice(5), 16) * 0.11;
+
+export const sat = h => {
+  const n = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  return Math.max(...n) - Math.min(...n);
+};
+
+export function pal(d) {
+  const c = (d?.colors || []).map(x => hex(x.hex)).sort((a, b) => lum(a) - lum(b));
+  const dk = c[0] || '#111111';
+  const lt = c[c.length - 1] || '#ffffff';
+  const ac = c.slice(1, -1).sort((a, b) => sat(b) - sat(a))[0] || dk;
+  return { dk, lt, ac };
+}
+
+export function toast(t) {
+  document.querySelectorAll('.toast').forEach(el => el.remove());
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.setAttribute('role', 'status');
+  d.textContent = t;
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 2500);
+}
+
+export function open_(h) {
+  const dlg = document.getElementById('dlg');
+  dlg.innerHTML = h + '<div class="row mt-2 noprint"><button type="button" onclick="dlg.close()">إغلاق</button></div>';
+  if (!dlg.open) dlg.showModal();
+}
+
+export function fail(e) {
+  open_(`<h2>لم تكتمل العملية</h2><p dir="auto" class="overdue">${esc(e?.message || e)}</p>`);
+}
+
+export function ok(r) {
+  if (r?.error) throw r.error;
+  return r?.data;
+}
+
+export function cycleTheme() {
+  const cur = localStorage.getItem('rawaj_theme') || 'auto';
+  const next = cur === 'auto' ? 'dark' : cur === 'dark' ? 'light' : 'auto';
+  if (next === 'auto') {
+    localStorage.removeItem('rawaj_theme');
+    document.documentElement.removeAttribute('data-theme');
+    toast('المظهر: تلقائي حسب النظام');
+  } else {
+    localStorage.setItem('rawaj_theme', next);
+    document.documentElement.setAttribute('data-theme', next);
+    toast(next === 'dark' ? 'تم تفعيل الوضع الداكن' : 'تم تفعيل الوضع الفاتح');
+  }
+}
+
+export const opts = (a, sel) =>
+  a.map((t, i) => `<option value="${i}" ${String(i) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
+
+export const kv = (o, sel) =>
+  Object.entries(o).map(([k, t]) => `<option value="${k}" ${k == sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+
+export const head = (t, fn, l) =>
+  `<div class="row" style="margin:6px 0 14px"><h2 style="margin:0">${t}</h2>${fn ? `<button class="p" onclick="${fn}">${l}</button>` : ''}</div>`;

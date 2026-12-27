@@ -1,0 +1,128 @@
+import { S, clientName, pst, run } from '../state.js';
+import { esc, f, PS, CY, open_, ok, opts, kv, head } from '../utils.js';
+
+export function pages() {
+  if (!S.ADM) {
+    return `
+      ${head('الخدمات والمنتجات (' + S.P.length + ')', 'itemForm()', '+ إضافة خدمة')}
+      ${S.P.length
+        ? S.P.map((p, i) => `
+            <div class="card item">
+              <div class="row">
+                <div>
+                  <strong style="font-size:17px">${esc(p.name)}</strong>
+                  ${p.cat ? `<div class="mut">${esc(p.cat)}</div>` : ''}
+                </div>
+                <div class="row-start">
+                  <strong style="color:var(--pri)">${f(p.price)}</strong>
+                  <button class="sm" onclick="itemForm(${i})">تعديل</button>
+                </div>
+              </div>
+            </div>
+          `).join('')
+        : '<div class="card empty"><b>لا توجد خدمات أو منتجات</b>أضف خدماتك لتسهيل إنشاء الفواتير بسرعة.</div>'
+      }
+    `;
+  }
+
+  const filtered = S.P.map((p, i) => ({ p, i })).filter(({ p }) => S.svcFilter === 'all' || pst(p) === S.svcFilter);
+  return `
+    ${head('الصفحات (' + S.P.length + ')', 'pageForm()', '+ صفحة جديدة')}
+    <div class="filter-bar">
+      <button class="filter-pill ${S.svcFilter === 'all' ? 'on' : ''}" onclick="S.svcFilter='all';render()">الكل (${S.P.length})</button>
+      ${Object.entries(PS).map(([k, label]) => `
+        <button class="filter-pill ${S.svcFilter === k ? 'on' : ''}" onclick="S.svcFilter='${k}';render()">${label}</button>
+      `).join('')}
+    </div>
+    ${filtered.length
+      ? filtered.map(({ p, i }) => `
+          <div class="card item">
+            <div class="row">
+              <strong style="font-size:17px">${esc(p.name)}</strong>
+              <span class="tag ${pst(p) === 'renewal' ? 'overdue' : pst(p) === 'rented' ? 'paid' : ''}">${PS[pst(p)]}</span>
+            </div>
+            <div class="mut">${esc(p.cat)} · ${f(p.price)} · ${CY[p.cycle] || ''}${p.client !== '' ? ' · ' + esc(clientName(p.client)) : ''}${p.end ? ' · تنتهي ' + p.end : ''}</div>
+            <div class="row mt-2">
+              <span>${/^https:\/\//.test(p.url) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(p.url)}">فتح الصفحة</a>` : ''}</span>
+              <button class="sm" onclick="pageForm(${i})">تعديل</button>
+            </div>
+          </div>
+        `).join('')
+      : '<div class="card empty"><b>لا توجد صفحات مطابقة</b></div>'
+    }
+  `;
+}
+
+export function itemForm(i) {
+  const p = S.P[i] || { name: '', price: '', cat: '' };
+  open_(`
+    <h2>${S.P[i] ? 'تعديل الخدمة / المنتج' : 'خدمة أو منتج جديد'}</h2>
+    <form onsubmit="saveItem(event,${i ?? -1})">
+      <label>الاسم <input name="name" required value="${esc(p.name)}"></label>
+      <label>السعر الافتراضي <input name="price" type="number" min="0" step="0.01" required value="${p.price}"></label>
+      <label>التصنيف (اختياري) <input name="cat" placeholder="مثال: تصميم، تسويق، استشارة" value="${esc(p.cat || '')}"></label>
+      <button class="p mt-1" style="width:100%">حفظ</button>
+    </form>
+  `);
+}
+
+export function saveItem(e, i) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  const row = { workspace_id: S.WS, name: x.name.trim(), default_price: +x.price, category: (x.cat || '').trim() };
+  run(async () => {
+    if (S.DEMO) {
+      if (i < 0) S.P.push({ id: 'p-' + Date.now(), name: row.name, price: row.default_price, cat: row.category, url: '', cycle: 'campaign', status: 'available', client: '', end: '' });
+      else Object.assign(S.P[i], { name: row.name, price: row.default_price, cat: row.category });
+      return;
+    }
+    ok(await (i < 0 ? S.db.from('services_or_pages').insert(row) : S.db.from('services_or_pages').update(row).eq('id', S.P[i].id)));
+  });
+}
+
+export function pageForm(i) {
+  const p = S.P[i] || { name: '', url: '', cat: '', price: '', cycle: 'monthly', status: 'available', client: '', end: '' };
+  open_(`
+    <h2>${S.P[i] ? 'تعديل الصفحة' : 'صفحة جديدة'}</h2>
+    <form onsubmit="savePage(event,${i ?? -1})">
+      <label>الاسم <input name="name" required value="${esc(p.name)}"></label>
+      <label>الرابط <input name="url" type="url" dir="ltr" value="${esc(p.url)}"></label>
+      <label>التصنيف <input name="cat" value="${esc(p.cat)}"></label>
+      <label>السعر الافتراضي <input name="price" type="number" min="0" required value="${p.price}"></label>
+      <label>دورة الفوترة <select name="cycle">${kv(CY, p.cycle)}</select></label>
+      <label>الحالة <select name="status">${kv(PS, p.status)}</select></label>
+      <label>العميل <select name="client"><option value="">بلا عميل</option>${opts(S.C.map(c => c[0]), p.client)}</select></label>
+      <label>نهاية الفترة <input name="end" type="date" value="${p.end}"></label>
+      <p id="err" class="overdue"></p>
+      <button class="p mt-1" style="width:100%">حفظ الصفحة</button>
+    </form>
+  `);
+}
+
+export function savePage(e, i) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  x.price = +x.price;
+  if ((x.status === 'rented' || x.status === 'renewal') && x.client === '') {
+    e.target.querySelector('#err').textContent = 'اختر العميل لصفحة مؤجرة.';
+    return;
+  }
+  if (x.status === 'available') {
+    x.client = '';
+    x.end = '';
+  } else if (x.client !== '') {
+    x.client = +x.client;
+  }
+  const row = {
+    workspace_id: S.WS,
+    name: x.name,
+    url: x.url,
+    category: x.cat,
+    default_price: x.price,
+    cycle: x.cycle,
+    status: x.status,
+    client_id: x.client === '' ? null : S.C[x.client][4],
+    period_end: x.end || null
+  };
+  run(async () => ok(await (i < 0 ? S.db.from('services_or_pages').insert(row) : S.db.from('services_or_pages').update(row).eq('id', S.P[i].id))));
+}

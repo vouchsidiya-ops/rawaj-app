@@ -1,0 +1,353 @@
+import { S, isPro, run, resetApp } from '../state.js';
+import { esc, f, L, FONTS, PAYK, IMG_OK, font, hex, logoURL, open_, fail, ok, head, toast } from '../utils.js';
+import { applyBrand } from './studio.js';
+
+const row = (t, fn, x = '‹') => `<button onclick="${fn}"><span>${t}</span><span class="mut">${x}</span></button>`;
+
+export function more() {
+  const curTheme = localStorage.getItem('rawaj_theme') === 'dark' ? 'داكن' : localStorage.getItem('rawaj_theme') === 'light' ? 'فاتح' : 'تلقائي';
+  return `
+    <h2>المزيد والإعدادات</h2>
+    <div class="menu">
+      ${row('التقارير والمصروفات', 'go(7)')}
+      ${row('صورة الحساب والهوية البصرية', 'brandForm()')}
+      ${row('بيانات المحل وحسابات الدفع', 'bizForm()')}
+      ${row(S.ADM ? 'الصفحات' : 'الخدمات والمنتجات', 'go(2)')}
+      ${row('الباقات', 'plans()', S.ADM ? '‹' : S.PLAN === 'pro' ? 'احترافية' : 'أساسية')}
+      ${row('المظهر (الوضع الفاتح / الداكن)', 'cycleTheme();render()', curTheme)}
+      ${row('نسخ احتياطي للبيانات (JSON)', 'exportBackup()')}
+      ${S.ADM ? row('حسابات العملاء', 'go(4)') + row('الإعدادات ومفتاح الذكاء الاصطناعي', 'settings()') : ''}
+      ${!S.DEMO ? row('تغيير كلمة السر', 'passForm()') : ''}
+      ${row(S.DEMO ? 'الخروج من المعاينة التجريبية' : 'تسجيل الخروج', S.DEMO ? 'exitDemo()' : 'logout()')}
+    </div>
+  `;
+}
+
+export function exportBackup() {
+  const data = {
+    exported_at: new Date().toISOString(),
+    business: S.BIZ,
+    transfer_accounts: S.BZ,
+    brand: S.BR,
+    clients: S.C,
+    services: S.P,
+    invoices: S.V,
+    expenses: S.EX
+  };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  a.download = `rawaj-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  toast('تم تنزيل النسخة الاحتياطية');
+}
+
+export function plans() {
+  const n = (S.SET.whatsapp || '').replace(/\D/g, '');
+  open_(`
+    <h2>الباقات</h2>
+    <div class="card plan">
+      <b>الأساسية</b>
+      <p>فواتير متعددة البنود وعملاء وخدمات<br>متابعة الدفعات والمتأخرات<br>إرسال الفاتورة وكشف الحساب عبر واتساب</p>
+    </div>
+    <div class="card plan pro">
+      <b>الاحترافية</b>
+      ${S.SET.pro_price ? `<p>${esc(S.SET.pro_price)}</p>` : ''}
+      <p>كل ما في الأساسية<br>وكيل ذكاء اصطناعي يبني هوية بصرية كاملة<br>40 رسالة للوكيل كل شهر</p>
+      ${!isPro() && n
+        ? `<a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n.length === 8 ? '222' + n : n}?text=${encodeURIComponent('أريد الترقية إلى الباقة الاحترافية لحساب ' + S.BIZ)}">اطلب الترقية</a>`
+        : !isPro()
+          ? '<p class="mut">تواصل مع رواج للترقية.</p>'
+          : '<span class="tag paid">مفعّلة حاليًا</span>'
+      }
+    </div>
+  `);
+}
+
+export function bizForm() {
+  open_(`
+    <h2>بيانات المحل وحسابات الدفع</h2>
+    <p class="mut">تظهر على الفاتورة المطبوعة وفي رسائل واتساب.</p>
+    <form onsubmit="saveBiz(event)">
+      ${Object.entries(PAYK).map(([k, l]) => `<label>${l}<input name="${k}" maxlength="80" value="${esc(S.BZ[k] || '')}"></label>`).join('')}
+      <button class="p mt-1" style="width:100%">حفظ</button>
+    </form>
+    ${S.BR ? '<p class="mt-2"><button class="danger" onclick="applyBrand(null)">إزالة الهوية من الحساب والفواتير</button></p>' : ''}
+  `);
+}
+
+export function saveBiz(e) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  run(async () => {
+    if (S.DEMO) {
+      S.BZ = x;
+      return;
+    }
+    ok(await S.db.from('workspaces').update({ transfer_accounts: x }).eq('id', S.WS));
+  });
+}
+
+export function brandForm() {
+  const c = (S.BR?.colors || []).map(x => hex(x.hex));
+  S.UP = IMG_OK.test(S.BR?.logo_img || '') ? S.BR.logo_img : null;
+  open_(`
+    <h2>صورة الحساب والهوية البصرية</h2>
+    <p class="mut">تظهر في حسابك وعلى فواتيرك.</p>
+    <form onsubmit="saveBrand(event)">
+      <p style="text-align:center"><img id="pv" class="pv" alt="معاينة الشعار" src="${S.BR ? logoURL(S.BR) : ''}" ${S.BR ? '' : 'hidden'}></p>
+      <label>الشعار أو صورة الحساب <input type="file" accept="image/png,image/jpeg,image/webp" onchange="pickLogo(this)"></label>
+      <label>اسم البراند <input name="name" required maxlength="40" value="${esc(S.BR?.name || S.BIZ)}"></label>
+      <label>العبارة التعريفية (اختياري) <input name="slogan" maxlength="60" value="${esc(S.BR?.slogan || '')}"></label>
+      <div class="grid grid-2" style="margin-top:0">
+        <label>اللون الرئيسي <input name="c1" type="color" value="${c[0] || '#0b3a46'}"></label>
+        <label>اللون الثانوي <input name="c2" type="color" value="${c[1] || '#f5a623'}"></label>
+      </div>
+      <label>الخط <select name="font">${FONTS.map(x => `<option ${x === font(S.BR?.heading_font) ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <p id="err" class="overdue"></p>
+      <button class="p mt-1" style="width:100%">حفظ</button>
+    </form>
+    ${S.BR ? '<p class="mt-2"><button class="danger" onclick="applyBrand(null)">إزالة الهوية</button></p>' : ''}
+  `);
+}
+
+export async function pickLogo(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const box = input.form.querySelector('#err');
+  const u = URL.createObjectURL(file);
+  const im = new Image();
+  im.src = u;
+  try {
+    await im.decode();
+    const k = Math.min(1, 400 / Math.max(im.width, im.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(im.width * k));
+    c.height = Math.max(1, Math.round(im.height * k));
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    let d = c.toDataURL('image/png');
+    if (d.length > 250000) {
+      const g = c.getContext('2d');
+      g.globalCompositeOperation = 'destination-over';
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      d = c.toDataURL('image/jpeg', 0.85);
+    }
+    S.UP = d;
+    const pv = input.form.querySelector('#pv');
+    pv.src = d;
+    pv.hidden = false;
+    box.textContent = '';
+  } catch (_) {
+    box.textContent = 'تعذّر قراءة الصورة. اختر صورة PNG أو JPG.';
+  } finally {
+    URL.revokeObjectURL(u);
+  }
+}
+
+export function saveBrand(e) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  const box = e.target.querySelector('#err');
+  if (!S.UP && !S.BR?.logo_svg) {
+    box.textContent = 'اختر صورة الشعار أولًا.';
+    return;
+  }
+  applyBrand({
+    name: x.name.trim(),
+    slogan: x.slogan.trim(),
+    logo_svg: S.UP ? '' : S.BR.logo_svg,
+    logo_img: S.UP || '',
+    colors: [{ hex: x.c1 }, { hex: x.c2 }, { hex: '#ffffff' }],
+    heading_font: x.font,
+    body_font: x.font
+  });
+}
+
+/* Admin Panel */
+export async function reloadSet() {
+  try {
+    const r = await S.db.from('app_settings').select('*');
+    if (!r.error && r.data?.[0]) S.SET = r.data[0];
+  } catch (_) {}
+}
+
+export function settings() {
+  open_(`
+    <h2>إعدادات الباقة</h2>
+    <form onsubmit="saveSettings(event)">
+      <label>سعر الباقة الاحترافية <input name="price" value="${esc(S.SET.pro_price)}" placeholder="مثال: المبلغ شهريًا"></label>
+      <label>رقم واتساب لطلبات الترقية <input name="wa" dir="ltr" inputmode="tel" value="${esc(S.SET.whatsapp)}"></label>
+      <button class="p">حفظ</button>
+    </form>
+    <h2>مفتاح الذكاء الاصطناعي</h2>
+    <p class="mut">${S.SET.has_key ? 'المفتاح الحالي محفوظ في Vault ولا يمكن عرضه. لاستبداله الصق مفتاحًا جديدًا كاملًا هنا.' : 'الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) كاملًا بدون مسافات.'}</p>
+    <form onsubmit="saveKey(event)">
+      <label>مفتاح API <input name="k" type="password" dir="ltr" minlength="20" autocomplete="off" required></label>
+      <p id="err" class="overdue"></p>
+      <button class="p">حفظ المفتاح</button>
+    </form>
+  `);
+}
+
+export async function saveSettings(e) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  try {
+    ok(await S.db.rpc('admin_save_settings', x));
+    await reloadSet();
+    open_('<p class="paid">تم الحفظ.</p>');
+  } catch (err) {
+    document.getElementById('dlg').close();
+    fail(err);
+  }
+}
+
+export async function saveKey(e) {
+  e.preventDefault();
+  const k = e.target.k.value.trim();
+  const box = e.target.querySelector('#err');
+  const err = m => { if (box) box.textContent = m; else fail(m); };
+  if (/\s/.test(k)) return err('المفتاح فيه مسافات أو سطور — انسخه كاملًا بدون مسافات.');
+  if (!/^(AQ\.|AIza|sk-ant-)/.test(k) || k.length < 30) return err('المفتاح غير مكتمل أو غير صالح.');
+  try {
+    ok(await S.db.rpc('admin_set_ai_key', { k }));
+    await reloadSet();
+    window.render();
+    open_('<p class="paid">حُفظ المفتاح. جرّب الوكيل من تبويب «الهوية».</p>');
+  } catch (err) {
+    document.getElementById('dlg').close();
+    fail(err);
+  }
+}
+
+export async function loadAcc() {
+  S.A = ok(await S.db.rpc('admin_accounts'));
+  window.render();
+}
+
+export function accounts() {
+  return head('حسابات العملاء', 'accForm()', '+ حساب عميل') + (
+    S.A.map((a, i) => `
+      <div class="card item">
+        <div class="row">
+          <strong style="font-size:17px">${esc(a.name)}</strong>
+          <span class="tag ${a.active ? 'paid' : 'overdue'}">${a.active ? 'مفعّل' : 'موقوف'}</span>
+        </div>
+        <div class="mut"><bdi>${esc(a.email)}</bdi><br>العملاء ${a.clients} · الفواتير ${a.invoices} · المحصّل ${f(+a.collected || 0)} · المتبقي ${f(+a.remaining || 0)}</div>
+        <div class="row-start mt-2">
+          <button class="sm" onclick="detail(${i})">معاينة</button>
+          <button class="sm" onclick="linkForm(${i})">إرسال رابط</button>
+          <button class="sm" onclick="setPlan(${i})">${a.plan === 'pro' ? 'إرجاع للأساسية' : 'ترقية للاحترافية'}</button>
+          <button class="sm" onclick="resetForm(${i})">كلمة سر</button>
+          <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? 'إيقاف' : 'تفعيل'}</button>
+        </div>
+      </div>
+    `).join('') || '<p class="mut">لا توجد حسابات عملاء بعد.</p>'
+  );
+}
+
+export async function setPlan(i) {
+  try {
+    ok(await S.db.rpc('admin_set_plan', { w: S.A[i].workspace_id, p: S.A[i].plan === 'pro' ? 'basic' : 'pro' }));
+    await loadAcc();
+  } catch (e) { fail(e); }
+}
+
+export async function toggle(i) {
+  try {
+    ok(await S.db.rpc('admin_set_active', { w: S.A[i].workspace_id, a: !S.A[i].active }));
+    await loadAcc();
+  } catch (e) { fail(e); }
+}
+
+export async function detail(i) {
+  try {
+    const d = ok(await S.db.rpc('admin_account_detail', { w: S.A[i].workspace_id }));
+    open_(`
+      <h2>${esc(S.A[i].name)}</h2>
+      <h3>العملاء</h3>
+      <table>${(d.clients || []).map(c => `<tr><td>${esc(c.name)}</td><td><bdi>${esc(c.whatsapp || '')}</bdi></td></tr>`).join('') || '<tr><td>لا يوجد</td></tr>'}</table>
+      <h3>الفواتير</h3>
+      <table>${(d.invoices || []).map(v => `<tr><td>${esc(v.number)} · ${esc(v.client)}<div class="mut">${L[v.status]}</div></td><td>${f(+v.total)}<div class="mut">المتبقي ${f(+v.remaining)}</div></td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
+      <h3>الخدمات</h3>
+      <table>${(d.services || []).map(x => `<tr><td>${esc(x.name)}</td><td>${f(+x.price)}</td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
+      <h3>الدفعات</h3>
+      <table>${(d.payments || []).map(x => `<tr><td>${esc(x.number)} · ${x.date}</td><td>${f(+x.amount)}</td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
+    `);
+  } catch (e) { fail(e); }
+}
+
+const pw = '<label>كلمة السر (8 أحرف على الأقل)<input name="password" type="password" dir="ltr" minlength="8" autocomplete="off" required></label><p id="err" class="overdue"></p>';
+
+export function accForm() {
+  open_(`<h2>حساب عميل جديد</h2><form onsubmit="adminCall(event,{action:'create'})"><label>اسم المحل<input name="name" required></label><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required></label><label>البريد<input name="email" type="email" dir="ltr" required></label>${pw}<button class="p">إنشاء الحساب</button></form>`);
+}
+
+export function resetForm(i) {
+  open_(`<h2>كلمة سر جديدة: ${esc(S.A[i].name)}</h2><form onsubmit="adminCall(event,{action:'password',user_id:'${S.A[i].user_id}',email:'${esc(S.A[i].email)}'})"><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required></label>${pw}<button class="p">حفظ</button></form>`);
+}
+
+export async function invite(email, waNumStr, password) {
+  const r = await S.db.functions.invoke('admin-users', { body: { action: 'link', email } });
+  const link = location.origin + location.pathname;
+  let n = waNumStr.replace(/\D/g, '');
+  if (n.length === 8) n = '222' + n;
+  if (r.error) {
+    const msg0 = `السلام عليكم، حسابك في رواج جاهز.\nادخل من هنا: ${link}\nالبريد: ${email}` + (password ? `\nكلمة السر: ${password}\nغيّرها بعد الدخول.` : '');
+    return open_(`<p class="overdue">تعذّر إنشاء الرابط المباشر. ستحوي الرسالة بيانات الدخول فقط.</p><p><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg0)}">إرسال عبر واتساب</a></p>`);
+  }
+  const t = r.data && r.data.token;
+  const msg = `السلام عليكم، حسابك في رواج جاهز.` + (t ? `\nادخل مباشرة:\n${link}#t=${t}\n` : '') + `\nوفي أي وقت: ${link}\nالبريد: ${email}` + (password && !t ? `\nكلمة السر: ${password}` : '');
+  open_(`<p class="paid">جاهز للإرسال.</p><p><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg)}">إرسال عبر واتساب</a></p>`);
+}
+
+export function linkForm(i) {
+  open_(`<h2>إرسال رابط دخول: ${esc(S.A[i].name)}</h2><form onsubmit="event.preventDefault();invite(S.A[${i}].email,this.wa.value)"><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required></label><button class="p">تجهيز الرابط</button></form>`);
+}
+
+export async function adminCall(e, extra) {
+  e.preventDefault();
+  if (S.busy) return;
+  S.busy = true;
+  const form = e.target;
+  const box = form.querySelector('#err');
+  box.textContent = 'جارٍ التنفيذ…';
+  try {
+    const x = { ...Object.fromEntries(new FormData(form)), ...extra };
+    const r = await S.db.functions.invoke('admin-users', { body: x });
+    if (r.error) {
+      let m = r.error.message;
+      try { m = (await r.error.context.json()).error || m; } catch (_) {}
+      box.textContent = m;
+      return;
+    }
+    try {
+      await loadAcc();
+      await invite(x.email.trim(), x.wa, x.password);
+    } catch (err) {
+      box.textContent = 'تم إنشاء الحساب، لكن تعذّر إرسال الرابط: ' + (err.message || err);
+    }
+  } finally {
+    S.busy = false;
+  }
+}
+
+export function passForm() {
+  open_(`<h2>تغيير كلمة السر</h2><form onsubmit="savePass(event)"><label>كلمة السر الجديدة<input name="a" type="password" dir="ltr" minlength="8" autocomplete="new-password" required></label><label>أعد كتابتها<input name="b" type="password" dir="ltr" minlength="8" autocomplete="new-password" required></label><p id="err" class="overdue"></p><button class="p">حفظ</button></form>`);
+}
+
+export async function savePass(e) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  const box = e.target.querySelector('#err');
+  if (x.a !== x.b) { box.textContent = 'الكلمتان غير متطابقتين.'; return; }
+  const r = await S.db.auth.updateUser({ password: x.a });
+  if (r.error) { box.textContent = r.error.message; return; }
+  open_('<p class="paid">تم تغيير كلمة السر.</p>');
+}
+
+export async function logout() {
+  if (S.db) await S.db.auth.signOut();
+  resetApp();
+  window.login();
+}

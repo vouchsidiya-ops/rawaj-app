@@ -1,0 +1,344 @@
+import { S, isPro, load } from '../state.js';
+import { esc, font, hex, useFonts, logoURL, lum, pal, open_, fail, ok, toast } from '../utils.js';
+
+const CHIPS = [
+  'اكتب منشورًا لعرض جديد',
+  'خطة منشورات لأسبوع',
+  'ردود جاهزة على أسئلة الزبائن',
+  'اقترح شعارًا مختلفًا تمامًا'
+];
+
+export function mockups(d) {
+  const p = pal(d);
+  const h = `font-family:'${font(d.heading_font)}'`;
+  const m = (cls = '') => `<span class="mk ${cls}"><img alt="" src="${logoURL(d)}"></span>`;
+  const lock = (bg, fg) => `
+    <div class="lock" style="background:${bg};color:${fg}">
+      ${m()}
+      <div>
+        <b style="${h}">${esc(d.name || '')}</b>
+        <small>${esc(d.slogan || '')}</small>
+      </div>
+    </div>
+  `;
+
+  return `
+    ${lock(p.lt, p.dk)}
+    ${lock(p.dk, p.lt)}
+    <h2>على أرض الواقع</h2>
+    <div class="mocks">
+      <div class="bcard" style="background:${p.dk};color:${p.lt}">
+        ${m('s')}
+        <b style="${h}">${esc(d.name || '')}</b>
+        <small>${esc(S.BZ.phone || 'رقم المحل')}</small>
+        <i style="background:${p.ac}"></i>
+      </div>
+      <div class="post" style="background:${p.ac};color:${lum(p.ac) > 140 ? p.dk : p.lt}">
+        ${m()}
+        <b style="${h}">${esc(d.slogan || '')}</b>
+        <small>${esc(d.name || '')}</small>
+      </div>
+    </div>
+    <div class="ava" style="background:${p.lt}">
+      <img alt="صورة الحساب" src="${logoURL(d)}">
+    </div>
+    <p class="mut">صورة الحساب</p>
+  `;
+}
+
+export function board(d) {
+  useFonts(d);
+  return `
+    <div class="board" style="font-family:'${font(d.body_font)}'">
+      ${mockups(d)}
+      <h2>الألوان (اضغط للنسخ)</h2>
+      <div class="sw">
+        ${(d.colors || []).map(c => {
+          const h = hex(c.hex);
+          return `<button style="background:${h};color:${lum(h) > 140 ? '#000' : '#fff'}" onclick="navigator.clipboard.writeText('${h}');toast('تم نسخ ${h}')">${esc(c.name || '')}<br><bdi>${h}</bdi></button>`;
+        }).join('')}
+      </div>
+      ${d.story ? `<p>${esc(d.story)}</p>` : ''}
+      <p class="mut">خط العناوين: ${font(d.heading_font)} · خط النص: ${font(d.body_font)}</p>
+      ${d.logo_idea ? `<p><strong>فكرة الشعار:</strong> ${esc(d.logo_idea)}</p>` : ''}
+      ${d.voice ? `<p><strong>نبرة الكلام:</strong> ${esc(d.voice)}</p>` : ''}
+      ${(d.posts || []).length ? `<h2>منشورات جاهزة</h2>${d.posts.map(x => `<p class="msg">${esc(x)}</p>`).join('')}` : ''}
+    </div>
+    <div class="row-start noprint" style="margin-bottom:14px">
+      <button class="p" onclick="useIdentity()">اعتمد هذه الهوية لحسابي وفواتيري</button>
+      <button onclick="logoPNG()">تنزيل الشعار PNG</button>
+      <button onclick="printBoard()">حفظ الهوية PDF</button>
+    </div>
+  `;
+}
+
+export function printBoard() {
+  open_(board(S.IDN));
+  setTimeout(() => print(), 600);
+}
+
+export async function logoPNG() {
+  const d = S.IDN;
+  if (!d) return;
+  const p = pal(d);
+  const n = font(d.heading_font);
+  const c = document.createElement('canvas');
+  c.width = c.height = 1080;
+  const g = c.getContext('2d');
+  await document.fonts.load(`700 120px "${n}"`, d.name);
+  const img = new Image();
+  img.src = logoURL(d);
+  try {
+    await img.decode();
+  } catch (_) {
+    return fail('تعذّر تحميل الشعار، اطلب من الوكيل تعديله.');
+  }
+  g.fillStyle = p.lt;
+  g.fillRect(0, 0, 1080, 1080);
+  g.drawImage(img, 290, 150, 500, 500);
+  g.fillStyle = p.dk;
+  g.textAlign = 'center';
+  g.direction = 'rtl';
+  g.font = `700 120px "${n}"`;
+  g.fillText(d.name || '', 540, 820, 980);
+  g.font = `400 50px "${n}"`;
+  g.fillText(d.slogan || '', 540, 920, 980);
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png');
+  a.download = 'logo.png';
+  a.click();
+}
+
+export async function loadIdentity() {
+  if (S.DEMO || S.IDN !== undefined || !isPro()) return;
+  S.IDN = null;
+  try {
+    const r = await S.db.from('ai_chats').select('*').eq('workspace_id', S.WS).order('updated_at', { ascending: false }).limit(1);
+    const h = r.data?.[0];
+    if (h && !S.CHAT.length) {
+      S.CHATID = h.id;
+      S.CHAT = Array.isArray(h.messages) ? h.messages : [];
+      S.IDN = h.identity || null;
+      if (S.tab === 5) window.render();
+    }
+  } catch (_) {
+    if (!Array.isArray(S.CHAT)) S.CHAT = [];
+  }
+}
+
+export function studio() {
+  const h = '<h2>وكيل الهوية البصرية</h2>';
+  if (!isPro()) {
+    return h + `
+      <div class="hero">
+        <div>
+          <h2>هوية كاملة لبراندك بالذكاء الاصطناعي</h2>
+          <p>متاحة في الباقة الاحترافية: الاسم، الشعار، الألوان، الخطوط، ومنشورات جاهزة.</p>
+          <button class="acc" onclick="plans()">عرض الباقات</button>
+        </div>
+      </div>
+    `;
+  }
+  if (!S.DEMO && !S.SET.has_key) {
+    return h + (S.ADM
+      ? '<div class="card"><p>الوكيل جاهز، وينقصه مفتاح API.</p><button class="p" onclick="settings()">إضافة المفتاح</button></div>'
+      : '<div class="card">الوكيل قيد التجهيز.</div>');
+  }
+
+  return `
+    ${h}
+    ${S.IDN ? board(S.IDN) : ''}
+    ${S.CHAT.length
+      ? S.CHAT.map(m => `<div class="msg ${m.role === 'user' ? 'me' : ''}">${esc(m.show ?? m.content)}</div>`).join('')
+      : '<p class="msg">صف لي مشروعك: ماذا تبيع، ولمن، وهل له اسم؟</p>'
+    }
+    ${S.WAIT ? '<p class="msg">أعمل على ذلك… قد يستغرق دقيقة.</p>' : ''}
+    <div class="chips">${CHIPS.map((c, i) => `<button type="button" onclick="chip(${i})">${c}</button>`).join('')}</div>
+    <form onsubmit="ask(event)">
+      <textarea name="q" rows="2" required maxlength="2000" placeholder="مثال: محل عطور في نواكشوط للشباب"></textarea>
+      <div class="row-start mt-2">
+        <button class="p" ${S.WAIT ? 'disabled' : ''}>إرسال</button>
+        <button type="button" onclick="newChat()">براند جديد</button>
+        ${!S.DEMO ? '<button type="button" onclick="history_()">السجل</button>' : ''}
+      </div>
+    </form>
+  `;
+}
+
+export function chip(i) {
+  const t = document.querySelector('[name=q]');
+  if (t) {
+    t.value = CHIPS[i];
+    t.focus();
+  }
+}
+
+async function brandMsgCount() {
+  let n = (Array.isArray(S.CHAT) ? S.CHAT : []).filter(m => m?.role === 'user').length;
+  try {
+    const r = await S.db.from('ai_chats').select('id,messages,updated_at').eq('workspace_id', S.WS).order('updated_at', { ascending: false }).limit(30);
+    if (!r.error && r.data) {
+      const m0 = new Date();
+      m0.setDate(1);
+      m0.setHours(0, 0, 0, 0);
+      for (const h of r.data) {
+        if (h.id === S.CHATID) continue;
+        if (!h.updated_at || new Date(h.updated_at) < m0) continue;
+        const ms = Array.isArray(h.messages) ? h.messages : [];
+        n += ms.filter(x => x?.role === 'user').length;
+      }
+    }
+  } catch (_) {}
+  return n;
+}
+
+export async function ask(e) {
+  e.preventDefault();
+  if (S.WAIT) return;
+  const q = e.target.q.value.trim();
+  if (!q) return;
+
+  if (S.DEMO) {
+    S.CHAT.push({ role: 'user', content: q });
+    S.CHAT.push({ role: 'assistant', content: 'أنت الآن في وضع المعاينة التجريبية. سجّل الدخول بحسابك الاحترافي لاستخدام وكيل الهوية بالذكاء الاصطناعي وتوليد شعارات مخصصة!' });
+    window.render();
+    return;
+  }
+
+  if (await brandMsgCount() >= 40) {
+    return open_('<p class="overdue">وصلت إلى حد 40 رسالة للوكيل هذا الشهر. جرّب الشهر القادم.</p>');
+  }
+
+  const mine = S.CHAT;
+  mine.push({ role: 'user', content: q });
+  S.WAIT = true;
+  window.render();
+
+  try {
+    const r = await S.db.functions.invoke('brand-agent', {
+      body: { messages: mine.map(({ role, content }) => ({ role, content })) }
+    });
+    if (r.error) {
+      let m = r.error.message;
+      try { m = (await r.error.context.json()).error || m; } catch (_) {}
+      throw new Error(m);
+    }
+    if (mine !== S.CHAT) return;
+    const d = r.data?.identity;
+    if (d) S.IDN = d;
+    mine.push({
+      role: 'assistant',
+      content: (r.data?.text || '') + (d ? JSON.stringify(d) : '') || '…',
+      show: (r.data?.text || (d ? 'جهّزت الهوية. اطلب أي تعديل.' : '…')) +
+        (r.data?.lite ? '\n(استُعمل النموذج الاحتياطي لازدحام الخدمة. أعد الطلب لاحقًا لجودة أفضل.)' : '')
+    });
+    await saveChat(mine);
+  } catch (x) {
+    mine.pop();
+    const m = String(x.message || x);
+    const keyErr = /api key|api_key|invalid|incorrect|unauthor|401|403|مفتاح/i.test(m);
+    open_(
+      keyErr
+        ? '<p class="overdue">المفتاح المحفوظ غير صحيح أو منتهٍ. احذفه والصق مفتاحاً جديداً من Google AI Studio أو Claude في الإعدادات.</p>' +
+          (S.ADM ? '<p><button class="p" onclick="settings()">تغيير المفتاح</button></p>' : '<p class="mut">اطلب من الأدمن تغيير المفتاح من الإعدادات.</p>')
+        : `<p class="overdue">${esc(m)}</p>`
+    );
+  } finally {
+    S.WAIT = false;
+    if (S.tab === 5) window.render();
+  }
+}
+
+async function saveChat(m) {
+  S.CHATID ??= crypto.randomUUID();
+  const r = await S.db.from('ai_chats').upsert({
+    id: S.CHATID,
+    workspace_id: S.WS,
+    title: (m.find(x => x.role === 'user')?.content || '').slice(0, 60),
+    messages: m,
+    identity: S.IDN || null,
+    updated_at: new Date().toISOString()
+  });
+  if (r.error) toast('تعذّر حفظ المحادثة');
+}
+
+export async function history_() {
+  try {
+    S.HIST = ok(await S.db.from('ai_chats').select('*').eq('workspace_id', S.WS).order('updated_at', { ascending: false }).limit(30));
+    open_(`
+      <h2>المحادثات السابقة</h2>
+      ${S.HIST.map((h, i) => `
+        <div class="row card item">
+          <button style="border:0;background:none;text-align:start;flex:1" onclick="openChat(${i})">
+            <strong>${esc(h.identity?.name || h.title || 'محادثة')}</strong><br>
+            <span class="mut">${h.updated_at.slice(0, 10)}</span>
+          </button>
+          <button class="sm danger" onclick="delChat(${i},this)">حذف</button>
+        </div>
+      `).join('') || '<p class="mut">لا توجد محادثات بعد.</p>'}
+    `);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export function openChat(i) {
+  if (S.WAIT) return;
+  const h = S.HIST[i];
+  S.CHATID = h.id;
+  S.CHAT = Array.isArray(h.messages) ? h.messages : [];
+  S.IDN = h.identity || null;
+  document.getElementById('dlg').close();
+  window.render();
+}
+
+export async function delChat(i, b) {
+  if (!b.dataset.ok) {
+    b.dataset.ok = 1;
+    b.textContent = 'تأكيد الحذف';
+    return;
+  }
+  try {
+    ok(await S.db.from('ai_chats').delete().eq('id', S.HIST[i].id));
+    if (S.HIST[i].id === S.CHATID) newChat();
+    b.parentElement.remove();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export function newChat() {
+  S.CHAT = [];
+  S.IDN = null;
+  S.CHATID = null;
+  window.render();
+}
+
+export async function applyBrand(b) {
+  try {
+    if (S.DEMO) {
+      S.BR = b;
+      if (b?.name) S.BIZ = b.name;
+      document.getElementById('dlg').close();
+      await load();
+      toast(b ? 'اعتُمدت الهوية على حسابك وفواتيرك' : 'أُزيلت الهوية');
+      return;
+    }
+    ok(await S.db.from('workspaces').update({ brand: b }).eq('id', S.WS));
+    document.getElementById('dlg').close();
+    await load();
+    toast(b ? 'اعتُمدت الهوية على حسابك وفواتيرك' : 'أُزيلت الهوية');
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export const useIdentity = () =>
+  applyBrand({
+    name: S.IDN.name,
+    slogan: S.IDN.slogan,
+    logo_svg: S.IDN.logo_svg,
+    colors: S.IDN.colors,
+    heading_font: S.IDN.heading_font,
+    body_font: S.IDN.body_font
+  });

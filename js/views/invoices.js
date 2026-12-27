@@ -1,0 +1,557 @@
+import { S, clientName, clientWa, paid, rem, st, pn, payLines, get, run } from '../state.js';
+import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, toast } from '../utils.js';
+
+export function invHead() {
+  if (!S.BR) {
+    const svg = S.ADM ? (document.querySelector('header .brand svg')?.outerHTML || '') : '';
+    return `<div class="brand">${svg}<h1>${esc(S.BIZ)}</h1></div>`;
+  }
+  useFonts({ heading_font: S.BR.heading_font, body_font: S.BR.heading_font });
+  const p = pal(S.BR);
+  return `
+    <div class="invh" style="background:${p.dk};color:${p.lt};border-bottom:6px solid ${p.ac}">
+      <img alt="" src="${logoURL(S.BR)}">
+      <div>
+        <b style="font-family:'${font(S.BR.heading_font)}'">${esc(S.BR.name)}</b>
+        <small>${esc(S.BR.slogan || '')}</small>
+      </div>
+    </div>
+  `;
+}
+
+export function invCard(v) {
+  const s = st(v);
+  const pct = v.t > 0 ? Math.min(100, Math.round((paid(v) / v.t) * 100)) : 0;
+  return `
+    <div class="card item">
+      <div class="row">
+        <div>
+          <strong style="font-size:16.5px">${esc(v.n)} · ${esc(clientName(v.c))}</strong>
+          <div class="mut">${esc(pn(v))} · الاستحقاق ${v.due}</div>
+        </div>
+        <span class="tag ${s}">${L[s]}</span>
+      </div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="row">
+        <span style="font-size:14px">
+          الإجمالي <strong>${f(v.t)}</strong> · المدفوع ${f(paid(v))} ·
+          <strong class="${rem(v) > 0 && !v.draft ? 'overdue' : ''}">المتبقي ${f(rem(v))}</strong>
+        </span>
+        <div class="row-start">
+          ${v.draft
+            ? `<button class="sm p" onclick="issue('${v.n}')">اعتماد</button>
+               <button class="sm danger" onclick="delDraft('${v.n}')">حذف</button>`
+            : rem(v) > 0
+              ? `<button class="sm p" onclick="payForm('${v.n}')">تسجيل دفعة</button>`
+              : ''}
+          <button class="sm" onclick="show('${v.n}')">معاينة</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function list() {
+  const counts = { all: S.V.length };
+  Object.keys(L).forEach(k => {
+    counts[k] = S.V.filter(v => st(v) === k).length;
+  });
+
+  const q = (S.invSearch || '').trim().toLowerCase();
+  const r = S.V
+    .filter(v => S.flt === 'all' || st(v) === S.flt)
+    .filter(v => !q || v.n.toLowerCase().includes(q) || clientName(v.c).toLowerCase().includes(q) || pn(v).toLowerCase().includes(q))
+    .slice()
+    .reverse();
+
+  return `
+    <div class="row" style="margin:6px 0 12px">
+      <h2 style="margin:0">الفواتير</h2>
+      <button class="p" onclick="newForm()">+ فاتورة جديدة</button>
+    </div>
+
+    <div class="filter-bar">
+      <button class="filter-pill ${S.flt === 'all' ? 'on' : ''}" onclick="setInvFilter('all')">الكل (${counts.all})</button>
+      ${Object.entries(L).map(([k, label]) => `
+        <button class="filter-pill ${S.flt === k ? 'on' : ''}" onclick="setInvFilter('${k}')">${label} (${counts[k]})</button>
+      `).join('')}
+    </div>
+
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+      <input type="search" value="${esc(S.invSearch)}" placeholder="ابحث برقم الفاتورة أو اسم العميل أو الخدمة..." aria-label="بحث في الفواتير" oninput="searchInv(this.value)">
+    </div>
+
+    <div id="invRes">
+      ${r.length ? r.map(invCard).join('') : '<div class="card empty"><b>لا توجد فواتير مطابقة</b>جرّب تغيير التصفية أو أنشئ فاتورة جديدة.</div>'}
+    </div>
+  `;
+}
+
+export function setInvFilter(k) {
+  S.flt = k;
+  window.render();
+}
+
+export function searchInv(val) {
+  S.invSearch = val;
+  const q = val.trim().toLowerCase();
+  const r = S.V
+    .filter(v => S.flt === 'all' || st(v) === S.flt)
+    .filter(v => !q || v.n.toLowerCase().includes(q) || clientName(v.c).toLowerCase().includes(q) || pn(v).toLowerCase().includes(q))
+    .slice()
+    .reverse();
+  const box = document.getElementById('invRes');
+  if (box) box.innerHTML = r.length ? r.map(invCard).join('') : '<div class="card empty"><b>لا توجد نتائج</b></div>';
+}
+
+export function newForm(preClientIdx = 0, preItems = null) {
+  if (!S.C.length || !S.P.length) {
+    return open_(`
+      <h2>تنبيه</h2>
+      <p>أضف عميلًا، ثم ${S.ADM ? 'صفحة' : 'خدمة أو منتجًا'}، أولًا قبل إنشاء الفاتورة.</p>
+      <div class="row-start mt-2">
+        ${!S.C.length ? `<button class="p" onclick="dlg.close();go(3);clientForm()">+ إضافة عميل</button>` : ''}
+        ${!S.P.length ? `<button class="p" onclick="dlg.close();go(2);${S.ADM ? 'pageForm()' : 'itemForm()'}">+ إضافة ${S.ADM ? 'صفحة' : 'خدمة'}</button>` : ''}
+      </div>
+    `);
+  }
+
+  const initialItems = preItems && preItems.length
+    ? preItems
+    : [{ serviceIdx: 0, desc: S.P[0].name, price: S.P[0].price || '' }];
+
+  const svcOptions = S.P.map((p, i) => `<option value="${i}">${esc(p.name)} (${f(p.price)})</option>`).join('');
+
+  open_(`
+    <h2>فاتورة جديدة</h2>
+    <form onsubmit="addInv(event)" id="newInvForm">
+      <label>العميل
+        <select name="c">${opts(S.C.map(c => c[0]), preClientIdx)}</select>
+      </label>
+
+      <div class="row mt-2">
+        <strong style="font-size:14px">بنود الفاتورة</strong>
+        <button type="button" class="sm" onclick="addInvLine()">+ إضافة بند</button>
+      </div>
+
+      <div class="inv-items-list" id="invLines">
+        ${initialItems.map((it, idx) => renderInvLine(idx, svcOptions, it.serviceIdx, it.desc, it.price)).join('')}
+      </div>
+
+      <div class="row card" style="padding:10px 14px;background:var(--surface-2);margin:10px 0">
+        <span>إجمالي الفاتورة</span>
+        <strong id="invTotalPreview" style="font-size:18px;color:var(--pri)">0 أوقية</strong>
+      </div>
+
+      <label>تاريخ الاستحقاق
+        <input name="due" type="date" value="${day(7)}" required>
+      </label>
+
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="checkbox" name="issue_now" style="width:auto;min-height:auto">
+        <span>اعتماد الفاتورة فورًا (بدل حفظها كمسودة)</span>
+      </label>
+
+      <button class="p mt-2" style="width:100%">حفظ الفاتورة</button>
+    </form>
+  `);
+  recalcInvTotal();
+}
+
+function renderInvLine(idx, svcOptions, selIdx = 0, desc = '', price = '') {
+  return `
+    <div class="inv-item-row" data-line>
+      <div>
+        <select onchange="pickInvSvc(this)" style="width:100%;margin-bottom:4px">
+          ${svcOptions.replace(`value="${selIdx}"`, `value="${selIdx}" selected`)}
+        </select>
+        <input name="desc_${idx}" placeholder="وصف البند" value="${esc(desc)}" required style="width:100%">
+      </div>
+      <input name="price_${idx}" type="number" min="1" step="0.01" placeholder="المبلغ" value="${price}" oninput="recalcInvTotal()" required>
+      <button type="button" class="sm danger" onclick="removeInvLine(this)" title="حذف البند">✕</button>
+    </div>
+  `;
+}
+
+export function addInvLine() {
+  const box = document.getElementById('invLines');
+  if (!box) return;
+  const idx = box.children.length + Date.now();
+  const svcOptions = S.P.map((p, i) => `<option value="${i}">${esc(p.name)} (${f(p.price)})</option>`).join('');
+  box.insertAdjacentHTML('beforeend', renderInvLine(idx, svcOptions, 0, S.P[0].name, S.P[0].price || ''));
+  recalcInvTotal();
+}
+
+export function removeInvLine(btn) {
+  const box = document.getElementById('invLines');
+  if (box.children.length <= 1) return toast('يجب أن تحتوي الفاتورة على بند واحد على الأقل');
+  btn.closest('[data-line]').remove();
+  recalcInvTotal();
+}
+
+export function pickInvSvc(sel) {
+  const row = sel.closest('[data-line]');
+  const svc = S.P[+sel.value];
+  if (!svc || !row) return;
+  const descIn = row.querySelector('input[name^="desc_"]');
+  const priceIn = row.querySelector('input[name^="price_"]');
+  if (descIn) descIn.value = svc.name;
+  if (priceIn) priceIn.value = svc.price || '';
+  recalcInvTotal();
+}
+
+export function recalcInvTotal() {
+  const box = document.getElementById('invLines');
+  const out = document.getElementById('invTotalPreview');
+  if (!box || !out) return;
+  let tot = 0;
+  box.querySelectorAll('input[name^="price_"]').forEach(inp => {
+    tot += Number(inp.value || 0);
+  });
+  out.textContent = f(tot);
+}
+
+export function addInv(e) {
+  e.preventDefault();
+  const form = e.target;
+  const clientIdx = +form.c.value;
+  const dueDate = form.due.value;
+  const issueNow = form.issue_now?.checked || false;
+
+  const lines = [...document.querySelectorAll('#invLines [data-line]')].map(row => {
+    const svcIdx = +row.querySelector('select').value;
+    const desc = row.querySelector('input[name^="desc_"]').value.trim();
+    const price = +row.querySelector('input[name^="price_"]').value;
+    return { svcIdx, desc, price };
+  }).filter(x => x.price > 0 && x.desc);
+
+  if (!lines.length) return toast('أضف بندًا واحدًا بمبلغ صحيح على الأقل');
+
+  run(async () => {
+    const nextNum = () =>
+      'RW-' + (Math.max(100, ...S.V.map(v => +v.n.slice(3) || 0)) + 1);
+
+    if (S.DEMO) {
+      const total = lines.reduce((a, b) => a + b.price, 0);
+      S.V.push({
+        id: 'v-' + Date.now(),
+        n: nextNum(),
+        c: clientIdx,
+        p: lines[0].svcIdx,
+        desc: lines[0].desc,
+        items: lines.map((l, idx) => ({
+          id: 'i-' + Date.now() + '-' + idx,
+          service_id: S.P[l.svcIdx].id,
+          description: l.desc,
+          unit_price: l.price
+        })),
+        t: total,
+        due: dueDate,
+        draft: !issueNow,
+        pay: []
+      });
+      S.tab = 1;
+      S.flt = 'all';
+      return;
+    }
+
+    let dbMax = 0;
+    try {
+      const latest = await S.db.from('invoices').select('number').order('number', { ascending: false }).limit(1);
+      dbMax = latest.data?.[0] ? +String(latest.data[0].number).slice(3) || 0 : 0;
+    } catch (_) {}
+    const n = 'RW-' + (Math.max(100, dbMax, ...S.V.map(v => +v.n.slice(3) || 0)) + 1);
+
+    const inv = ok(
+      await S.db.from('invoices')
+        .insert({ workspace_id: S.WS, client_id: S.C[clientIdx][4], number: n, due_date: dueDate, is_draft: !issueNow })
+        .select()
+        .single()
+    );
+
+    const rows = lines.map(l => ({
+      workspace_id: S.WS,
+      invoice_id: inv.id,
+      service_id: S.P[l.svcIdx].id,
+      description: l.desc,
+      unit_price: l.price
+    }));
+    const r = await S.db.from('invoice_items').insert(rows);
+    if (r.error) {
+      await S.db.from('invoices').delete().eq('id', inv.id);
+      throw r.error;
+    }
+    S.tab = 1;
+    S.flt = 'all';
+  });
+}
+
+export function dupInv(n) {
+  const v = get(n);
+  if (!v) return;
+  const items = (v.items && v.items.length)
+    ? v.items.map(it => ({
+        serviceIdx: Math.max(0, S.P.findIndex(p => p.id === it.service_id)),
+        desc: it.description,
+        price: it.unit_price
+      }))
+    : [{ serviceIdx: Math.max(0, v.p), desc: pn(v), price: v.t }];
+  newForm(Math.max(0, v.c), items);
+}
+
+export function delDraft(n) {
+  const v = get(n);
+  if (!v || !v.draft) return;
+  open_(`
+    <h2>حذف المسودة ${esc(n)}؟</h2>
+    <p class="mut">سيتم حذف هذه المسودة نهائيًا.</p>
+    <button class="danger" onclick="doDelDraft('${n}')">نعم، احذفها</button>
+  `);
+}
+
+export function doDelDraft(n) {
+  const v = get(n);
+  if (!v) return;
+  run(async () => {
+    if (S.DEMO) {
+      S.V = S.V.filter(x => x.n !== n);
+      return;
+    }
+    ok(await S.db.from('invoices').delete().eq('id', v.id));
+  }, 'تم حذف المسودة');
+}
+
+export function issue(n) {
+  open_(`
+    <h2>اعتماد ${esc(n)}؟</h2>
+    <p>ستُحتسب الفاتورة ضمن المستحقات وتصبح جاهزة للإرسال.</p>
+    <button class="p" onclick="doIssue('${n}')">نعم، اعتمدها</button>
+  `);
+}
+
+export function doIssue(n) {
+  const v = get(n);
+  if (!v || !(v.t > 0)) {
+    return open_('<p class="overdue">لا يمكن اعتماد فاتورة فارغة: أضف بندًا بمبلغ أكبر من صفر أولاً.</p>');
+  }
+  run(async () => {
+    if (S.DEMO) {
+      v.draft = false;
+      return;
+    }
+    ok(await S.db.from('invoices').update({ is_draft: false }).eq('id', v.id));
+  }, 'تم اعتماد الفاتورة');
+}
+
+export function payForm(n) {
+  const v = get(n);
+  const r = rem(v);
+  open_(`
+    <h2>تسجيل دفعة على ${esc(n)}</h2>
+    <p class="mut">العميل: ${esc(clientName(v.c))} · المتبقي: <strong>${f(r)}</strong></p>
+    <form onsubmit="addPay(event,'${n}')">
+      <label>المبلغ
+        <div class="row-start" style="margin-top:5px">
+          <input id="payAmtInput" name="a" type="number" min="0.01" max="${r}" step="0.01" value="${r}" required style="flex:1">
+          <button type="button" class="sm" onclick="document.getElementById('payAmtInput').value='${r}'">كامل المتبقي</button>
+        </div>
+      </label>
+      <label>طريقة الدفع
+        <select name="m">${Object.entries(M).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+      </label>
+      <label>رقم العملية / المرجع (اختياري)
+        <input name="r" placeholder="مثال: رقم إشعار بنكيلي أو سداد">
+      </label>
+      <label>تاريخ الدفع
+        <input name="d" type="date" value="${day(0)}" max="${day(0)}" required>
+      </label>
+      <button class="p mt-1" style="width:100%">مراجعة الدفعة</button>
+    </form>
+  `);
+}
+
+export function addPay(e, n) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  x.a = +x.a;
+  S.pendingPay = x;
+  open_(`
+    <h2>تأكيد الدفعة</h2>
+    <div class="card" style="background:var(--surface-2)">
+      <p style="margin:0"><strong>${f(x.a)}</strong> عبر <strong>${M[x.m]}</strong></p>
+      <p class="mut" style="margin:4px 0 0">الفاتورة ${esc(n)} · بتاريخ ${x.d}${x.r ? ' · مرجع: ' + esc(x.r) : ''}</p>
+    </div>
+    <button class="p mt-2" style="width:100%" onclick="doPay('${n}')">تأكيد التسجيل</button>
+  `);
+}
+
+export function doPay(n) {
+  const v = get(n);
+  const x = S.pendingPay;
+  run(async () => {
+    if (S.DEMO) {
+      v.pay.push({ a: x.a, m: x.m, d: x.d, r: x.r || '' });
+    } else {
+      ok(await S.db.from('payments').insert({
+        workspace_id: S.WS,
+        invoice_id: v.id,
+        amount: x.a,
+        method: x.m,
+        reference: x.r,
+        paid_at: x.d
+      }));
+    }
+  }, 'تم تسجيل الدفعة');
+}
+
+export function show(n) {
+  const v = get(n);
+  const items = (v.items && v.items.length)
+    ? v.items
+    : [{ description: (S.ADM ? 'إدارة ' : '') + pn(v), unit_price: v.t }];
+
+  const msg = [
+    `السلام عليكم ${clientName(v.c)}،`,
+    `فاتورة ${S.BIZ} رقم ${n}`,
+    ...items.map(it => `• ${it.description}: ${f(it.unit_price)}`),
+    `الإجمالي: ${f(v.t)}`,
+    `المدفوع: ${f(paid(v))}`,
+    `المتبقي: ${f(rem(v))}`,
+    `الاستحقاق: ${v.due}`,
+    ...payLines()
+  ].join('\n');
+
+  const receiptMsg = [
+    `السلام عليكم ${clientName(v.c)}،`,
+    `شكرًا لكم! تم استلام دفعتكم على الفاتورة ${n} لدى ${S.BIZ}.`,
+    `إجمالي المدفوع: ${f(paid(v))}`,
+    `المتبقي: ${f(rem(v))}`
+  ].join('\n');
+
+  open_(`
+    ${invHead()}
+    <div class="row">
+      <div>
+        <strong style="font-size:18px">فاتورة ${esc(n)}</strong>
+        <div class="mut">العميل: ${esc(clientName(v.c))} · <bdi>${esc(clientWa(v.c))}</bdi></div>
+        <div class="mut">تاريخ الاستحقاق: ${v.due}</div>
+      </div>
+      <span class="tag ${st(v)}">${L[st(v)]}</span>
+    </div>
+
+    <table class="mt-2">
+      <thead>
+        <tr><th>البند / الدفعة</th><th style="text-align:end">المبلغ</th></tr>
+      </thead>
+      <tbody>
+        ${items.map(it => `<tr><td>${esc(it.description)}</td><td style="text-align:end">${f(it.unit_price)}</td></tr>`).join('')}
+        <tr><td><strong>الإجمالي</strong></td><td style="text-align:end"><strong>${f(v.t)}</strong></td></tr>
+        ${v.pay.map(p => `<tr><td class="paid">دفعة ${p.d} · ${M[p.m] || p.m} ${esc(p.r)}</td><td class="paid" style="text-align:end">- ${f(p.a)}</td></tr>`).join('')}
+        <tr><td><strong>المتبقي</strong></td><td style="text-align:end"><strong>${f(rem(v))}</strong></td></tr>
+      </tbody>
+    </table>
+
+    ${payLines().length ? `<div class="card mt-2" style="background:var(--surface-2);font-size:13.5px"><strong>بيانات الدفع:</strong><br>${payLines().map(esc).join(' · ')}</div>` : ''}
+
+    <div class="row-start mt-2 noprint">
+      ${!v.draft ? `<a class="btn p" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), msg))}">إرسال الفاتورة واتساب</a>` : ''}
+      ${paid(v) > 0 && !v.draft ? `<a class="btn" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), receiptMsg))}">إرسال إيصال استلام</a>` : ''}
+      <button onclick="print()">طباعة / PDF</button>
+      ${!v.draft ? `<button onclick="shareInvoice('${n}')">مشاركة كصورة</button>` : ''}
+      <button onclick="dupInv('${n}')">تكرار الفاتورة</button>
+    </div>
+  `);
+}
+
+export async function shareInvoice(n) {
+  const v = get(n);
+  const p = S.BR ? pal(S.BR) : { dk: '#0b3a46', lt: '#f7f4ee', ac: '#f5a623' };
+  const items = (v.items && v.items.length) ? v.items : [{ description: pn(v), unit_price: v.t }];
+  const rows = [
+    ['العميل', clientName(v.c)],
+    ...items.map(it => [it.description, f(it.unit_price)]),
+    ...v.pay.map(x => ['دفعة ' + x.d, '- ' + f(x.a)]),
+    ['المتبقي', f(rem(v))],
+    ['الاستحقاق', v.due]
+  ];
+  const pl = payLines();
+  const c = document.createElement('canvas');
+  c.width = 1080;
+  c.height = 540 + rows.length * 88 + pl.length * 54;
+  const g = c.getContext('2d');
+  const ft = S.BR ? font(S.BR.heading_font) : 'Tajawal';
+  await document.fonts.load(`700 60px "${ft}"`, 'فاتورة');
+  g.direction = 'rtl';
+
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = p.dk;
+  g.fillRect(0, 0, 1080, 260);
+  g.fillStyle = p.ac;
+  g.fillRect(0, 260, 1080, 14);
+
+  let x = 1020;
+  if (S.BR) {
+    const im = new Image();
+    im.src = logoURL(S.BR);
+    try {
+      await im.decode();
+      g.fillStyle = '#fff';
+      g.fillRect(850, 45, 170, 170);
+      g.drawImage(im, 865, 60, 140, 140);
+      x = 820;
+    } catch (_) {}
+  }
+
+  g.textAlign = 'right';
+  g.fillStyle = p.lt;
+  g.font = `700 68px "${ft}",Tajawal`;
+  g.fillText(S.BIZ, x, 140, x - 60);
+  if (S.BR) {
+    g.font = `36px "${ft}",Tajawal`;
+    g.fillText(S.BR.slogan || '', x, 200, x - 60);
+  }
+
+  g.fillStyle = '#13232a';
+  g.font = '700 50px Tajawal';
+  g.fillText('فاتورة ' + n, 1020, 365);
+
+  let y = 465;
+  for (const [k, val] of rows) {
+    g.font = '38px Tajawal';
+    g.textAlign = 'right';
+    g.fillText(k, 1020, y, 540);
+    g.textAlign = 'left';
+    g.font = '700 38px Tajawal';
+    g.fillText(val, 60, y, 420);
+    g.fillStyle = '#e5e5e5';
+    g.fillRect(60, y + 26, 960, 2);
+    g.fillStyle = '#13232a';
+    y += 88;
+  }
+
+  g.textAlign = 'right';
+  g.font = '32px Tajawal';
+  g.fillStyle = '#4a5a60';
+  for (const l of pl) {
+    g.fillText(l, 1020, y, 960);
+    y += 54;
+  }
+
+  c.toBlob(async b => {
+    const file = new File([b], n + '.png', { type: 'image/png' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = file.name;
+    a.click();
+  });
+}
