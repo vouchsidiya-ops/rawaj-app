@@ -1,5 +1,5 @@
 import { S, isPro, clientName, clientWa, rem, st, payLines } from '../state.js';
-import { esc, f, day, ym, wa, sum } from '../utils.js';
+import { esc, f, ym, wa, sum } from '../utils.js';
 import { invCard } from './invoices.js';
 
 export function lateList() {
@@ -16,6 +16,7 @@ export function lateList() {
           </div>
           <div class="row-start">
             <span class="overdue" style="font-weight:800">${f(rem(v))}</span>
+            <button class="sm acc" onclick="payForm('${v.n}','partial')">دفع جزئي</button>
             <a class="btn sm" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), [
               `السلام عليكم ${clientName(v.c)}، تذكير ودي من ${S.BIZ}: المتبقي من الفاتورة ${v.n} هو ${f(rem(v))} وقد حل موعده في ${v.due}.`,
               ...payLines()
@@ -74,37 +75,55 @@ export function dash() {
     <section class="app-hero">
       <div>
         <h2>${S.ADM ? 'رَواج — إدارة التحصيل' : esc(S.BIZ)}</h2>
-        <p>فواتيرك ومدفوعاتك منظمة في مكان واحد.</p>
-        <button class="acc" onclick="go(1);newForm()">+ فاتورة جديدة</button>
+        <p>تحكم ذكي بالفواتير والدفعات الجزئية والكاملة في لحظات.</p>
+        <div class="hero-meter">
+          <div class="row" style="font-size:13px">
+            <span>نسبة التحصيل الإجمالية</span>
+            <strong style="color:#ffca63">${collRate}%</strong>
+          </div>
+          <div class="hero-meter-bar"><i style="width:${collRate}%"></i></div>
+        </div>
+        <div class="row-start">
+          <button class="acc" onclick="go(1);newForm()">+ فاتورة جديدة</button>
+          <button class="sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.22);box-shadow:none" onclick="quickPartialPicker()">دفع جزئي سريع</button>
+        </div>
       </div>
-      <img class="app-hero-img" src="assets/hero.jpg" alt="رَواج للفواتير">
+      <div class="hero-art-stage">
+        <img class="app-hero-img" src="assets/hero.jpg" alt="رَواج للفواتير">
+      </div>
     </section>
 
     <div class="quick-pills">
       <button class="quick-pill" onclick="go(1);newForm()">
-        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        <span class="tile-3d"><img src="assets/ico-invoice.jpg" alt=""></span>
         <span>فاتورة جديدة</span>
       </button>
+      <button class="quick-pill" onclick="quickPartialPicker()">
+        <span class="tile-3d"><img src="assets/ico-partial.jpg" alt=""></span>
+        <span>دفع جزئي</span>
+      </button>
       <button class="quick-pill" onclick="go(3);clientForm()">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-8 15-8 16 0"/></svg>
+        <span class="tile-3d"><img src="assets/ico-clients.jpg" alt=""></span>
         <span>عميل جديد</span>
       </button>
       <button class="quick-pill" onclick="go(7)">
-        <svg viewBox="0 0 24 24"><path d="M4 19h16M7 15v-4M12 15V7M17 15v-6"/></svg>
+        <span class="tile-3d"><img src="assets/ico-chart.jpg" alt=""></span>
         <span>التقارير</span>
       </button>
     </div>
 
     <div class="grid">
       <div class="card kpi">
+        <div class="tile-3d"><img src="assets/ico-wallet.jpg" alt=""></div>
         <span class="mut">المحصّل</span>
         <b class="paid">${f(totalCollected)}</b>
         <span class="mut">هذا الشهر: ${f(monthInc)}</span>
       </div>
       <div class="card kpi">
-        <span class="mut">المتبقي</span>
+        <div class="tile-3d"><img src="assets/ico-clock.jpg" alt=""></div>
+        <span class="mut">المتبقي للتحصيل</span>
         <b class="${totalRem > 0 ? 'overdue' : ''}">${f(totalRem)}</b>
-        <span class="mut">نسبة التحصيل ${collRate}%</span>
+        <span class="mut">${live.filter(v => rem(v) > 0).length} فواتير مفتوحة</span>
       </div>
     </div>
 

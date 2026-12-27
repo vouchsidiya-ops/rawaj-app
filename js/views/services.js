@@ -4,7 +4,16 @@ import { esc, f, PS, CY, open_, ok, opts, kv, head } from '../utils.js';
 export function pages() {
   if (!S.ADM) {
     return `
-      ${head('الخدمات والمنتجات (' + S.P.length + ')', 'itemForm()', '+ إضافة خدمة')}
+      <div class="page-head-3d">
+        <div class="row-start">
+          <div class="tile-3d"><img src="assets/ico-services.jpg" alt=""></div>
+          <div>
+            <h2 style="margin:0">الخدمات والمنتجات (${S.P.length})</h2>
+            <div class="mut">كتالوج الأسعار للفوترة السريعة</div>
+          </div>
+        </div>
+        <button class="p" onclick="itemForm()">+ إضافة خدمة</button>
+      </div>
       ${S.P.length
         ? S.P.map((p, i) => `
             <div class="card item">
@@ -20,14 +29,23 @@ export function pages() {
               </div>
             </div>
           `).join('')
-        : '<div class="card empty"><b>لا توجد خدمات أو منتجات</b>أضف خدماتك لتسهيل إنشاء الفواتير بسرعة.</div>'
+        : '<div class="card empty"><img src="assets/empty.jpg" alt=""><b>لا توجد خدمات أو منتجات</b>أضف خدماتك لتسهيل إنشاء الفواتير بسرعة.</div>'
       }
     `;
   }
 
   const filtered = S.P.map((p, i) => ({ p, i })).filter(({ p }) => S.svcFilter === 'all' || pst(p) === S.svcFilter);
   return `
-    ${head('الصفحات (' + S.P.length + ')', 'pageForm()', '+ صفحة جديدة')}
+    <div class="page-head-3d">
+      <div class="row-start">
+        <div class="tile-3d"><img src="assets/ico-services.jpg" alt=""></div>
+        <div>
+          <h2 style="margin:0">الصفحات (${S.P.length})</h2>
+          <div class="mut">متابعة حالة التأجير والتجديد</div>
+        </div>
+      </div>
+      <button class="p" onclick="pageForm()">+ صفحة جديدة</button>
+    </div>
     <div class="filter-bar">
       <button class="filter-pill ${S.svcFilter === 'all' ? 'on' : ''}" onclick="S.svcFilter='all';render()">الكل (${S.P.length})</button>
       ${Object.entries(PS).map(([k, label]) => `

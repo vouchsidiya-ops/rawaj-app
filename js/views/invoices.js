@@ -21,7 +21,9 @@ export function invHead() {
 
 export function invCard(v) {
   const s = st(v);
-  const pct = v.t > 0 ? Math.min(100, Math.round((paid(v) / v.t) * 100)) : 0;
+  const pAmt = paid(v);
+  const rAmt = rem(v);
+  const pct = v.t > 0 ? Math.min(100, Math.round((pAmt / v.t) * 100)) : 0;
   return `
     <div class="card item">
       <div class="row">
@@ -31,18 +33,22 @@ export function invCard(v) {
         </div>
         <span class="tag ${s}">${L[s]}</span>
       </div>
-      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="bar-wrap">
+        <div class="bar"><i style="width:${pct}%"></i></div>
+        <span class="bar-pct">${pct}%</span>
+      </div>
       <div class="row">
-        <span style="font-size:14px">
-          الإجمالي <strong>${f(v.t)}</strong> · المدفوع ${f(paid(v))} ·
-          <strong class="${rem(v) > 0 && !v.draft ? 'overdue' : ''}">المتبقي ${f(rem(v))}</strong>
+        <span style="font-size:13.5px">
+          الإجمالي <strong>${f(v.t)}</strong> · المدفوع <span class="paid">${f(pAmt)}</span> ·
+          <strong class="${rAmt > 0 && !v.draft ? 'overdue' : ''}">المتبقي ${f(rAmt)}</strong>
         </span>
         <div class="row-start">
           ${v.draft
             ? `<button class="sm p" onclick="issue('${v.n}')">اعتماد</button>
                <button class="sm danger" onclick="delDraft('${v.n}')">حذف</button>`
-            : rem(v) > 0
-              ? `<button class="sm p" onclick="payForm('${v.n}')">تسجيل دفعة</button>`
+            : rAmt > 0
+              ? `<button class="sm acc" onclick="payForm('${v.n}','partial')">دفع جزئي</button>
+                 <button class="sm p" onclick="payForm('${v.n}','full')">دفع كامل</button>`
               : ''}
           <button class="sm" onclick="show('${v.n}')">معاينة</button>
         </div>
@@ -65,8 +71,14 @@ export function list() {
     .reverse();
 
   return `
-    <div class="row" style="margin:6px 0 12px">
-      <h2 style="margin:0">الفواتير</h2>
+    <div class="page-head-3d">
+      <div class="row-start">
+        <div class="tile-3d"><img src="assets/ico-invoice.jpg" alt=""></div>
+        <div>
+          <h2 style="margin:0">الفواتير (${S.V.length})</h2>
+          <div class="mut">إصدار ومتابعة الدفعات الكاملة والجزئية</div>
+        </div>
+      </div>
       <button class="p" onclick="newForm()">+ فاتورة جديدة</button>
     </div>
 
@@ -102,10 +114,42 @@ export function searchInv(val) {
     .slice()
     .reverse();
   const box = document.getElementById('invRes');
-  if (box) box.innerHTML = r.length ? r.map(invCard).join('') : '<div class="card empty"><b>لا توجد نتائج</b></div>';
+  if (box) box.innerHTML = r.length ? r.map(invCard).join('') : '<div class="card empty"><img src="assets/empty.jpg" alt=""><b>لا توجد نتائج مطابقة</b></div>';
 }
 
-export function newForm(preClientIdx = 0, preItems = null) {
+export function quickPartialPicker() {
+  const openInvs = S.V.filter(v => !v.draft && rem(v) > 0).slice().reverse();
+  open_(`
+    <div class="row-start" style="margin-bottom:10px">
+      <div class="tile-3d sm"><img src="assets/ico-partial.jpg" alt=""></div>
+      <div>
+        <h2 style="margin:0">تسجيل دفع جزئي</h2>
+        <div class="mut">اختر الفاتورة التي دفع العميل جزءًا منها</div>
+      </div>
+    </div>
+    ${openInvs.length
+      ? openInvs.map(v => `
+          <div class="card item" style="padding:12px 14px">
+            <div class="row">
+              <div>
+                <strong>${esc(v.n)} · ${esc(clientName(v.c))}</strong>
+                <div class="mut">المتبقي: <strong class="overdue">${f(rem(v))}</strong> من أصل ${f(v.t)}</div>
+              </div>
+              <button class="sm acc" onclick="payForm('${v.n}','partial')">إضافة دفعة جزئية</button>
+            </div>
+          </div>
+        `).join('')
+      : `<div class="empty" style="padding:18px 8px">
+           <img src="assets/empty.jpg" alt="" style="width:88px;height:88px">
+           <b>لا توجد فواتير مفتوحة حاليًا</b>
+           <p class="mut">يمكنك إنشاء فاتورة جديدة بدفع جزئي مباشرة.</p>
+           <button class="acc mt-1" onclick="newForm(0,null,'partial')">+ فاتورة جديدة بدفع جزئي</button>
+         </div>`
+    }
+  `);
+}
+
+export function newForm(preClientIdx = 0, preItems = null, preStatus = 'unpaid') {
   if (!S.C.length || !S.P.length) {
     return open_(`
       <h2>تنبيه</h2>
@@ -124,8 +168,13 @@ export function newForm(preClientIdx = 0, preItems = null) {
   const svcOptions = S.P.map((p, i) => `<option value="${i}">${esc(p.name)} (${f(p.price)})</option>`).join('');
 
   open_(`
-    <h2>فاتورة جديدة</h2>
+    <div class="row-start" style="margin-bottom:8px">
+      <div class="tile-3d sm"><img src="assets/ico-invoice.jpg" alt=""></div>
+      <h2 style="margin:0">فاتورة جديدة</h2>
+    </div>
     <form onsubmit="addInv(event)" id="newInvForm">
+      <input type="hidden" name="inv_mode" id="invModeVal" value="${esc(preStatus)}">
+
       <label>العميل
         <select name="c">${opts(S.C.map(c => c[0]), preClientIdx)}</select>
       </label>
@@ -139,24 +188,82 @@ export function newForm(preClientIdx = 0, preItems = null) {
         ${initialItems.map((it, idx) => renderInvLine(idx, svcOptions, it.serviceIdx, it.desc, it.price)).join('')}
       </div>
 
-      <div class="row card" style="padding:10px 14px;background:var(--surface-2);margin:10px 0">
+      <div class="row card" style="padding:11px 14px;background:var(--surface-2);margin:10px 0">
         <span>إجمالي الفاتورة</span>
         <strong id="invTotalPreview" style="font-size:18px;color:var(--pri)">0 أوقية</strong>
+      </div>
+
+      <label style="margin-bottom:4px">حالة الدفع عند الحفظ</label>
+      <div class="seg-tabs seg-4" id="invModeTabs">
+        <button type="button" class="${preStatus === 'draft' ? 'on' : ''}" onclick="setInvMode('draft',this)">مسودة</button>
+        <button type="button" class="${preStatus === 'unpaid' ? 'on' : ''}" onclick="setInvMode('unpaid',this)">مستحقة</button>
+        <button type="button" class="${preStatus === 'partial' ? 'on' : ''}" onclick="setInvMode('partial',this)">دفع جزئي</button>
+        <button type="button" class="${preStatus === 'paid' ? 'on' : ''}" onclick="setInvMode('paid',this)">مدفوعة</button>
+      </div>
+
+      <div id="invInitPayBox" class="card" style="background:var(--surface-2);margin:10px 0" ${preStatus === 'partial' || preStatus === 'paid' ? '' : 'hidden'}>
+        <div id="invPartialAmtWrap" ${preStatus === 'partial' ? '' : 'hidden'}>
+          <label style="margin-top:0">المبلغ المدفوع الآن (دفعة جزئية)
+            <div class="row-start" style="margin-top:6px">
+              <input id="initPayAmt" name="init_pay" type="number" min="0.01" step="0.01" placeholder="أدخل المبلغ المدفوع" oninput="recalcInvTotal()" style="flex:1">
+              <button type="button" class="sm" onclick="setInitPct(0.25)">25%</button>
+              <button type="button" class="sm" onclick="setInitPct(0.5)">50%</button>
+              <button type="button" class="sm" onclick="setInitPct(0.75)">75%</button>
+            </div>
+          </label>
+          <p id="initPayRemHint" class="mut" style="margin:4px 0 8px"></p>
+        </div>
+        <label style="margin-top:4px">طريقة الدفع
+          <select name="init_method">${Object.entries(M).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+        </label>
+        <label style="margin-bottom:0">رقم العملية / المرجع (اختياري)
+          <input name="init_ref" placeholder="مثال: رقم إشعار بنكيلي أو سداد">
+        </label>
       </div>
 
       <label>تاريخ الاستحقاق
         <input name="due" type="date" value="${day(7)}" required>
       </label>
 
-      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-        <input type="checkbox" name="issue_now" style="width:auto;min-height:auto">
-        <span>اعتماد الفاتورة فورًا (بدل حفظها كمسودة)</span>
-      </label>
-
       <button class="p mt-2" style="width:100%">حفظ الفاتورة</button>
     </form>
   `);
   recalcInvTotal();
+}
+
+export function setInvMode(mode, btn) {
+  const hid = document.getElementById('invModeVal');
+  if (hid) hid.value = mode;
+  document.querySelectorAll('#invModeTabs button').forEach(b => b.classList.remove('on'));
+  if (btn) btn.classList.add('on');
+  const box = document.getElementById('invInitPayBox');
+  const partialWrap = document.getElementById('invPartialAmtWrap');
+  const amtIn = document.getElementById('initPayAmt');
+  if (box) box.hidden = !(mode === 'partial' || mode === 'paid');
+  if (partialWrap) partialWrap.hidden = mode !== 'partial';
+  if (amtIn) {
+    amtIn.required = mode === 'partial';
+    if (mode === 'partial') amtIn.focus();
+  }
+  recalcInvTotal();
+}
+
+export function setInitPct(pct) {
+  const tot = getInvBuilderTotal();
+  const amtIn = document.getElementById('initPayAmt');
+  if (!amtIn || !(tot > 0)) return;
+  amtIn.value = Math.round(tot * pct * 100) / 100;
+  recalcInvTotal();
+}
+
+function getInvBuilderTotal() {
+  const box = document.getElementById('invLines');
+  if (!box) return 0;
+  let tot = 0;
+  box.querySelectorAll('input[name^="price_"]').forEach(inp => {
+    tot += Number(inp.value || 0);
+  });
+  return tot;
 }
 
 function renderInvLine(idx, svcOptions, selIdx = 0, desc = '', price = '') {
@@ -202,14 +309,21 @@ export function pickInvSvc(sel) {
 }
 
 export function recalcInvTotal() {
-  const box = document.getElementById('invLines');
+  const tot = getInvBuilderTotal();
   const out = document.getElementById('invTotalPreview');
-  if (!box || !out) return;
-  let tot = 0;
-  box.querySelectorAll('input[name^="price_"]').forEach(inp => {
-    tot += Number(inp.value || 0);
-  });
-  out.textContent = f(tot);
+  if (out) out.textContent = f(tot);
+
+  const mode = document.getElementById('invModeVal')?.value;
+  const amtIn = document.getElementById('initPayAmt');
+  const hint = document.getElementById('initPayRemHint');
+  if (amtIn && tot > 0) amtIn.max = String(tot);
+  if (hint && mode === 'partial') {
+    const val = Math.max(0, Number(amtIn?.value || 0));
+    const left = Math.max(0, tot - val);
+    hint.innerHTML = val > 0
+      ? `سيُدفع الآن <strong class="paid">${f(val)}</strong> · المتبقي على العميل <strong class="${left > 0 ? 'overdue' : 'paid'}">${f(left)}</strong>`
+      : `أدخل جزءًا من الإجمالي (${f(tot)}) لتسجيله كدفعة جزئية`;
+  }
 }
 
 export function addInv(e) {
@@ -217,7 +331,9 @@ export function addInv(e) {
   const form = e.target;
   const clientIdx = +form.c.value;
   const dueDate = form.due.value;
-  const issueNow = form.issue_now?.checked || false;
+  const mode = form.inv_mode?.value || 'draft';
+  const initMethod = form.init_method?.value || 'bankily';
+  const initRef = (form.init_ref?.value || '').trim();
 
   const lines = [...document.querySelectorAll('#invLines [data-line]')].map(row => {
     const svcIdx = +row.querySelector('select').value;
@@ -228,12 +344,25 @@ export function addInv(e) {
 
   if (!lines.length) return toast('أضف بندًا واحدًا بمبلغ صحيح على الأقل');
 
+  const total = lines.reduce((a, b) => a + b.price, 0);
+  let initPay = 0;
+  if (mode === 'partial') {
+    initPay = +form.init_pay.value;
+    if (!(initPay > 0) || initPay > total) {
+      return toast(`أدخل مبلغ دفعة جزئية بين 1 و ${total}`);
+    }
+  } else if (mode === 'paid') {
+    initPay = total;
+  }
+
   run(async () => {
     const nextNum = () =>
       'RW-' + (Math.max(100, ...S.V.map(v => +v.n.slice(3) || 0)) + 1);
 
     if (S.DEMO) {
-      const total = lines.reduce((a, b) => a + b.price, 0);
+      const initialPayments = initPay > 0
+        ? [{ a: initPay, m: initMethod, d: day(0), r: initRef }]
+        : [];
       S.V.push({
         id: 'v-' + Date.now(),
         n: nextNum(),
@@ -248,8 +377,8 @@ export function addInv(e) {
         })),
         t: total,
         due: dueDate,
-        draft: !issueNow,
-        pay: []
+        draft: mode === 'draft',
+        pay: initialPayments
       });
       S.tab = 1;
       S.flt = 'all';
@@ -263,9 +392,10 @@ export function addInv(e) {
     } catch (_) {}
     const n = 'RW-' + (Math.max(100, dbMax, ...S.V.map(v => +v.n.slice(3) || 0)) + 1);
 
+    // Always insert as draft first, add items, then issue & record payment to stay 100% safe with DB triggers
     const inv = ok(
       await S.db.from('invoices')
-        .insert({ workspace_id: S.WS, client_id: S.C[clientIdx][4], number: n, due_date: dueDate, is_draft: !issueNow })
+        .insert({ workspace_id: S.WS, client_id: S.C[clientIdx][4], number: n, due_date: dueDate })
         .select()
         .single()
     );
@@ -282,9 +412,25 @@ export function addInv(e) {
       await S.db.from('invoices').delete().eq('id', inv.id);
       throw r.error;
     }
+
+    if (mode !== 'draft') {
+      ok(await S.db.from('invoices').update({ is_draft: false }).eq('id', inv.id));
+    }
+
+    if (initPay > 0) {
+      ok(await S.db.from('payments').insert({
+        workspace_id: S.WS,
+        invoice_id: inv.id,
+        amount: initPay,
+        method: initMethod,
+        reference: initRef,
+        paid_at: day(0)
+      }));
+    }
+
     S.tab = 1;
     S.flt = 'all';
-  });
+  }, mode === 'partial' ? 'تم حفظ الفاتورة وتسجيل الدفعة الجزئية' : 'تم حفظ الفاتورة');
 }
 
 export function dupInv(n) {
@@ -325,7 +471,7 @@ export function doDelDraft(n) {
 export function issue(n) {
   open_(`
     <h2>اعتماد ${esc(n)}؟</h2>
-    <p>ستُحتسب الفاتورة ضمن المستحقات وتصبح جاهزة للإرسال.</p>
+    <p>ستُحتسب الفاتورة ضمن المستحقات وتصبح جاهزة للدفع الكامل أو الجزئي.</p>
     <button class="p" onclick="doIssue('${n}')">نعم، اعتمدها</button>
   `);
 }
@@ -344,19 +490,54 @@ export function doIssue(n) {
   }, 'تم اعتماد الفاتورة');
 }
 
-export function payForm(n) {
+export function payForm(n, initialMode = 'partial') {
   const v = get(n);
+  if (!v) return;
   const r = rem(v);
+  const alreadyPaid = paid(v);
+  const tot = v.t || r;
+  const isPartial = initialMode === 'partial';
+  const defaultVal = isPartial ? '' : r;
+
   open_(`
-    <h2>تسجيل دفعة على ${esc(n)}</h2>
-    <p class="mut">العميل: ${esc(clientName(v.c))} · المتبقي: <strong>${f(r)}</strong></p>
+    <div class="row-start" style="margin-bottom:8px">
+      <div class="tile-3d sm"><img src="assets/ico-partial.jpg" alt=""></div>
+      <div>
+        <h2 style="margin:0">تسجيل دفعة على ${esc(n)}</h2>
+        <div class="mut">${esc(clientName(v.c))} · المتبقي: <strong>${f(r)}</strong></div>
+      </div>
+    </div>
+
+    <div class="seg-tabs" id="payModeTabs">
+      <button type="button" class="${isPartial ? 'on' : ''}" onclick="setPayMode('partial',${r},${tot},${alreadyPaid},this)">دفع جزئي</button>
+      <button type="button" class="${!isPartial ? 'on' : ''}" onclick="setPayMode('full',${r},${tot},${alreadyPaid},this)">دفع كامل المتبقي</button>
+    </div>
+
+    <div class="card" style="background:var(--surface-2);padding:12px 14px;margin-bottom:10px">
+      <div class="row" style="font-size:13px;margin-bottom:6px">
+        <span>تقدّم سداد الفاتورة</span>
+        <strong id="payPctPreview">${Math.round((alreadyPaid / tot) * 100)}%</strong>
+      </div>
+      <div class="bar-dual">
+        <i class="paid-seg" style="width:${Math.min(100, (alreadyPaid / tot) * 100)}%"></i>
+        <i class="new-seg" id="payNewSeg" style="width:${isPartial ? 0 : Math.min(100, (r / tot) * 100)}%"></i>
+      </div>
+      <p id="payAfterRem" class="mut" style="margin:6px 0 0"></p>
+    </div>
+
     <form onsubmit="addPay(event,'${n}')">
-      <label>المبلغ
-        <div class="row-start" style="margin-top:5px">
-          <input id="payAmtInput" name="a" type="number" min="0.01" max="${r}" step="0.01" value="${r}" required style="flex:1">
-          <button type="button" class="sm" onclick="document.getElementById('payAmtInput').value='${r}'">كامل المتبقي</button>
+      <label>المبلغ المدفوع الآن
+        <div class="row-start" style="margin-top:6px">
+          <input id="payAmtInput" name="a" type="number" min="0.01" max="${r}" step="0.01" value="${defaultVal}" placeholder="أدخل المبلغ المدفوع من ${r}" oninput="updatePayRem(${r},${tot},${alreadyPaid})" required style="flex:1">
+        </div>
+        <div class="row-start mt-1">
+          <button type="button" class="sm" onclick="setPayAmt(${Math.round(r * 25) / 100},${r},${tot},${alreadyPaid})">25%</button>
+          <button type="button" class="sm" onclick="setPayAmt(${Math.round(r * 50) / 100},${r},${tot},${alreadyPaid})">50%</button>
+          <button type="button" class="sm" onclick="setPayAmt(${Math.round(r * 75) / 100},${r},${tot},${alreadyPaid})">75%</button>
+          <button type="button" class="sm" onclick="setPayAmt(${r},${r},${tot},${alreadyPaid})">كامل المتبقي</button>
         </div>
       </label>
+
       <label>طريقة الدفع
         <select name="m">${Object.entries(M).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
       </label>
@@ -369,6 +550,46 @@ export function payForm(n) {
       <button class="p mt-1" style="width:100%">مراجعة الدفعة</button>
     </form>
   `);
+  updatePayRem(r, tot, alreadyPaid);
+  if (isPartial) document.getElementById('payAmtInput')?.focus();
+}
+
+export function setPayAmt(val, r, tot, alreadyPaid) {
+  const inp = document.getElementById('payAmtInput');
+  if (!inp) return;
+  inp.value = val;
+  updatePayRem(r, tot, alreadyPaid);
+}
+
+export function setPayMode(mode, r, tot, alreadyPaid, btn) {
+  document.querySelectorAll('#payModeTabs button').forEach(b => b.classList.remove('on'));
+  if (btn) btn.classList.add('on');
+  const inp = document.getElementById('payAmtInput');
+  if (!inp) return;
+  if (mode === 'full') {
+    inp.value = r;
+  } else {
+    inp.value = '';
+    inp.placeholder = `أدخل جزءًا من ${r}`;
+    inp.focus();
+  }
+  updatePayRem(r, tot, alreadyPaid);
+}
+
+export function updatePayRem(r, tot = r, alreadyPaid = 0) {
+  const inp = document.getElementById('payAmtInput');
+  const out = document.getElementById('payAfterRem');
+  const seg = document.getElementById('payNewSeg');
+  const pctEl = document.getElementById('payPctPreview');
+  if (!inp || !out) return;
+  const val = Math.min(r, Math.max(0, Number(inp.value || 0)));
+  const left = Math.max(0, r - val);
+  const newPct = tot > 0 ? Math.min(100, Math.round(((alreadyPaid + val) / tot) * 100)) : 0;
+  if (seg) seg.style.width = `${tot > 0 ? Math.min(100 - (alreadyPaid / tot) * 100, (val / tot) * 100) : 0}%`;
+  if (pctEl) pctEl.textContent = `${newPct}%`;
+  out.innerHTML = val > 0
+    ? `المتبقي بعد الدفعة: <strong class="${left > 0 ? 'overdue' : 'paid'}">${f(left)}</strong>${left > 0 ? ' (دفعة جزئية)' : ' (سداد كامل)'}`
+    : `المتبقي الحالي: <strong class="overdue">${f(r)}</strong>`;
 }
 
 export function addPay(e, n) {
@@ -376,11 +597,14 @@ export function addPay(e, n) {
   const x = Object.fromEntries(new FormData(e.target));
   x.a = +x.a;
   S.pendingPay = x;
+  const v = get(n);
+  const left = Math.max(0, rem(v) - x.a);
   open_(`
-    <h2>تأكيد الدفعة</h2>
+    <h2>تأكيد ${left > 0 ? 'الدفعة الجزئية' : 'سداد الفاتورة'}</h2>
     <div class="card" style="background:var(--surface-2)">
-      <p style="margin:0"><strong>${f(x.a)}</strong> عبر <strong>${M[x.m]}</strong></p>
-      <p class="mut" style="margin:4px 0 0">الفاتورة ${esc(n)} · بتاريخ ${x.d}${x.r ? ' · مرجع: ' + esc(x.r) : ''}</p>
+      <p style="margin:0;font-size:18px"><strong>${f(x.a)}</strong> عبر <strong>${M[x.m]}</strong></p>
+      <p class="mut" style="margin:6px 0 0">الفاتورة ${esc(n)} · بتاريخ ${x.d}${x.r ? ' · مرجع: ' + esc(x.r) : ''}</p>
+      <p style="margin:6px 0 0">المتبقي بعد التسجيل: <strong class="${left > 0 ? 'overdue' : 'paid'}">${f(left)}</strong></p>
     </div>
     <button class="p mt-2" style="width:100%" onclick="doPay('${n}')">تأكيد التسجيل</button>
   `);
@@ -389,6 +613,7 @@ export function addPay(e, n) {
 export function doPay(n) {
   const v = get(n);
   const x = S.pendingPay;
+  const left = Math.max(0, rem(v) - x.a);
   run(async () => {
     if (S.DEMO) {
       v.pay.push({ a: x.a, m: x.m, d: x.d, r: x.r || '' });
@@ -402,7 +627,7 @@ export function doPay(n) {
         paid_at: x.d
       }));
     }
-  }, 'تم تسجيل الدفعة');
+  }, left > 0 ? 'تم تسجيل الدفعة الجزئية بنجاح' : 'تم سداد الفاتورة بالكامل');
 }
 
 export function show(n) {
@@ -453,6 +678,13 @@ export function show(n) {
     </table>
 
     ${payLines().length ? `<div class="card mt-2" style="background:var(--surface-2);font-size:13.5px"><strong>بيانات الدفع:</strong><br>${payLines().map(esc).join(' · ')}</div>` : ''}
+
+    ${!v.draft && rem(v) > 0 ? `
+      <div class="row-start mt-2 noprint">
+        <button class="acc" onclick="payForm('${n}','partial')">+ إضافة دفع جزئي</button>
+        <button class="p" onclick="payForm('${n}','full')">تسجيل دفع كامل</button>
+      </div>
+    ` : ''}
 
     <div class="row-start mt-2 noprint">
       ${!v.draft ? `<a class="btn p" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), msg))}">إرسال الفاتورة واتساب</a>` : ''}

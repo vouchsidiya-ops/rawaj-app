@@ -22,21 +22,30 @@ export function reports() {
     .slice(0, 5);
 
   return `
-    <div class="row" style="margin:6px 0 14px">
-      <h2 style="margin:0">التقارير والمصروفات</h2>
+    <div class="page-head-3d">
+      <div class="row-start">
+        <div class="tile-3d"><img src="assets/ico-chart.jpg" alt=""></div>
+        <div>
+          <h2 style="margin:0">التقارير والمصروفات</h2>
+          <div class="mut">ملخص الأرباح والتدفق النقدي</div>
+        </div>
+      </div>
       <div class="row-start noprint">
         <input type="month" value="${m === 'all' ? day(0).slice(0, 7) : m}" onchange="S.reportMonth=this.value;render()" style="min-height:38px">
-        <button class="sm ${allMode ? 'p' : ''}" onclick="S.reportMonth=S.reportMonth==='all'?day(0).slice(0,7):'all';render()">${allMode ? 'عرض شهر محدد' : 'كل الأشهر'}</button>
+        <button class="sm ${allMode ? 'p' : ''}" onclick="S.reportMonth=S.reportMonth==='all'?day(0).slice(0,7):'all';render()">${allMode ? 'شهر محدد' : 'كل الأشهر'}</button>
       </div>
     </div>
 
-    <div class="app-hero" style="grid-template-columns:1fr">
+    <section class="app-hero">
       <div>
         <p style="margin:0">${allMode ? 'صافي الربح الإجمالي' : 'صافي ربح شهر ' + m}</p>
-        <h2><bdi class="${net < 0 ? 'overdue' : ''}">${f(net)}</bdi></h2>
-        <p style="margin:4px 0 0">المحصّل: ${f(inc)} · المصروفات: ${f(out)}</p>
+        <h2 style="margin-top:6px"><bdi style="color:${net < 0 ? '#ff8a80' : '#ffca63'}">${f(net)}</bdi></h2>
+        <p style="margin:8px 0 0">المحصّل: ${f(inc)} · المصروفات: ${f(out)}</p>
       </div>
-    </div>
+      <div class="hero-art-stage">
+        <img class="app-hero-img" src="assets/reports-art.jpg" alt="التقارير المالية">
+      </div>
+    </section>
 
     ${head('المصروفات (' + filteredEx.length + ')', 'expForm()', '+ مصروف جديد')}
     <div class="card">

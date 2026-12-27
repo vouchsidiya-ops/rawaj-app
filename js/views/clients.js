@@ -12,7 +12,16 @@ export function clients() {
   else if (S.clientSort === 'name_asc') list.sort((a, b) => a.c[0].localeCompare(b.c[0], 'ar'));
 
   return `
-    ${head('العملاء (' + S.C.length + ')', 'clientForm()', '+ عميل جديد')}
+    <div class="page-head-3d">
+      <div class="row-start">
+        <div class="tile-3d"><img src="assets/ico-clients.jpg" alt=""></div>
+        <div>
+          <h2 style="margin:0">العملاء (${S.C.length})</h2>
+          <div class="mut">إدارة الحسابات وكشوفات المتبقي</div>
+        </div>
+      </div>
+      <button class="p" onclick="clientForm()">+ عميل جديد</button>
+    </div>
     <div class="row mb-2" style="margin-bottom:10px">
       <div class="search-box" style="flex:1;margin:0">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>

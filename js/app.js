@@ -1,7 +1,7 @@
 import { S, brand, load, resetApp, enterDemo, exitDemo } from './state.js';
 import { fail, ok, cycleTheme, toast } from './utils.js';
 import { dash } from './views/dashboard.js';
-import { list, setInvFilter, searchInv, newForm, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, addPay, doPay, show, shareInvoice } from './views/invoices.js';
+import { list, setInvFilter, searchInv, quickPartialPicker, newForm, setInvMode, setInitPct, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, show, shareInvoice } from './views/invoices.js';
 import { clients, statement, record, clientForm, saveClient } from './views/clients.js';
 import { pages, itemForm, saveItem, pageForm, savePage } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
@@ -155,8 +155,8 @@ async function enter() {
 // Expose handlers globally for inline HTML event attributes
 Object.assign(window, {
   S, render, go, login, auth, enterLink, saveCfg, enterDemo, exitDemo, cycleTheme, toast,
-  setInvFilter, searchInv, newForm, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
-  addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, addPay, doPay, show, shareInvoice,
+  setInvFilter, searchInv, quickPartialPicker, newForm, setInvMode, setInitPct, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
+  addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, show, shareInvoice,
   statement, record, clientForm, saveClient,
   itemForm, saveItem, pageForm, savePage,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
