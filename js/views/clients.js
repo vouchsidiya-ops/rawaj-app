@@ -1,50 +1,73 @@
-import { S, clientName, clientWa, clientNotes, paid, rem, st, due, payLines, run } from '../state.js';
-import { esc, f, L, wa, open_, ok, head } from '../utils.js';
-import { invHead, newForm } from './invoices.js';
+import { S, isPro, clientName, clientWa, clientNotes, paid, rem, st, due, payLines, run } from '../state.js';
+import { esc, f, L, wa, open_, ok, sum } from '../utils.js';
+import { LIMITS, canAddClient, showUpgrade, requirePro, proTag } from '../plans.js';
+import { invHead } from './invoices.js';
 
 export function clients() {
   const q = (S.clientSearch || '').trim().toLowerCase();
   const list = S.C
-    .map((c, i) => ({ c, i, d: due(i) }))
+    .map((c, i) => ({ c, i, d: due(i), totalPaid: sum(S.V.filter(v => v.c == i && !v.draft).map(paid)) }))
     .filter(({ c }) => !q || c[0].toLowerCase().includes(q) || (c[1] || '').includes(q) || (c[2] || '').toLowerCase().includes(q));
 
   if (S.clientSort === 'due_desc') list.sort((a, b) => b.d - a.d);
+  else if (S.clientSort === 'paid_desc') list.sort((a, b) => b.totalPaid - a.totalPaid);
   else if (S.clientSort === 'name_asc') list.sort((a, b) => a.c[0].localeCompare(b.c[0], 'ar'));
+
+  const totalDebt = sum(S.C.map((_, i) => due(i)));
+  const debtorsCount = S.C.filter((_, i) => due(i) > 0).length;
 
   return `
     <div class="page-head-3d">
       <div class="row-start">
         <div class="tile-3d"><img src="assets/ico-clients.jpg" alt=""></div>
         <div>
-          <h2 style="margin:0">العملاء (${S.C.length})</h2>
-          <div class="mut">إدارة الحسابات وكشوفات المتبقي</div>
+          <h2 style="margin:0">العملاء ودفتر الديون (${S.C.length})</h2>
+          <div class="mut">${isPro() ? `إجمالي الديون: ${f(totalDebt)} (${debtorsCount} عملاء)` : `الحد في الأساسية: ${S.C.length} من ${LIMITS.clients} عملاء`}</div>
         </div>
       </div>
       <button class="p" onclick="clientForm()">+ عميل جديد</button>
     </div>
-    <div class="row mb-2" style="margin-bottom:10px">
+
+    ${totalDebt > 0 ? `
+      <div class="card item" style="background:linear-gradient(135deg,var(--bad-bg),var(--surface));border-color:color-mix(in srgb,var(--bad) 25%,var(--line))">
+        <div class="row">
+          <div>
+            <span class="mut">إجمالي المتبقي عند العملاء (الديون)</span>
+            <strong class="overdue" style="display:block;font-size:22px">${f(totalDebt)}</strong>
+          </div>
+          <span class="tag overdue">${debtorsCount} عملاء عليهم متبقي</span>
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="row" style="margin-bottom:10px">
       <div class="search-box" style="flex:1;margin:0">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
         <input type="search" value="${esc(S.clientSearch)}" placeholder="ابحث باسم العميل أو النشاط أو الرقم..." oninput="S.clientSearch=this.value;render()">
       </div>
       <select aria-label="ترتيب العملاء" onchange="S.clientSort=this.value;render()" style="width:auto">
         <option value="due_desc" ${S.clientSort === 'due_desc' ? 'selected' : ''}>الأعلى متبقيًا</option>
+        <option value="paid_desc" ${S.clientSort === 'paid_desc' ? 'selected' : ''}>الأكثر شراءً</option>
         <option value="name_asc" ${S.clientSort === 'name_asc' ? 'selected' : ''}>الاسم (أ-ي)</option>
         <option value="recent" ${S.clientSort === 'recent' ? 'selected' : ''}>الأحدث</option>
       </select>
     </div>
 
     ${list.length
-      ? list.map(({ c, i, d }) => {
+      ? list.map(({ c, i, d, totalPaid }) => {
           const invCount = S.V.filter(v => v.c == i && !v.draft).length;
           const initial = (c[0] || 'ع').trim()[0];
+          const isVip = totalPaid >= 15000;
           return `
             <div class="card item">
               <div class="row">
                 <div class="row-start">
                   <div class="avatar">${esc(initial)}</div>
                   <div>
-                    <strong style="font-size:16.5px">${esc(c[0])}</strong>
+                    <div class="row-start" style="gap:6px">
+                      <strong style="font-size:16.5px">${esc(c[0])}</strong>
+                      ${isVip ? '<span class="pro-pill">VIP</span>' : ''}
+                    </div>
                     <div class="mut">${c[2] ? esc(c[2]) + ' · ' : ''}<bdi>${esc(c[1])}</bdi> · ${invCount} فواتير</div>
                   </div>
                 </div>
@@ -53,6 +76,7 @@ export function clients() {
               <div class="row-start mt-2">
                 <button class="sm p" onclick="newForm(${i})">+ فاتورة</button>
                 <button class="sm" onclick="statement(${i})">كشف حساب</button>
+                <button class="sm" onclick="waTemplates(${i})">رسائل واتساب ${proTag()}</button>
                 <button class="sm" onclick="clientForm(${i})">تعديل</button>
               </div>
             </div>
@@ -61,6 +85,48 @@ export function clients() {
       : '<div class="card empty"><img src="assets/empty.jpg" alt=""><b>لا يوجد عملاء</b>أضف أول عميل لتبدأ بإصدار الفواتير.</div>'
     }
   `;
+}
+
+export function waTemplates(i) {
+  if (!requirePro(
+    'قوالب رسائل واتساب الذكية',
+    'أرسل تذكيرات لطيفة أو عاجلة أو رسائل شكر وعروض خاصة لعملائك بضغطة واحدة في الباقة الاحترافية.'
+  )) return;
+
+  const name = clientName(i);
+  const d = due(i);
+  const templates = [
+    [
+      'تذكير لطيف بالمتبقي',
+      `السلام عليكم ${name}، نرجو أن تكونوا بخير.\nتذكير لطيف من ${S.BIZ} بخصوص الرصيد المتبقي (${f(d)}).\n${payLines().join('\n')}\nشكرًا لتعاونكم!`
+    ],
+    [
+      'تذكير عاجل بالسداد',
+      `السلام عليكم ${name}،\nنرجو منكم التكرم بتسوية المتبقي لدى ${S.BIZ} والبالغ ${f(d)} في أقرب وقت ممكن.\n${payLines().join('\n')}`
+    ],
+    [
+      'رسالة شكر لعميل مميز',
+      `السلام عليكم ${name}،\nشكرًا لثقتكم الدائمة بـ ${S.BIZ}! يسعدنا دائمًا خدمتكم، ولا تترددوا في التواصل معنا لأي طلب جديد.`
+    ],
+    [
+      'عرض خاص / تخفيض',
+      `السلام عليكم ${name}،\nلدينا عرض خاص لعملائنا المميزين في ${S.BIZ} هذا الأسبوع! تواصل معنا الآن لمعرفة التفاصيل.`
+    ]
+  ];
+
+  open_(`
+    <h2>رسائل واتساب جاهزة: ${esc(name)}</h2>
+    <p class="mut">اختر الرسالة لإرسالها فورًا عبر واتساب:</p>
+    ${templates.map(([title, msg]) => `
+      <div class="card item" style="padding:12px 14px">
+        <div class="row">
+          <strong>${title}</strong>
+          <a class="btn sm p" target="_blank" rel="noopener" href="${esc(wa(clientWa(i), msg))}">إرسال</a>
+        </div>
+        <p class="mut" style="margin:6px 0 0;white-space:pre-line;font-size:12.5px">${esc(msg)}</p>
+      </div>
+    `).join('')}
+  `);
 }
 
 export function statement(i) {
@@ -73,7 +139,8 @@ export function statement(i) {
     `إجمالي الفواتير: ${f(totAll)}`,
     `إجمالي المدفوع: ${f(paidAll)}`,
     `إجمالي المتبقي: ${f(due(i))}`,
-    ...payLines()
+    ...payLines(),
+    ...(!isPro() ? ['', '— أُصدر عبر منصة رَواج'] : [])
   ].join('\n');
 
   open_(`
@@ -122,6 +189,13 @@ export function record(i) {
 }
 
 export function clientForm(i) {
+  const isNew = i === undefined || i === null || i < 0;
+  if (isNew && !canAddClient()) {
+    return showUpgrade(
+      `وصلت للحد الأقصى للعملاء (${LIMITS.clients} عملاء)`,
+      'الباقة الأساسية تسمح بحفظ 8 عملاء فقط. ارتقِ إلى الباقة الاحترافية لحفظ عدد غير محدود من العملاء مع تتبع VIP وقوالب واتساب!'
+    );
+  }
   const c = S.C[i] || ['', '', '', ''];
   open_(`
     <h2>${S.C[i] ? 'تعديل العميل' : 'عميل جديد'}</h2>
@@ -137,6 +211,9 @@ export function clientForm(i) {
 
 export function saveClient(e, i) {
   e.preventDefault();
+  if (i < 0 && !canAddClient()) {
+    return showUpgrade(`وصلت للحد الأقصى (${LIMITS.clients} عملاء)`, 'ارتقِ للاحترافية لإضافة عملاء بلا حدود.');
+  }
   const x = Object.fromEntries(new FormData(e.target));
   let w = x.w.replace(/\D/g, '');
   if (w.length === 8) w = '222' + w;

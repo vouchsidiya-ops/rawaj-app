@@ -1,5 +1,6 @@
 import { S, isPro, run, resetApp } from '../state.js';
-import { esc, f, L, FONTS, PAYK, IMG_OK, font, hex, logoURL, open_, fail, ok, head, toast } from '../utils.js';
+import { esc, f, L, FONTS, PAYK, IMG_OK, font, hex, logoURL, open_, fail, ok, sum, toast } from '../utils.js';
+import { plansComparisonHTML, requirePro, proTag } from '../plans.js';
 import { applyBrand } from './studio.js';
 
 const row = (t, fn, x = '‹') => `<button onclick="${fn}"><span>${t}</span><span class="mut">${x}</span></button>`;
@@ -7,16 +8,28 @@ const row = (t, fn, x = '‹') => `<button onclick="${fn}"><span>${t}</span><spa
 export function more() {
   const curTheme = localStorage.getItem('rawaj_theme') === 'dark' ? 'داكن' : localStorage.getItem('rawaj_theme') === 'light' ? 'فاتح' : 'تلقائي';
   return `
-    <h2>المزيد والإعدادات</h2>
+    <div class="page-head-3d">
+      <div class="row-start">
+        <div class="tile-3d"><img src="assets/ico-pro.jpg" alt=""></div>
+        <div>
+          <h2 style="margin:0">الإعدادات والمزيد</h2>
+          <div class="mut">${S.ADM ? 'وضع إدارة المنصة' : isPro() ? 'الباقة الاحترافية مفعّلة بلا قيود ✦' : 'الباقة الأساسية — ارتقِ لإزالة القيود'}</div>
+        </div>
+      </div>
+      ${!isPro() ? '<button class="acc sm" onclick="plans()">ترقية لـ PRO</button>' : ''}
+    </div>
+
     <div class="menu">
-      ${row('التقارير والمصروفات', 'go(7)')}
-      ${row('صورة الحساب والهوية البصرية', 'brandForm()')}
+      ${row('كاشير البيع السريع ⚡ ' + proTag(), 'quickPOS()')}
+      ${row('بطاقة الدفع الرقمية (بنكيلي / سداد)', 'paymentCardModal()')}
+      ${row('التقارير والمصروفات ' + proTag(), 'go(7)')}
+      ${row('شعار المتجر والهوية البصرية ' + proTag(), 'brandForm()')}
       ${row('بيانات المحل وحسابات الدفع', 'bizForm()')}
       ${row(S.ADM ? 'الصفحات' : 'الخدمات والمنتجات', 'go(2)')}
-      ${row('الباقات', 'plans()', S.ADM ? '‹' : S.PLAN === 'pro' ? 'احترافية' : 'أساسية')}
-      ${row('المظهر (الوضع الفاتح / الداكن)', 'cycleTheme();render()', curTheme)}
-      ${row('نسخ احتياطي للبيانات (JSON)', 'exportBackup()')}
-      ${S.ADM ? row('حسابات العملاء', 'go(4)') + row('الإعدادات ومفتاح الذكاء الاصطناعي', 'settings()') : ''}
+      ${row('الباقات والمقارنة', 'plans()', S.ADM ? 'إدارة' : isPro() ? 'احترافية PRO' : 'أساسية · ترقية')}
+      ${row('المظهر (فاتح / داكن)', 'cycleTheme();render()', curTheme)}
+      ${row('نسخ احتياطي للبيانات (JSON) ' + proTag(), 'exportBackup()')}
+      ${S.ADM ? row('حسابات العملاء (التجار)', 'go(4)') + row('إعدادات المنصة ومفتاح الذكاء الاصطناعي', 'settings()') : ''}
       ${!S.DEMO ? row('تغيير كلمة السر', 'passForm()') : ''}
       ${row(S.DEMO ? 'الخروج من المعاينة التجريبية' : 'تسجيل الخروج', S.DEMO ? 'exitDemo()' : 'logout()')}
     </div>
@@ -24,6 +37,11 @@ export function more() {
 }
 
 export function exportBackup() {
+  if (!requirePro(
+    'النسخ الاحتياطي الكامل (JSON)',
+    'احفظ نسخة احتياطية كاملة من عملائك وفواتيرك ومصروفاتك على جهازك بضغطة زر في الباقة الاحترافية.'
+  )) return;
+
   const data = {
     exported_at: new Date().toISOString(),
     business: S.BIZ,
@@ -42,36 +60,21 @@ export function exportBackup() {
 }
 
 export function plans() {
-  const n = (S.SET.whatsapp || '').replace(/\D/g, '');
   open_(`
-    <h2>الباقات</h2>
-    <div class="card plan">
-      <b>الأساسية</b>
-      <p>فواتير متعددة البنود وعملاء وخدمات<br>متابعة الدفعات والمتأخرات<br>إرسال الفاتورة وكشف الحساب عبر واتساب</p>
-    </div>
-    <div class="card plan pro">
-      <b>الاحترافية</b>
-      ${S.SET.pro_price ? `<p>${esc(S.SET.pro_price)}</p>` : ''}
-      <p>كل ما في الأساسية<br>وكيل ذكاء اصطناعي يبني هوية بصرية كاملة<br>40 رسالة للوكيل كل شهر</p>
-      ${!isPro() && n
-        ? `<a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n.length === 8 ? '222' + n : n}?text=${encodeURIComponent('أريد الترقية إلى الباقة الاحترافية لحساب ' + S.BIZ)}">اطلب الترقية</a>`
-        : !isPro()
-          ? '<p class="mut">تواصل مع رواج للترقية.</p>'
-          : '<span class="tag paid">مفعّلة حاليًا</span>'
-      }
-    </div>
+    <h2 style="margin-bottom:10px">اختر باقتك في رَواج</h2>
+    ${plansComparisonHTML(true)}
   `);
 }
 
 export function bizForm() {
   open_(`
     <h2>بيانات المحل وحسابات الدفع</h2>
-    <p class="mut">تظهر على الفاتورة المطبوعة وفي رسائل واتساب.</p>
+    <p class="mut">تظهر على الفاتورة وفي بطاقة الدفع الرقمية ورسائل واتساب.</p>
     <form onsubmit="saveBiz(event)">
       ${Object.entries(PAYK).map(([k, l]) => `<label>${l}<input name="${k}" maxlength="80" value="${esc(S.BZ[k] || '')}"></label>`).join('')}
       <button class="p mt-1" style="width:100%">حفظ</button>
     </form>
-    ${S.BR ? '<p class="mt-2"><button class="danger" onclick="applyBrand(null)">إزالة الهوية من الحساب والفواتير</button></p>' : ''}
+    ${S.BR && isPro() ? '<p class="mt-2"><button class="danger" onclick="applyBrand(null)">إزالة الهوية من الحساب والفواتير</button></p>' : ''}
   `);
 }
 
@@ -88,11 +91,16 @@ export function saveBiz(e) {
 }
 
 export function brandForm() {
+  if (!requirePro(
+    'شعارك وهويتك الخاصة على الفواتير',
+    'في الباقة الاحترافية، ارفع شعار متجرك واختر ألوانك وخطك الخاص ليظهر على كل فاتورة وكشف حساب بدل علامة رَواج!'
+  )) return;
+
   const c = (S.BR?.colors || []).map(x => hex(x.hex));
   S.UP = IMG_OK.test(S.BR?.logo_img || '') ? S.BR.logo_img : null;
   open_(`
     <h2>صورة الحساب والهوية البصرية</h2>
-    <p class="mut">تظهر في حسابك وعلى فواتيرك.</p>
+    <p class="mut">تظهر في حسابك وعلى فواتيرك وبطاقة الدفع الرقمية.</p>
     <form onsubmit="saveBrand(event)">
       <p style="text-align:center"><img id="pv" class="pv" alt="معاينة الشعار" src="${S.BR ? logoURL(S.BR) : ''}" ${S.BR ? '' : 'hidden'}></p>
       <label>الشعار أو صورة الحساب <input type="file" accept="image/png,image/jpeg,image/webp" onchange="pickLogo(this)"></label>
@@ -175,7 +183,7 @@ export function settings() {
   open_(`
     <h2>إعدادات الباقة</h2>
     <form onsubmit="saveSettings(event)">
-      <label>سعر الباقة الاحترافية <input name="price" value="${esc(S.SET.pro_price)}" placeholder="مثال: المبلغ شهريًا"></label>
+      <label>سعر الباقة الاحترافية <input name="price" value="${esc(S.SET.pro_price)}" placeholder="مثال: 1,500 أوقية شهريًا"></label>
       <label>رقم واتساب لطلبات الترقية <input name="wa" dir="ltr" inputmode="tel" value="${esc(S.SET.whatsapp)}"></label>
       <button class="p">حفظ</button>
     </form>
@@ -226,24 +234,51 @@ export async function loadAcc() {
 }
 
 export function accounts() {
-  return head('حسابات العملاء', 'accForm()', '+ حساب عميل') + (
-    S.A.map((a, i) => `
+  const q = (S.accSearch || '').trim().toLowerCase();
+  const list = S.A
+    .map((a, i) => ({ a, i }))
+    .filter(({ a }) => !q || a.name.toLowerCase().includes(q) || a.email.toLowerCase().includes(q));
+
+  const proCount = S.A.filter(a => a.plan === 'pro').length;
+  const totalVol = sum(S.A.map(a => +a.collected || 0));
+
+  return `
+    <div class="page-head-3d">
+      <div class="row-start">
+        <div class="tile-3d"><img src="assets/ico-clients.jpg" alt=""></div>
+        <div>
+          <h2 style="margin:0">حسابات التجار (${S.A.length})</h2>
+          <div class="mut">${proCount} احترافية PRO · إجمالي تحصيل التجار ${f(totalVol)}</div>
+        </div>
+      </div>
+      <button class="p" onclick="accForm()">+ حساب تاجر</button>
+    </div>
+
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+      <input type="search" value="${esc(S.accSearch)}" placeholder="ابحث باسم المحل أو البريد الإلكتروني..." oninput="S.accSearch=this.value;render()">
+    </div>
+
+    ${list.map(({ a, i }) => `
       <div class="card item">
         <div class="row">
-          <strong style="font-size:17px">${esc(a.name)}</strong>
+          <div class="row-start" style="gap:8px">
+            <strong style="font-size:17px">${esc(a.name)}</strong>
+            ${a.plan === 'pro' ? '<span class="pro-pill">PRO ✦</span>' : '<span class="tag draft">أساسية</span>'}
+          </div>
           <span class="tag ${a.active ? 'paid' : 'overdue'}">${a.active ? 'مفعّل' : 'موقوف'}</span>
         </div>
-        <div class="mut"><bdi>${esc(a.email)}</bdi><br>العملاء ${a.clients} · الفواتير ${a.invoices} · المحصّل ${f(+a.collected || 0)} · المتبقي ${f(+a.remaining || 0)}</div>
+        <div class="mut mt-1"><bdi>${esc(a.email)}</bdi><br>العملاء ${a.clients} · الفواتير ${a.invoices} · المحصّل ${f(+a.collected || 0)} · المتبقي ${f(+a.remaining || 0)}</div>
         <div class="row-start mt-2">
           <button class="sm" onclick="detail(${i})">معاينة</button>
           <button class="sm" onclick="linkForm(${i})">إرسال رابط</button>
-          <button class="sm" onclick="setPlan(${i})">${a.plan === 'pro' ? 'إرجاع للأساسية' : 'ترقية للاحترافية'}</button>
+          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? 'إرجاع للأساسية' : 'ترقية لـ PRO'}</button>
           <button class="sm" onclick="resetForm(${i})">كلمة سر</button>
           <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? 'إيقاف' : 'تفعيل'}</button>
         </div>
       </div>
-    `).join('') || '<p class="mut">لا توجد حسابات عملاء بعد.</p>'
-  );
+    `).join('') || '<p class="mut">لا توجد حسابات مطابقة.</p>'}
+  `;
 }
 
 export async function setPlan(i) {

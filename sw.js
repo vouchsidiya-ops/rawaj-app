@@ -1,4 +1,4 @@
-const CACHE = 'rawaj-v17';
+const CACHE = 'rawaj-v20';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './js/app.js',
   './js/state.js',
   './js/utils.js',
+  './js/plans.js',
   './js/views/dashboard.js',
   './js/views/invoices.js',
   './js/views/clients.js',
@@ -13,6 +14,7 @@ const ASSETS = [
   './js/views/reports.js',
   './js/views/studio.js',
   './js/views/settings.js',
+  './js/views/pos.js',
   './assets/hero.jpg',
   './assets/brand-art.jpg',
   './assets/reports-art.jpg',
@@ -24,6 +26,9 @@ const ASSETS = [
   './assets/ico-chart.jpg',
   './assets/ico-partial.jpg',
   './assets/ico-services.jpg',
+  './assets/ico-pro.jpg',
+  './assets/ico-pos.jpg',
+  './assets/ico-paycard.jpg',
   './icon.png',
   './icon-192.png',
   './manifest.webmanifest'
@@ -45,7 +50,6 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
 
-  // Cache-first for static images & icons for instant 0ms tab switches
   if (/\.(png|jpg|jpeg|webp|svg|ico)$/i.test(url.pathname)) {
     e.respondWith(
       caches.match(e.request).then(hit => {
@@ -62,7 +66,6 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Network-first for HTML/CSS/JS with safe ok-check before caching
   e.respondWith(
     fetch(e.request)
       .then(res => {

@@ -1,12 +1,14 @@
-import { S, brand, load, resetApp, enterDemo, exitDemo } from './state.js';
-import { fail, ok, cycleTheme, toast } from './utils.js';
+import { S, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from './state.js';
+import { fail, ok, day, cycleTheme, toast } from './utils.js';
+import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan } from './plans.js';
 import { dash } from './views/dashboard.js';
-import { list, setInvFilter, searchInv, quickPartialPicker, newForm, setInvMode, setInitPct, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, show, shareInvoice } from './views/invoices.js';
-import { clients, statement, record, clientForm, saveClient } from './views/clients.js';
+import { list, setInvFilter, searchInv, quickPartialPicker, newForm, setInvMode, setInitPct, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
+import { clients, waTemplates, statement, record, clientForm, saveClient } from './views/clients.js';
 import { pages, itemForm, saveItem, pageForm, savePage } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { studio, loadIdentity, board, printBoard, logoPNG, chip, ask, history_, openChat, delChat, newChat, applyBrand, useIdentity } from './views/studio.js';
 import { more, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand, reloadSet, settings, saveSettings, saveKey, loadAcc, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
+import { quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
 
 const VIEWS = [dash, list, pages, clients, accounts, studio, more, reports];
 
@@ -31,31 +33,79 @@ export function login() {
   document.getElementById('nav').hidden = true;
   document.getElementById('sidebar').hidden = true;
   document.getElementById('quickInvBtn').hidden = true;
+  document.getElementById('demoBanner').hidden = true;
+
   document.getElementById('view').innerHTML = `
-    <div class="auth-wrap">
-      <section class="app-hero" style="margin-bottom:16px">
-        <div>
-          <h2>مرحبًا بك في رَواج</h2>
-          <p>تطبيقك لإدارة الفواتير والتحصيل والهوية البصرية</p>
-        </div>
-        <img class="app-hero-img" src="assets/hero.jpg" alt="رَواج">
-      </section>
-      <div class="card">
-        <h2>تسجيل الدخول</h2>
-        <form onsubmit="auth(event)">
-          <label>البريد الإلكتروني
-            <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
-          </label>
-          <label>كلمة السر
-            <input name="password" type="password" dir="ltr" minlength="8" required placeholder="••••••••">
-          </label>
-          <button class="p mt-1" style="width:100%">دخول</button>
-        </form>
-        <div style="border-top:1px solid var(--line);margin-top:16px;padding-top:14px;text-align:center">
-          <p class="mut" style="margin:0 0 10px">تريد استكشاف المنصة أولاً؟</p>
-          <button type="button" class="acc" style="width:100%" onclick="enterDemo()">تجربة المنصة (معاينة تفاعلية)</button>
+    <div class="landing-wrap">
+      <div class="landing-top">
+        <section class="app-hero landing-hero">
+          <div>
+            <span class="pro-pill lg">منصة التجار رقم #1 في موريتانيا</span>
+            <h2 style="margin-top:10px;font-size:clamp(24px,4.5vw,32px)">أدر متجرك وفواتيرك وتحصيلك باحترافية الشركات الكبرى</h2>
+            <p>فواتير فورية، كاشير سريع، متابعة الديون والدفع الجزئي، بطاقة بنكيلي وسداد الرقمية، وتصميم هويتك البصرية بالذكاء الاصطناعي — كلها من جوالك.</p>
+            <div class="row-start">
+              <button type="button" class="acc" onclick="enterDemo('pro')">جرّب الاحترافية PRO الآن</button>
+              <button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="enterDemo('basic')">جرّب الباقة الأساسية</button>
+            </div>
+          </div>
+          <div class="hero-art-stage">
+            <img class="app-hero-img" src="assets/hero.jpg" alt="منصة رَواج للتجار">
+          </div>
+        </section>
+
+        <div class="card landing-login">
+          <div class="row-start" style="margin-bottom:8px">
+            <div class="tile-3d sm"><img src="assets/ico-wallet.jpg" alt=""></div>
+            <div>
+              <h2 style="margin:0">تسجيل الدخول</h2>
+              <div class="mut">ادخل إلى مساحة عمل متجرك</div>
+            </div>
+          </div>
+          <form onsubmit="auth(event)">
+            <label>البريد الإلكتروني
+              <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
+            </label>
+            <label>كلمة السر
+              <input name="password" type="password" dir="ltr" minlength="8" required placeholder="••••••••">
+            </label>
+            <button class="p mt-1" style="width:100%">دخول إلى حسابي</button>
+          </form>
+          <div class="landing-demo-split">
+            <span class="mut">أو استكشف التطبيق فورًا بدون تسجيل:</span>
+            <div class="grid" style="margin-top:8px">
+              <button type="button" class="sm acc" onclick="enterDemo('pro')">معاينة PRO ✦</button>
+              <button type="button" class="sm" onclick="enterDemo('basic')">معاينة الأساسية</button>
+            </div>
+          </div>
         </div>
       </div>
+
+      <h2 style="text-align:center;font-size:22px;margin-top:28px">لماذا يتمناه كل تاجر في هاتفه؟</h2>
+      <div class="grid landing-feats">
+        <div class="card feat-card">
+          <div class="tile-3d"><img src="assets/ico-pos.jpg" alt=""></div>
+          <strong>كاشير وفواتير في 5 ثوانٍ</strong>
+          <p class="mut">أصدر فواتير متعددة البنود مع خصومات وكميات، أو بِع فورًا من شاشة الكاشير السريع.</p>
+        </div>
+        <div class="card feat-card">
+          <div class="tile-3d"><img src="assets/ico-partial.jpg" alt=""></div>
+          <strong>دفع جزئي ودفتر ديون ذكي</strong>
+          <p class="mut">تتبع الأقساط والديون المتبقية بدقة، وذكّر المتأخرين برسائل واتساب جاهزة بضغطة زر.</p>
+        </div>
+        <div class="card feat-card">
+          <div class="tile-3d"><img src="assets/ico-paycard.jpg" alt=""></div>
+          <strong>بطاقة بنكيلي وسداد ومصرفي</strong>
+          <p class="mut">بطاقة دفع رقمية فاخرة تحمل شعارك وأرقام حساباتك ترسلها لزبائنك كصورة أو نص.</p>
+        </div>
+        <div class="card feat-card">
+          <div class="tile-3d"><img src="assets/ico-chart.jpg" alt=""></div>
+          <strong>أرباحك الحقيقية + وكيل AI</strong>
+          <p class="mut">اعرف صافي ربحك ومصروفاتك وصدّر Excel، واصنع شعار متجرك ومنشوراتك بالذكاء الاصطناعي.</p>
+        </div>
+      </div>
+
+      <h2 style="text-align:center;font-size:22px;margin-top:30px">الباقة الأساسية مقابل الاحترافية (بلا قيود)</h2>
+      ${plansComparisonHTML(false)}
     </div>
   `;
 }
@@ -88,7 +138,7 @@ function welcome(t) {
   login();
   document.getElementById('view').insertAdjacentHTML(
     'afterbegin',
-    `<div class="auth-wrap hero" style="margin-bottom:0"><div><h2>أهلًا بك</h2><p id="werr">حسابك جاهز.</p><button class="acc" onclick="enterLink('${t}')">ادخل إلى حسابي</button></div></div>`
+    `<div class="auth-wrap app-hero" style="margin-bottom:14px;grid-template-columns:1fr"><div><h2>أهلًا بك في رَواج</h2><p id="werr">حسابك جاهز للدخول المباشر.</p><button class="acc" onclick="enterLink('${t}')">ادخل إلى حسابي الآن</button></div></div>`
   );
 }
 
@@ -152,17 +202,18 @@ async function enter() {
   }
 }
 
-// Expose handlers globally for inline HTML event attributes
 Object.assign(window, {
-  S, render, go, login, auth, enterLink, saveCfg, enterDemo, exitDemo, cycleTheme, toast,
+  S, render, go, login, auth, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
+  showUpgrade, requirePro, toggleDemoPlan,
   setInvFilter, searchInv, quickPartialPicker, newForm, setInvMode, setInitPct, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
-  addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, show, shareInvoice,
-  statement, record, clientForm, saveClient,
+  addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
+  clients, waTemplates, statement, record, clientForm, saveClient,
   itemForm, saveItem, pageForm, savePage,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   board, printBoard, logoPNG, chip, ask, history_, openChat, delChat, newChat, applyBrand, useIdentity,
   exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand,
-  settings, saveSettings, saveKey, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout
+  settings, saveSettings, saveKey, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
+  quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal
 });
 
 (async () => {

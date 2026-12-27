@@ -1,6 +1,12 @@
-import { S, isPro, clientName, clientWa, rem, st, payLines } from '../state.js';
-import { esc, f, ym, wa, sum } from '../utils.js';
+import { S, isPro, clientName, clientWa, rem, st, payLines, getGoal } from '../state.js';
+import { esc, f, day, ym, wa, sum } from '../utils.js';
+import { planUsageCard, proTag } from '../plans.js';
 import { invCard } from './invoices.js';
+
+function daysOverdue(dueStr) {
+  const diff = Math.floor((new Date(day(0)) - new Date(dueStr)) / 86400000);
+  return Math.max(1, diff);
+}
 
 export function lateList() {
   const l = S.V.filter(v => !v.draft && st(v) === 'overdue');
@@ -9,10 +15,10 @@ export function lateList() {
     <h2>متأخرة عن الموعد (${l.length})</h2>
     <div class="card">
       ${l.map(v => `
-        <div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)">
+        <div class="row" style="padding:9px 0;border-bottom:1px solid var(--line)">
           <div>
             <strong>${esc(clientName(v.c))}</strong>
-            <div class="mut">${esc(v.n)} · استحق ${v.due}</div>
+            <div class="mut">${esc(v.n)} · <span class="overdue">متأخر ${daysOverdue(v.due)} يوم</span></div>
           </div>
           <div class="row-start">
             <span class="overdue" style="font-weight:800">${f(rem(v))}</span>
@@ -28,21 +34,60 @@ export function lateList() {
   `;
 }
 
+function goalCard(monthInc) {
+  const goal = getGoal();
+  if (!goal) {
+    return `
+      <div class="card mt-2">
+        <div class="row">
+          <div>
+            <strong>🎯 حدد هدفك الشهري</strong>
+            <div class="mut">تابع تقدم تحصيلك يوميًا نحو هدف هذا الشهر</div>
+          </div>
+          <button class="sm p" onclick="goalForm()">تحديد الهدف</button>
+        </div>
+      </div>
+    `;
+  }
+  const pct = Math.min(100, Math.round((monthInc / goal) * 100));
+  const left = Math.max(0, goal - monthInc);
+  const now = new Date();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysLeft = Math.max(1, daysInMonth - now.getDate() + 1);
+  const perDay = Math.ceil(left / daysLeft);
+
+  return `
+    <div class="card mt-2">
+      <div class="row">
+        <div>
+          <strong>🎯 هدف المبيعات الشهري</strong>
+          <div class="mut">${left > 0 ? `تبقى ${f(left)} (≈ ${f(perDay)} يوميًا)` : 'مبارك! حققت هدف الشهر بالكامل 🎉'}</div>
+        </div>
+        <button class="sm" onclick="goalForm()">${f(goal)} ✎</button>
+      </div>
+      <div class="bar-wrap" style="margin-bottom:0">
+        <div class="bar"><i style="width:${pct}%"></i></div>
+        <span class="bar-pct">${pct}%</span>
+      </div>
+    </div>
+  `;
+}
+
 function checklist() {
   if (S.ADM) return '';
   const steps = [
-    ['بيانات المحل والدفع', payLines().length, 'bizForm()'],
+    ['أضف حسابات بنكيلي / سداد', payLines().length, 'bizForm()'],
     ['أضف أول عميل', S.C.length, 'go(3);clientForm()'],
     ['أضف خدمة أو منتج', S.P.length, 'go(2);itemForm()'],
     ['أنشئ أول فاتورة', S.V.length, 'go(1);newForm()'],
-    ...(isPro() ? [['اعتمد هوية محلك', S.BR, 'go(5)']] : [])
+    ...(isPro() ? [['اعتمد شعار وهوية محلك', S.BR, 'go(5)']] : [])
   ];
   const done = steps.filter(x => x[1]).length;
   if (done === steps.length) return '';
   return `
     <div class="card mt-2">
       <div class="row">
-        <b>إعداد حسابك (${done}/${steps.length})</b>
+        <b>تجهيز متجرك (${done}/${steps.length})</b>
         <span class="mut">${Math.round((done / steps.length) * 100)}%</span>
       </div>
       <progress class="mt-1" max="${steps.length}" value="${done}"></progress>
@@ -66,7 +111,7 @@ export function dash() {
     d.setMonth(d.getMonth() - 5 + i);
     const k = d.toLocaleDateString('en-CA').slice(0, 7);
     const inc = sum(allPay.filter(p => p.d.startsWith(k)).map(p => p.a));
-    const exp = sum(S.EX.filter(x => x.spent_on.startsWith(k)).map(x => x.amount));
+    const exp = isPro() ? sum(S.EX.filter(x => x.spent_on.startsWith(k)).map(x => x.amount)) : 0;
     return [k, inc, exp];
   });
   const maxVal = Math.max(1, ...months.flatMap(m => [m[1], m[2]]));
@@ -74,8 +119,8 @@ export function dash() {
   return `
     <section class="app-hero">
       <div>
-        <h2>${S.ADM ? 'رَواج — إدارة التحصيل' : esc(S.BIZ)}</h2>
-        <p>تحكم ذكي بالفواتير والدفعات الجزئية والكاملة في لحظات.</p>
+        <h2>${S.ADM ? 'رَواج — لوحة الإدارة' : esc(S.BIZ)}</h2>
+        <p>تحكم ذكي بالفواتير والتحصيل والكاشير السريع من مكان واحد.</p>
         <div class="hero-meter">
           <div class="row" style="font-size:13px">
             <span>نسبة التحصيل الإجمالية</span>
@@ -85,7 +130,7 @@ export function dash() {
         </div>
         <div class="row-start">
           <button class="acc" onclick="go(1);newForm()">+ فاتورة جديدة</button>
-          <button class="sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.22);box-shadow:none" onclick="quickPartialPicker()">دفع جزئي سريع</button>
+          <button class="sm" style="background:rgba(255,255,255,0.13);color:#fff;border-color:rgba(255,255,255,0.24);box-shadow:none" onclick="quickPOS()">كاشير سريع ⚡ ${proTag()}</button>
         </div>
       </div>
       <div class="hero-art-stage">
@@ -98,17 +143,17 @@ export function dash() {
         <span class="tile-3d"><img src="assets/ico-invoice.jpg" alt=""></span>
         <span>فاتورة جديدة</span>
       </button>
+      <button class="quick-pill" onclick="quickPOS()">
+        <span class="tile-3d"><img src="assets/ico-pos.jpg" alt=""></span>
+        <span>كاشير سريع ${proTag()}</span>
+      </button>
       <button class="quick-pill" onclick="quickPartialPicker()">
         <span class="tile-3d"><img src="assets/ico-partial.jpg" alt=""></span>
         <span>دفع جزئي</span>
       </button>
-      <button class="quick-pill" onclick="go(3);clientForm()">
-        <span class="tile-3d"><img src="assets/ico-clients.jpg" alt=""></span>
-        <span>عميل جديد</span>
-      </button>
-      <button class="quick-pill" onclick="go(7)">
-        <span class="tile-3d"><img src="assets/ico-chart.jpg" alt=""></span>
-        <span>التقارير</span>
+      <button class="quick-pill" onclick="paymentCardModal()">
+        <span class="tile-3d"><img src="assets/ico-paycard.jpg" alt=""></span>
+        <span>بطاقة الدفع</span>
       </button>
     </div>
 
@@ -121,12 +166,14 @@ export function dash() {
       </div>
       <div class="card kpi">
         <div class="tile-3d"><img src="assets/ico-clock.jpg" alt=""></div>
-        <span class="mut">المتبقي للتحصيل</span>
+        <span class="mut">المتبقي (الديون)</span>
         <b class="${totalRem > 0 ? 'overdue' : ''}">${f(totalRem)}</b>
         <span class="mut">${live.filter(v => rem(v) > 0).length} فواتير مفتوحة</span>
       </div>
     </div>
 
+    ${planUsageCard()}
+    ${goalCard(monthInc)}
     ${checklist()}
     ${lateList()}
 
@@ -134,7 +181,7 @@ export function dash() {
     <div class="card">
       <div class="chart-legend">
         <span class="lg-inc">المحصّل</span>
-        <span class="lg-exp">المصروفات</span>
+        ${isPro() ? '<span class="lg-exp">المصروفات</span>' : '<span class="mut">المصروفات (في PRO)</span>'}
       </div>
       <div class="chart-wrap">
         ${months.map(([k, inc, exp]) => `
@@ -142,7 +189,7 @@ export function dash() {
             <span class="mut" style="font-size:11px">${inc ? Math.round(inc / 1000) + 'k' : ''}</span>
             <div class="chart-bars">
               <div class="chart-bar-inc" style="height:${Math.round((inc / maxVal) * 110)}px"></div>
-              <div class="chart-bar-exp" style="height:${Math.round((exp / maxVal) * 110)}px"></div>
+              ${isPro() ? `<div class="chart-bar-exp" style="height:${Math.round((exp / maxVal) * 110)}px"></div>` : ''}
             </div>
             <span>${k.slice(5)}</span>
           </div>

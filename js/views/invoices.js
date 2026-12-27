@@ -1,10 +1,16 @@
-import { S, clientName, clientWa, paid, rem, st, pn, payLines, get, run } from '../state.js';
+import { S, isPro, clientName, clientWa, paid, rem, st, pn, payLines, get, run } from '../state.js';
 import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, toast } from '../utils.js';
+import { LIMITS, monthlyInvoiceCount, canAddInvoice, requirePro, showUpgrade, proTag } from '../plans.js';
 
 export function invHead() {
-  if (!S.BR) {
-    const svg = S.ADM ? (document.querySelector('header .brand svg')?.outerHTML || '') : '';
-    return `<div class="brand">${svg}<h1>${esc(S.BIZ)}</h1></div>`;
+  if (!S.BR || !isPro()) {
+    const svg = document.querySelector('header .brand svg')?.outerHTML || '';
+    return `
+      <div class="row" style="padding-bottom:10px;border-bottom:2px solid var(--line);margin-bottom:10px">
+        <div class="brand">${svg}<div><h1 style="font-size:20px">${esc(S.BIZ)}</h1>${!isPro() ? '<div class="mut" style="font-size:11.5px">أُصدرت عبر منصة رَواج</div>' : ''}</div></div>
+        ${!isPro() ? '<button class="sm acc noprint" onclick="showUpgrade(\'أضف شعارك وألوانك الخاصة\',\'أزل علامة رَواج واطبع شعار متجرك وهويتك الكاملة على كل فاتورة مع الباقة الاحترافية.\')">أضف شعارك PRO</button>' : ''}
+      </div>
+    `;
   }
   useFonts({ heading_font: S.BR.heading_font, body_font: S.BR.heading_font });
   const p = pal(S.BR);
@@ -70,13 +76,14 @@ export function list() {
     .slice()
     .reverse();
 
+  const used = monthlyInvoiceCount();
   return `
     <div class="page-head-3d">
       <div class="row-start">
         <div class="tile-3d"><img src="assets/ico-invoice.jpg" alt=""></div>
         <div>
           <h2 style="margin:0">الفواتير (${S.V.length})</h2>
-          <div class="mut">إصدار ومتابعة الدفعات الكاملة والجزئية</div>
+          <div class="mut">${isPro() ? 'فواتير غير محدودة · دفع كامل وجزئي' : `استهلاك الشهر: ${used} من ${LIMITS.invoicesPerMonth} فواتير (الأساسية)`}</div>
         </div>
       </div>
       <button class="p" onclick="newForm()">+ فاتورة جديدة</button>
@@ -150,6 +157,13 @@ export function quickPartialPicker() {
 }
 
 export function newForm(preClientIdx = 0, preItems = null, preStatus = 'unpaid') {
+  if (!canAddInvoice()) {
+    return showUpgrade(
+      `وصلت للحد الشهري (${LIMITS.invoicesPerMonth} فواتير)`,
+      'الباقة الأساسية تسمح بـ 10 فواتير شهريًا فقط. ارتقِ إلى الباقة الاحترافية لإصدار فواتير غير محدودة مع خصومات وبنود متعددة!'
+    );
+  }
+
   if (!S.C.length || !S.P.length) {
     return open_(`
       <h2>تنبيه</h2>
@@ -162,15 +176,18 @@ export function newForm(preClientIdx = 0, preItems = null, preStatus = 'unpaid')
   }
 
   const initialItems = preItems && preItems.length
-    ? preItems
-    : [{ serviceIdx: 0, desc: S.P[0].name, price: S.P[0].price || '' }];
+    ? (isPro() ? preItems : [preItems[0]])
+    : [{ serviceIdx: 0, desc: S.P[0].name, qty: 1, price: S.P[0].price || '' }];
 
   const svcOptions = S.P.map((p, i) => `<option value="${i}">${esc(p.name)} (${f(p.price)})</option>`).join('');
 
   open_(`
     <div class="row-start" style="margin-bottom:8px">
       <div class="tile-3d sm"><img src="assets/ico-invoice.jpg" alt=""></div>
-      <h2 style="margin:0">فاتورة جديدة</h2>
+      <div>
+        <h2 style="margin:0">فاتورة جديدة</h2>
+        ${!isPro() ? `<div class="mut">متبقي لك ${LIMITS.invoicesPerMonth - monthlyInvoiceCount()} فواتير هذا الشهر في الأساسية</div>` : ''}
+      </div>
     </div>
     <form onsubmit="addInv(event)" id="newInvForm">
       <input type="hidden" name="inv_mode" id="invModeVal" value="${esc(preStatus)}">
@@ -181,16 +198,21 @@ export function newForm(preClientIdx = 0, preItems = null, preStatus = 'unpaid')
 
       <div class="row mt-2">
         <strong style="font-size:14px">بنود الفاتورة</strong>
-        <button type="button" class="sm" onclick="addInvLine()">+ إضافة بند</button>
+        <button type="button" class="sm" onclick="addInvLine()">+ إضافة بند ${proTag()}</button>
       </div>
 
       <div class="inv-items-list" id="invLines">
-        ${initialItems.map((it, idx) => renderInvLine(idx, svcOptions, it.serviceIdx, it.desc, it.price)).join('')}
+        ${initialItems.map((it, idx) => renderInvLine(idx, svcOptions, it.serviceIdx, it.desc, it.qty || 1, it.price)).join('')}
       </div>
 
-      <div class="row card" style="padding:11px 14px;background:var(--surface-2);margin:10px 0">
-        <span>إجمالي الفاتورة</span>
-        <strong id="invTotalPreview" style="font-size:18px;color:var(--pri)">0 أوقية</strong>
+      <div class="row" style="gap:8px;margin:8px 0">
+        <label style="flex:1;margin:0">خصم % ${proTag()}
+          <input id="invDiscPct" name="disc" type="number" min="0" max="90" step="1" value="0" ${isPro() ? 'oninput="recalcInvTotal()"' : 'readonly onclick="requirePro(\'الخصومات على الفواتير\',\'أضف نسب خصم فورية لعملائك المميزين مع الباقة الاحترافية.\')"'}>
+        </label>
+        <div class="card" style="flex:1.4;padding:10px 14px;background:var(--surface-2);margin:0">
+          <div class="mut" style="font-size:12px">إجمالي الفاتورة</div>
+          <strong id="invTotalPreview" style="font-size:18px;color:var(--pri)">0 أوقية</strong>
+        </div>
       </div>
 
       <label style="margin-bottom:4px">حالة الدفع عند الحفظ</label>
@@ -259,14 +281,17 @@ export function setInitPct(pct) {
 function getInvBuilderTotal() {
   const box = document.getElementById('invLines');
   if (!box) return 0;
-  let tot = 0;
-  box.querySelectorAll('input[name^="price_"]').forEach(inp => {
-    tot += Number(inp.value || 0);
+  let sub = 0;
+  box.querySelectorAll('[data-line]').forEach(row => {
+    const qty = Math.max(1, Number(row.querySelector('input[name^="qty_"]')?.value || 1));
+    const price = Math.max(0, Number(row.querySelector('input[name^="price_"]')?.value || 0));
+    sub += qty * price;
   });
-  return tot;
+  const disc = isPro() ? Math.min(90, Math.max(0, Number(document.getElementById('invDiscPct')?.value || 0))) : 0;
+  return Math.round(sub * (1 - disc / 100) * 100) / 100;
 }
 
-function renderInvLine(idx, svcOptions, selIdx = 0, desc = '', price = '') {
+function renderInvLine(idx, svcOptions, selIdx = 0, desc = '', qty = 1, price = '') {
   return `
     <div class="inv-item-row" data-line>
       <div>
@@ -275,18 +300,23 @@ function renderInvLine(idx, svcOptions, selIdx = 0, desc = '', price = '') {
         </select>
         <input name="desc_${idx}" placeholder="وصف البند" value="${esc(desc)}" required style="width:100%">
       </div>
-      <input name="price_${idx}" type="number" min="1" step="0.01" placeholder="المبلغ" value="${price}" oninput="recalcInvTotal()" required>
+      <input name="qty_${idx}" type="number" min="1" step="1" value="${qty}" title="الكمية" oninput="recalcInvTotal()" required style="width:62px;text-align:center">
+      <input name="price_${idx}" type="number" min="1" step="0.01" placeholder="السعر" value="${price}" oninput="recalcInvTotal()" required>
       <button type="button" class="sm danger" onclick="removeInvLine(this)" title="حذف البند">✕</button>
     </div>
   `;
 }
 
 export function addInvLine() {
+  if (!requirePro(
+    'الفواتير متعددة البنود',
+    'الباقة الأساسية تسمح ببند واحد فقط في الفاتورة. ارتقِ إلى الباقة الاحترافية لإضافة عدد غير محدود من البنود والكميات والخصومات!'
+  )) return;
   const box = document.getElementById('invLines');
   if (!box) return;
   const idx = box.children.length + Date.now();
   const svcOptions = S.P.map((p, i) => `<option value="${i}">${esc(p.name)} (${f(p.price)})</option>`).join('');
-  box.insertAdjacentHTML('beforeend', renderInvLine(idx, svcOptions, 0, S.P[0].name, S.P[0].price || ''));
+  box.insertAdjacentHTML('beforeend', renderInvLine(idx, svcOptions, 0, S.P[0].name, 1, S.P[0].price || ''));
   recalcInvTotal();
 }
 
@@ -328,23 +358,32 @@ export function recalcInvTotal() {
 
 export function addInv(e) {
   e.preventDefault();
+  if (!canAddInvoice()) {
+    return showUpgrade(`وصلت للحد الشهري (${LIMITS.invoicesPerMonth} فواتير)`, 'ارتقِ للاحترافية لإصدار فواتير غير محدودة.');
+  }
+
   const form = e.target;
   const clientIdx = +form.c.value;
   const dueDate = form.due.value;
   const mode = form.inv_mode?.value || 'draft';
   const initMethod = form.init_method?.value || 'bankily';
   const initRef = (form.init_ref?.value || '').trim();
+  const disc = isPro() ? Math.min(90, Math.max(0, Number(form.disc?.value || 0))) : 0;
 
   const lines = [...document.querySelectorAll('#invLines [data-line]')].map(row => {
     const svcIdx = +row.querySelector('select').value;
-    const desc = row.querySelector('input[name^="desc_"]').value.trim();
-    const price = +row.querySelector('input[name^="price_"]').value;
-    return { svcIdx, desc, price };
+    const baseDesc = row.querySelector('input[name^="desc_"]').value.trim();
+    const qty = Math.max(1, Number(row.querySelector('input[name^="qty_"]')?.value || 1));
+    const unit = +row.querySelector('input[name^="price_"]').value;
+    const lineRaw = qty * unit;
+    const lineFinal = Math.round(lineRaw * (1 - disc / 100) * 100) / 100;
+    const desc = `${baseDesc}${qty > 1 ? ` (×${qty})` : ''}${disc > 0 ? ` — خصم ${disc}%` : ''}`;
+    return { svcIdx, desc, price: lineFinal };
   }).filter(x => x.price > 0 && x.desc);
 
   if (!lines.length) return toast('أضف بندًا واحدًا بمبلغ صحيح على الأقل');
 
-  const total = lines.reduce((a, b) => a + b.price, 0);
+  const total = Math.round(lines.reduce((a, b) => a + b.price, 0) * 100) / 100;
   let initPay = 0;
   if (mode === 'partial') {
     initPay = +form.init_pay.value;
@@ -377,6 +416,7 @@ export function addInv(e) {
         })),
         t: total,
         due: dueDate,
+        created_at: day(0),
         draft: mode === 'draft',
         pay: initialPayments
       });
@@ -392,7 +432,6 @@ export function addInv(e) {
     } catch (_) {}
     const n = 'RW-' + (Math.max(100, dbMax, ...S.V.map(v => +v.n.slice(3) || 0)) + 1);
 
-    // Always insert as draft first, add items, then issue & record payment to stay 100% safe with DB triggers
     const inv = ok(
       await S.db.from('invoices')
         .insert({ workspace_id: S.WS, client_id: S.C[clientIdx][4], number: n, due_date: dueDate })
@@ -434,15 +473,20 @@ export function addInv(e) {
 }
 
 export function dupInv(n) {
+  if (!requirePro(
+    'تكرار الفواتير بضغطة واحدة',
+    'وفر وقتك وكرّر فواتير عملائك المتكررين بضغطة واحدة مع الباقة الاحترافية.'
+  )) return;
   const v = get(n);
   if (!v) return;
   const items = (v.items && v.items.length)
     ? v.items.map(it => ({
         serviceIdx: Math.max(0, S.P.findIndex(p => p.id === it.service_id)),
         desc: it.description,
+        qty: 1,
         price: it.unit_price
       }))
-    : [{ serviceIdx: Math.max(0, v.p), desc: pn(v), price: v.t }];
+    : [{ serviceIdx: Math.max(0, v.p), desc: pn(v), qty: 1, price: v.t }];
   newForm(Math.max(0, v.c), items);
 }
 
@@ -493,10 +537,18 @@ export function doIssue(n) {
 export function payForm(n, initialMode = 'partial') {
   const v = get(n);
   if (!v) return;
+  if (!isPro() && initialMode === 'partial' && (v.pay?.length || 0) >= LIMITS.partialPaysPerInvoice) {
+    return showUpgrade(
+      'الأقساط المتعددة بلا حدود',
+      'الباقة الأساسية تسمح بدفعة جزئية واحدة فقط لكل فاتورة (يمكنك الآن سداد كامل المتبقي أو الترقية للاحترافية لتسجيل أقساط جزئية بلا حدود).'
+    );
+  }
+
   const r = rem(v);
   const alreadyPaid = paid(v);
   const tot = v.t || r;
-  const isPartial = initialMode === 'partial';
+  const allowMorePartial = isPro() || (v.pay?.length || 0) < LIMITS.partialPaysPerInvoice;
+  const isPartial = initialMode === 'partial' && allowMorePartial;
   const defaultVal = isPartial ? '' : r;
 
   open_(`
@@ -509,7 +561,7 @@ export function payForm(n, initialMode = 'partial') {
     </div>
 
     <div class="seg-tabs" id="payModeTabs">
-      <button type="button" class="${isPartial ? 'on' : ''}" onclick="setPayMode('partial',${r},${tot},${alreadyPaid},this)">دفع جزئي</button>
+      <button type="button" class="${isPartial ? 'on' : ''}" onclick="${allowMorePartial ? `setPayMode('partial',${r},${tot},${alreadyPaid},this)` : `showUpgrade('الأقساط المتعددة بلا حدود','الباقة الأساسية تسمح بدفعة جزئية واحدة فقط لكل فاتورة. ارتقِ للاحترافية لفتح الأقساط المتعددة بلا حدود.')`}">دفع جزئي ${allowMorePartial ? '' : proTag()}</button>
       <button type="button" class="${!isPartial ? 'on' : ''}" onclick="setPayMode('full',${r},${tot},${alreadyPaid},this)">دفع كامل المتبقي</button>
     </div>
 
@@ -528,14 +580,16 @@ export function payForm(n, initialMode = 'partial') {
     <form onsubmit="addPay(event,'${n}')">
       <label>المبلغ المدفوع الآن
         <div class="row-start" style="margin-top:6px">
-          <input id="payAmtInput" name="a" type="number" min="0.01" max="${r}" step="0.01" value="${defaultVal}" placeholder="أدخل المبلغ المدفوع من ${r}" oninput="updatePayRem(${r},${tot},${alreadyPaid})" required style="flex:1">
+          <input id="payAmtInput" name="a" type="number" min="${allowMorePartial ? '0.01' : r}" max="${r}" step="0.01" value="${defaultVal}" placeholder="أدخل المبلغ المدفوع من ${r}" oninput="updatePayRem(${r},${tot},${alreadyPaid})" ${allowMorePartial ? '' : 'readonly'} required style="flex:1">
         </div>
-        <div class="row-start mt-1">
-          <button type="button" class="sm" onclick="setPayAmt(${Math.round(r * 25) / 100},${r},${tot},${alreadyPaid})">25%</button>
-          <button type="button" class="sm" onclick="setPayAmt(${Math.round(r * 50) / 100},${r},${tot},${alreadyPaid})">50%</button>
-          <button type="button" class="sm" onclick="setPayAmt(${Math.round(r * 75) / 100},${r},${tot},${alreadyPaid})">75%</button>
-          <button type="button" class="sm" onclick="setPayAmt(${r},${r},${tot},${alreadyPaid})">كامل المتبقي</button>
-        </div>
+        ${allowMorePartial ? `
+          <div class="row-start mt-1">
+            <button type="button" class="sm" onclick="setPayAmt(${Math.round(r * 25) / 100},${r},${tot},${alreadyPaid})">25%</button>
+            <button type="button" class="sm" onclick="setPayAmt(${Math.round(r * 50) / 100},${r},${tot},${alreadyPaid})">50%</button>
+            <button type="button" class="sm" onclick="setPayAmt(${Math.round(r * 75) / 100},${r},${tot},${alreadyPaid})">75%</button>
+            <button type="button" class="sm" onclick="setPayAmt(${r},${r},${tot},${alreadyPaid})">كامل المتبقي</button>
+          </div>
+        ` : ''}
       </label>
 
       <label>طريقة الدفع
@@ -630,8 +684,43 @@ export function doPay(n) {
   }, left > 0 ? 'تم تسجيل الدفعة الجزئية بنجاح' : 'تم سداد الفاتورة بالكامل');
 }
 
+export function sendReceiptWa(n) {
+  if (!requirePro(
+    'إرسال إيصال استلام رسمي عبر واتساب',
+    'أرسل إيصالات استلام احترافية لعملائك فور كل دفعة لزيادة الثقة — متاحة في الباقة الاحترافية.'
+  )) return;
+  const v = get(n);
+  const receiptMsg = [
+    `السلام عليكم ${clientName(v.c)}،`,
+    `✅ إيصال استلام رسمي من ${S.BIZ}`,
+    `رقم الفاتورة: ${n}`,
+    `إجمالي المدفوع: ${f(paid(v))}`,
+    `المتبقي: ${f(rem(v))}`,
+    'شكرًا لثقتكم وتعاملُكم معنا!'
+  ].join('\n');
+  window.open(wa(clientWa(v.c), receiptMsg), '_blank', 'noopener');
+}
+
+export function sendQuoteWa(n) {
+  if (!requirePro(
+    'إرسال عرض سعر عبر واتساب',
+    'حوّل مسوداتك إلى عروض أسعار أنيقة جاهزة للإرسال لعملائك عبر واتساب في الباقة الاحترافية.'
+  )) return;
+  const v = get(n);
+  const items = (v.items && v.items.length) ? v.items : [{ description: pn(v), unit_price: v.t }];
+  const quoteMsg = [
+    `السلام عليكم ${clientName(v.c)}،`,
+    `📋 عرض سعر من ${S.BIZ} (${n}):`,
+    ...items.map(it => `• ${it.description}: ${f(it.unit_price)}`),
+    `الإجمالي المقترح: ${f(v.t)}`,
+    'نحن جاهزون للبدء فور تأكيدكم!'
+  ].join('\n');
+  window.open(wa(clientWa(v.c), quoteMsg), '_blank', 'noopener');
+}
+
 export function show(n) {
   const v = get(n);
+  const s = st(v);
   const items = (v.items && v.items.length)
     ? v.items
     : [{ description: (S.ADM ? 'إدارة ' : '') + pn(v), unit_price: v.t }];
@@ -644,14 +733,8 @@ export function show(n) {
     `المدفوع: ${f(paid(v))}`,
     `المتبقي: ${f(rem(v))}`,
     `الاستحقاق: ${v.due}`,
-    ...payLines()
-  ].join('\n');
-
-  const receiptMsg = [
-    `السلام عليكم ${clientName(v.c)}،`,
-    `شكرًا لكم! تم استلام دفعتكم على الفاتورة ${n} لدى ${S.BIZ}.`,
-    `إجمالي المدفوع: ${f(paid(v))}`,
-    `المتبقي: ${f(rem(v))}`
+    ...payLines(),
+    ...(!isPro() ? ['', '— أُصدرت عبر منصة رَواج للفواتير'] : [])
   ].join('\n');
 
   open_(`
@@ -662,8 +745,10 @@ export function show(n) {
         <div class="mut">العميل: ${esc(clientName(v.c))} · <bdi>${esc(clientWa(v.c))}</bdi></div>
         <div class="mut">تاريخ الاستحقاق: ${v.due}</div>
       </div>
-      <span class="tag ${st(v)}">${L[st(v)]}</span>
+      <span class="tag ${s}">${L[s]}</span>
     </div>
+
+    ${s === 'paid' ? '<div class="inv-stamp paid">مدفوعة بالكامل ✓</div>' : ''}
 
     <table class="mt-2">
       <thead>
@@ -679,6 +764,8 @@ export function show(n) {
 
     ${payLines().length ? `<div class="card mt-2" style="background:var(--surface-2);font-size:13.5px"><strong>بيانات الدفع:</strong><br>${payLines().map(esc).join(' · ')}</div>` : ''}
 
+    ${!isPro() ? `<p class="mut" style="text-align:center;font-size:12px;margin:10px 0 0">أُصدرت عبر منصة رَواج · <a href="#" onclick="event.preventDefault();showUpgrade('إزالة علامة رَواج','اجعل فواتيرك باسم متجرك وشعارك فقط في الباقة الاحترافية.')">أزل العلامة في PRO</a></p>` : ''}
+
     ${!v.draft && rem(v) > 0 ? `
       <div class="row-start mt-2 noprint">
         <button class="acc" onclick="payForm('${n}','partial')">+ إضافة دفع جزئي</button>
@@ -687,18 +774,23 @@ export function show(n) {
     ` : ''}
 
     <div class="row-start mt-2 noprint">
-      ${!v.draft ? `<a class="btn p" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), msg))}">إرسال الفاتورة واتساب</a>` : ''}
-      ${paid(v) > 0 && !v.draft ? `<a class="btn" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), receiptMsg))}">إرسال إيصال استلام</a>` : ''}
+      ${!v.draft ? `<a class="btn p" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), msg))}">إرسال الفاتورة واتساب</a>` : `<button class="acc" onclick="sendQuoteWa('${n}')">إرسال كعرض سعر ${proTag()}</button>`}
+      ${paid(v) > 0 && !v.draft ? `<button onclick="sendReceiptWa('${n}')">إيصال استلام ${proTag()}</button>` : ''}
       <button onclick="print()">طباعة / PDF</button>
-      ${!v.draft ? `<button onclick="shareInvoice('${n}')">مشاركة كصورة</button>` : ''}
-      <button onclick="dupInv('${n}')">تكرار الفاتورة</button>
+      ${!v.draft ? `<button onclick="shareInvoice('${n}')">صورة PNG ${proTag()}</button>` : ''}
+      <button onclick="dupInv('${n}')">تكرار ${proTag()}</button>
     </div>
   `);
 }
 
 export async function shareInvoice(n) {
+  if (!requirePro(
+    'مشاركة الفاتورة كصورة PNG فاخرة',
+    'حوّل فواتيرك إلى صور احترافية جاهزة للمشاركة الفورية على واتساب بشعار متجرك وألوانك — حصريًا في الباقة الاحترافية.'
+  )) return;
+
   const v = get(n);
-  const p = S.BR ? pal(S.BR) : { dk: '#0b3a46', lt: '#f7f4ee', ac: '#f5a623' };
+  const p = (S.BR && isPro()) ? pal(S.BR) : { dk: '#0b3a46', lt: '#f7f4ee', ac: '#f5a623' };
   const items = (v.items && v.items.length) ? v.items : [{ description: pn(v), unit_price: v.t }];
   const rows = [
     ['العميل', clientName(v.c)],
@@ -712,7 +804,7 @@ export async function shareInvoice(n) {
   c.width = 1080;
   c.height = 540 + rows.length * 88 + pl.length * 54;
   const g = c.getContext('2d');
-  const ft = S.BR ? font(S.BR.heading_font) : 'Tajawal';
+  const ft = (S.BR && isPro()) ? font(S.BR.heading_font) : 'Tajawal';
   await document.fonts.load(`700 60px "${ft}"`, 'فاتورة');
   g.direction = 'rtl';
 
@@ -724,7 +816,7 @@ export async function shareInvoice(n) {
   g.fillRect(0, 260, 1080, 14);
 
   let x = 1020;
-  if (S.BR) {
+  if (S.BR && isPro()) {
     const im = new Image();
     im.src = logoURL(S.BR);
     try {

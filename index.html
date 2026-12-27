@@ -105,6 +105,7 @@
         </div>
 
         <div class="row-start">
+          <button type="button" id="planPillTop" class="basic-pill" onclick="plans()" hidden>أساسية · ترقية</button>
           <button class="icon-btn" id="themeBtn" onclick="cycleTheme()" title="تبديل المظهر" aria-label="تبديل المظهر">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           </button>
@@ -114,8 +115,11 @@
 
       <main>
         <div id="demoBanner" class="demo-banner" hidden>
-          <span>وضع المعاينة التجريبية — البيانات محفوظة مؤقتًا في المتصفح</span>
-          <button class="sm" onclick="exitDemo()">تسجيل الدخول لحسابك</button>
+          <span id="demoBannerTxt">معاينة تفاعلية</span>
+          <div class="row-start">
+            <button class="sm acc" id="demoPlanSwitch" onclick="toggleDemoPlan()">جرّب الباقة الأساسية</button>
+            <button class="sm" onclick="exitDemo()">دخول لحسابك</button>
+          </div>
         </div>
         <div id="view"></div>
       </main>

@@ -1,5 +1,6 @@
-import { S, clientName, pst, run } from '../state.js';
-import { esc, f, PS, CY, open_, ok, opts, kv, head } from '../utils.js';
+import { S, isPro, clientName, pst, run } from '../state.js';
+import { esc, f, PS, CY, open_, ok, opts, kv } from '../utils.js';
+import { LIMITS, canAddService, showUpgrade } from '../plans.js';
 
 export function pages() {
   if (!S.ADM) {
@@ -9,7 +10,7 @@ export function pages() {
           <div class="tile-3d"><img src="assets/ico-services.jpg" alt=""></div>
           <div>
             <h2 style="margin:0">الخدمات والمنتجات (${S.P.length})</h2>
-            <div class="mut">كتالوج الأسعار للفوترة السريعة</div>
+            <div class="mut">${isPro() ? 'كتالوج أسعار غير محدود للفوترة والكاشير' : `الحد في الأساسية: ${S.P.length} من ${LIMITS.services} خدمات`}</div>
           </div>
         </div>
         <button class="p" onclick="itemForm()">+ إضافة خدمة</button>
@@ -66,12 +67,19 @@ export function pages() {
             </div>
           </div>
         `).join('')
-      : '<div class="card empty"><b>لا توجد صفحات مطابقة</b></div>'
+      : '<div class="card empty"><img src="assets/empty.jpg" alt=""><b>لا توجد صفحات مطابقة</b></div>'
     }
   `;
 }
 
 export function itemForm(i) {
+  const isNew = i === undefined || i === null || i < 0;
+  if (isNew && !canAddService()) {
+    return showUpgrade(
+      `وصلت للحد الأقصى للخدمات (${LIMITS.services} خدمات)`,
+      'الباقة الأساسية تسمح بحفظ 6 خدمات أو منتجات فقط. ارتقِ إلى الباقة الاحترافية لكتالوج غير محدود مع الكاشير السريع!'
+    );
+  }
   const p = S.P[i] || { name: '', price: '', cat: '' };
   open_(`
     <h2>${S.P[i] ? 'تعديل الخدمة / المنتج' : 'خدمة أو منتج جديد'}</h2>
@@ -86,6 +94,9 @@ export function itemForm(i) {
 
 export function saveItem(e, i) {
   e.preventDefault();
+  if (i < 0 && !canAddService()) {
+    return showUpgrade(`وصلت للحد الأقصى (${LIMITS.services} خدمات)`, 'ارتقِ للاحترافية لإضافة خدمات ومنتجات بلا حدود.');
+  }
   const x = Object.fromEntries(new FormData(e.target));
   const row = { workspace_id: S.WS, name: x.name.trim(), default_price: +x.price, category: (x.cat || '').trim() };
   run(async () => {

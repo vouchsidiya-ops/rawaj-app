@@ -1088,7 +1088,7 @@ dialog {
   border: 1px solid var(--line);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   width: 100%;
-  max-width: 560px;
+  max-width: 620px;
   max-height: 88vh;
   overflow-y: auto;
   margin: auto auto 0;
@@ -1159,12 +1159,20 @@ dialog::backdrop {
 
 .inv-item-row {
   display: grid;
-  grid-template-columns: 1fr 105px auto;
-  gap: 8px;
+  grid-template-columns: 1fr 62px 92px auto;
+  gap: 6px;
   align-items: center;
   background: var(--surface-2);
   padding: 8px;
   border-radius: var(--r-sm);
+}
+
+@media (max-width: 460px) {
+  .inv-item-row {
+    grid-template-columns: 1fr 56px 80px auto;
+    gap: 5px;
+    padding: 6px;
+  }
 }
 
 /* AI Studio & Brand Board */
@@ -1372,6 +1380,362 @@ dialog::backdrop {
   text-align: center;
   font-weight: 700;
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+/* Pro Badges & Plan Pills */
+.pro-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: linear-gradient(135deg, #ffd166 0%, #f5a623 100%);
+  color: #0b3a46;
+  letter-spacing: 0.3px;
+  box-shadow: 0 2px 6px rgba(245, 166, 35, 0.35);
+  vertical-align: middle;
+}
+
+.pro-pill.lg {
+  font-size: 12px;
+  padding: 4px 11px;
+  border: 0;
+  min-height: 30px;
+}
+
+.basic-pill {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 11px;
+  min-height: 34px;
+  border-radius: 99px;
+  background: var(--acc-soft);
+  color: var(--ink);
+  border: 1px solid var(--acc);
+  box-shadow: none;
+}
+
+/* Usage Meter Card (Basic Tier) */
+.usage-card {
+  border-color: color-mix(in srgb, var(--acc) 55%, var(--line));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--acc) 8%, var(--surface)) 0%, var(--surface) 100%);
+}
+
+.usage-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+@media (max-width: 520px) {
+  .usage-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
+.usage-item .bar {
+  height: 7px;
+  margin-top: 4px;
+}
+
+/* Pro Upgrade Modal */
+.upgrade-hero {
+  background: linear-gradient(135deg, #0b3a46 0%, #07242c 100%);
+  color: #fff;
+  padding: 18px;
+  border-radius: var(--r-md);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  box-shadow: 0 12px 26px rgba(7, 36, 44, 0.3);
+}
+
+.upgrade-perks {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.upgrade-perks .perk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface-2);
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.upgrade-perks .perk strong {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #135a6c, #0b3a46);
+  color: #ffca63;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.upgrade-price {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--acc-soft);
+  border: 1px solid var(--acc);
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+/* Plans Comparison */
+.plans-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 680px) {
+  .plans-grid {
+    grid-template-columns: 1fr 1.12fr;
+  }
+}
+
+.plan-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13.5px;
+}
+
+.plan-list li::before {
+  content: '✓';
+  color: var(--ok);
+  font-weight: 800;
+  margin-inline-end: 8px;
+}
+
+.plan-list li.locked {
+  color: var(--mut);
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+
+.plan-list li.locked::before {
+  content: '✕';
+  color: var(--bad);
+}
+
+.cmp-table th, .cmp-table td {
+  font-size: 13px;
+  padding: 8px 6px;
+}
+
+/* Blurred Pro Lock Preview (Reports) */
+.pro-lock-wrap {
+  position: relative;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  min-height: 260px;
+}
+
+.pro-lock-blur {
+  filter: blur(5px);
+  opacity: 0.55;
+  pointer-events: none;
+  user-select: none;
+}
+
+.pro-lock-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px;
+  gap: 8px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  backdrop-filter: blur(4px);
+  border: 1.5px dashed var(--acc);
+  border-radius: var(--r-md);
+}
+
+/* Quick POS Cashier */
+.pos-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.pos-chip {
+  position: relative;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: start;
+  padding: 10px 12px;
+  min-height: 64px;
+  white-space: normal;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-bottom: 3px solid color-mix(in srgb, var(--line) 80%, var(--pri) 20%);
+  border-radius: 14px;
+}
+
+.pos-chip.on {
+  border-color: var(--pri);
+  background: color-mix(in srgb, var(--pri) 8%, var(--surface));
+}
+
+.pos-name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.pos-price {
+  font-size: 13px;
+  color: var(--pri);
+}
+
+.pos-qty {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 8px;
+  background: var(--acc);
+  color: #0b3a46;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 99px;
+}
+
+/* 3D Metallic Digital Payment Card */
+.pay-card-3d {
+  background:
+    radial-gradient(circle at 85% 15%, rgba(245, 166, 35, 0.25), transparent 45%),
+    linear-gradient(135deg, #0d4756 0%, #07242d 100%);
+  color: #fff;
+  padding: 20px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 4px solid #04151a;
+  box-shadow: 0 18px 36px rgba(7, 36, 45, 0.36), inset 0 1.5px 0 rgba(255, 255, 255, 0.22);
+}
+
+.chip-gold {
+  width: 42px;
+  height: 30px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #ffe08a 0%, #f5a623 55%, #b87305 100%);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.65);
+  display: inline-block;
+}
+
+.pay-card-nums {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.pay-num-row {
+  width: 100%;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+  min-height: 42px;
+  box-shadow: none;
+}
+
+.pay-num-row:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.pay-num-row strong {
+  color: #ffca63;
+  letter-spacing: 0.6px;
+}
+
+/* Invoice Paid Stamp */
+.inv-stamp {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 4px 14px;
+  border: 2px solid var(--ok);
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 13px;
+  background: var(--ok-bg);
+}
+
+/* Public Merchant Landing + Login Split */
+.landing-wrap {
+  max-width: 960px;
+  margin: 0 auto;
+  padding-bottom: 32px;
+}
+
+.landing-top {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 820px) {
+  .landing-top {
+    grid-template-columns: 1.35fr 0.85fr;
+  }
+}
+
+.landing-hero {
+  grid-template-columns: 1fr !important;
+}
+
+.landing-demo-split {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 12px;
+  text-align: center;
+}
+
+.landing-feats {
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 580px) {
+  .landing-feats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.feat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.feat-card strong {
+  font-size: 16.5px;
+}
+
+.feat-card p {
+  margin: 0;
 }
 
 /* Print */

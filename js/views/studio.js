@@ -130,15 +130,42 @@ export function studio() {
   const h = `
     <section class="app-hero" style="margin-bottom:14px">
       <div>
-        <h2>وكيل الهوية البصرية</h2>
-        <p>يصمم لك الاسم والشعار والألوان والخطوط ومنشورات التسويق.</p>
-        ${!isPro() ? '<button class="acc" onclick="plans()">ترقية للاحترافية</button>' : ''}
+        <span class="pro-pill lg">حصري للباقة الاحترافية · PRO</span>
+        <h2 style="margin-top:8px">وكيل الهوية البصرية بالذكاء الاصطناعي</h2>
+        <p>يصمم لك الاسم والشعار والألوان والخطوط ومنشورات التسويق ويعتمدها على فواتيرك فورًا.</p>
+        ${!isPro() ? '<button class="acc" onclick="showUpgrade(\'وكيل الهوية البصرية بالذكاء الاصطناعي\',\'اصنع شعار متجرك وألوانه وخطوطه ومنشوراته التسويقية في دقائق واعتمدها تلقائيًا على كل فواتيرك في الباقة الاحترافية.\')">افتح وكيل الذكاء الاصطناعي</button>' : ''}
       </div>
-      <img class="app-hero-img" src="assets/brand-art.jpg" alt="استوديو الهوية البصرية">
+      <div class="hero-art-stage">
+        <img class="app-hero-img" src="assets/brand-art.jpg" alt="استوديو الهوية البصرية">
+      </div>
     </section>
   `;
   if (!isPro()) {
-    return h;
+    return h + `
+      <div class="grid">
+        <div class="card">
+          <strong>🎨 شعار وهوية كاملة</strong>
+          <p class="mut" style="margin:6px 0 0">يصمم شعارًا احترافيًا وألوانًا متناسقة لمتجرك وتنزّلها بدقة عالية PNG.</p>
+        </div>
+        <div class="card">
+          <strong>✍️ منشورات وردود جاهزة</strong>
+          <p class="mut" style="margin:6px 0 0">يكتب لك خطة منشورات أسبوعية وإعلانات عروض وردودًا على الزبائن.</p>
+        </div>
+        <div class="card">
+          <strong>🧾 اعتماد مباشر على الفواتير</strong>
+          <p class="mut" style="margin:6px 0 0">بضغطة زر يتحول شعارك وألوانك إلى ترويسة كل فاتورة وكشف حساب.</p>
+        </div>
+        <div class="card">
+          <strong>🚀 40 رسالة شهريًا</strong>
+          <p class="mut" style="margin:6px 0 0">تعديل وتطوير مستمر لهويتك وحملاتك التسويقية كل شهر.</p>
+        </div>
+      </div>
+      <div class="card mt-2" style="text-align:center">
+        <strong>جاهز لتحويل متجرك إلى علامة تجارية حقيقية؟</strong>
+        <p class="mut">ارتقِ إلى الباقة الاحترافية وافتح وكيل الهوية + كل الميزات بلا قيود.</p>
+        <button class="acc" onclick="plans()">عرض تفاصيل الترقية لـ PRO</button>
+      </div>
+    `;
   }
   if (!S.DEMO && !S.SET.has_key) {
     return h + (S.ADM
