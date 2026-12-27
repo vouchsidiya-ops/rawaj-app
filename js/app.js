@@ -33,12 +33,13 @@ export function login() {
   document.getElementById('quickInvBtn').hidden = true;
   document.getElementById('view').innerHTML = `
     <div class="auth-wrap">
-      <div class="hero" style="margin-bottom:16px">
+      <section class="app-hero" style="margin-bottom:16px">
         <div>
           <h2>مرحبًا بك في رَواج</h2>
-          <p>منصة الفواتير والتحصيل والهوية البصرية الاحترافية</p>
+          <p>تطبيقك لإدارة الفواتير والتحصيل والهوية البصرية</p>
         </div>
-      </div>
+        <img class="app-hero-img" src="assets/hero.jpg" alt="رَواج">
+      </section>
       <div class="card">
         <h2>تسجيل الدخول</h2>
         <form onsubmit="auth(event)">

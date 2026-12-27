@@ -28,25 +28,28 @@ export function clients() {
     ${list.length
       ? list.map(({ c, i, d }) => {
           const invCount = S.V.filter(v => v.c == i && !v.draft).length;
+          const initial = (c[0] || 'ع').trim()[0];
           return `
             <div class="card item">
               <div class="row">
-                <div>
-                  <strong style="font-size:17px">${esc(c[0])}</strong>
-                  <div class="mut">${c[2] ? esc(c[2]) + ' · ' : ''}<bdi>${esc(c[1])}</bdi> · ${invCount} فواتير</div>
+                <div class="row-start">
+                  <div class="avatar">${esc(initial)}</div>
+                  <div>
+                    <strong style="font-size:16.5px">${esc(c[0])}</strong>
+                    <div class="mut">${c[2] ? esc(c[2]) + ' · ' : ''}<bdi>${esc(c[1])}</bdi> · ${invCount} فواتير</div>
+                  </div>
                 </div>
                 <span class="tag ${d > 0 ? 'overdue' : 'paid'}">${d > 0 ? 'متبقي ' + f(d) : 'خالص'}</span>
               </div>
               <div class="row-start mt-2">
                 <button class="sm p" onclick="newForm(${i})">+ فاتورة</button>
                 <button class="sm" onclick="statement(${i})">كشف حساب</button>
-                <button class="sm" onclick="record(${i})">السجل</button>
                 <button class="sm" onclick="clientForm(${i})">تعديل</button>
               </div>
             </div>
           `;
         }).join('')
-      : '<div class="card empty"><b>لا يوجد عملاء</b>أضف أول عميل لتبدأ بإصدار الفواتير.</div>'
+      : '<div class="card empty"><img src="assets/empty.jpg" alt=""><b>لا يوجد عملاء</b>أضف أول عميل لتبدأ بإصدار الفواتير.</div>'
     }
   `;
 }

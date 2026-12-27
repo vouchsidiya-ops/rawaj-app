@@ -83,7 +83,7 @@ export function list() {
     </div>
 
     <div id="invRes">
-      ${r.length ? r.map(invCard).join('') : '<div class="card empty"><b>لا توجد فواتير مطابقة</b>جرّب تغيير التصفية أو أنشئ فاتورة جديدة.</div>'}
+      ${r.length ? r.map(invCard).join('') : '<div class="card empty"><img src="assets/empty.jpg" alt=""><b>لا توجد فواتير</b>أنشئ فاتورتك الأولى في ثوانٍ.</div>'}
     </div>
   `;
 }

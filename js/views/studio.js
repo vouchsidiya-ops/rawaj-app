@@ -127,17 +127,18 @@ export async function loadIdentity() {
 }
 
 export function studio() {
-  const h = '<h2>وكيل الهوية البصرية</h2>';
-  if (!isPro()) {
-    return h + `
-      <div class="hero">
-        <div>
-          <h2>هوية كاملة لبراندك بالذكاء الاصطناعي</h2>
-          <p>متاحة في الباقة الاحترافية: الاسم، الشعار، الألوان، الخطوط، ومنشورات جاهزة.</p>
-          <button class="acc" onclick="plans()">عرض الباقات</button>
-        </div>
+  const h = `
+    <section class="app-hero" style="margin-bottom:14px">
+      <div>
+        <h2>وكيل الهوية البصرية</h2>
+        <p>يصمم لك الاسم والشعار والألوان والخطوط ومنشورات التسويق.</p>
+        ${!isPro() ? '<button class="acc" onclick="plans()">ترقية للاحترافية</button>' : ''}
       </div>
-    `;
+      <img class="app-hero-img" src="assets/brand-art.jpg" alt="استوديو الهوية البصرية">
+    </section>
+  `;
+  if (!isPro()) {
+    return h;
   }
   if (!S.DEMO && !S.SET.has_key) {
     return h + (S.ADM

@@ -30,11 +30,11 @@ export function reports() {
       </div>
     </div>
 
-    <div class="hero">
+    <div class="app-hero" style="grid-template-columns:1fr">
       <div>
         <p style="margin:0">${allMode ? 'صافي الربح الإجمالي' : 'صافي ربح شهر ' + m}</p>
         <h2><bdi class="${net < 0 ? 'overdue' : ''}">${f(net)}</bdi></h2>
-        <p>المحصّل: ${f(inc)} · المصروفات: ${f(out)}</p>
+        <p style="margin:4px 0 0">المحصّل: ${f(inc)} · المصروفات: ${f(out)}</p>
       </div>
     </div>
 

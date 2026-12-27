@@ -1,4 +1,4 @@
-const CACHE = 'rawaj-v14';
+const CACHE = 'rawaj-v15';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,9 @@ const ASSETS = [
   './js/views/reports.js',
   './js/views/studio.js',
   './js/views/settings.js',
+  './assets/hero.jpg',
+  './assets/brand-art.jpg',
+  './assets/empty.jpg',
   './icon.png',
   './icon-192.png',
   './manifest.webmanifest'
