@@ -1116,6 +1116,24 @@ async function createRealSimInvoice(matched) {
   return { id: ir.data.id, number: ir.data.number, is_draft: !S.WA.auto_issue };
 }
 
+async function postWaApi(path, bodyPayload) {
+  const { data: { session } } = await S.db.auth.getSession();
+  const attempt = () => fetch(apiUrl(path), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session?.access_token || ''}`
+    },
+    body: JSON.stringify(bodyPayload)
+  });
+  try {
+    return await attempt();
+  } catch (_) {
+    await new Promise(r => setTimeout(r, 2500));
+    return await attempt();
+  }
+}
+
 export async function runWaSim(e) {
   e.preventDefault();
   const msg = e.target.msg.value.trim();
@@ -1154,18 +1172,17 @@ export async function runWaSim(e) {
 
   const btn = document.getElementById('waSimBtn');
   if (btn) btn.disabled = true;
+  const histSnap = (S.WA.messages || []).slice(0, 14).slice().reverse().map(m => ({ direction: m.direction, body: m.body }));
   try {
-    if (S.WA.server_online) {
-      const { data: { session } } = await S.db.auth.getSession();
-      const resp = await fetch(apiUrl('/api/whatsapp/simulate'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session?.access_token || ''}`
-        },
-        body: JSON.stringify({ workspace_id: S.WS, message: msg, create_order: true })
+    if (hasConfiguredBackend()) {
+      const resp = await postWaApi('/api/whatsapp/simulate', {
+        workspace_id: S.WS,
+        message: msg,
+        create_order: true,
+        history: histSnap
       });
       if (resp.ok) {
+        S.WA.server_online = true;
         const data = await resp.json();
         S.WA.messages = [
           {
@@ -1195,6 +1212,8 @@ export async function runWaSim(e) {
         window.render();
         return;
       }
+      const errData = await resp.json().catch(() => ({}));
+      throw new Error(errData.error || 'تعذر الرد من خادم الذكاء الاصطناعي، أعد المحاولة بعد لحظات.');
     }
 
     const local = localCatalogSimulate(msg);
@@ -1250,7 +1269,7 @@ function blobToBase64(blob) {
 
 async function submitRecordedVoice(mode, blob, mimeType) {
   const cleanMime = String(mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
-  if (S.DEMO || !S.WA.server_online) {
+  if (S.DEMO || !hasConfiguredBackend()) {
     const demoText = mode === 'train'
       ? 'التوصيل متوفر يوميًا داخل نواكشوط خلال ساعتين، وإذا سألك الزبون عن موضوع خارج المتجر أجب بلطف.'
       : 'السلام عليكم، أريد معرفة أسعاركم وهل عندكم توصيل؟';
@@ -1282,19 +1301,15 @@ async function submitRecordedVoice(mode, blob, mimeType) {
     S.WA.train_wait = true;
     window.render();
     try {
-      const { data: { session } } = await S.db.auth.getSession();
-      const resp = await fetch(apiUrl('/api/whatsapp/train-voice'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
-        body: JSON.stringify({
-          workspace_id: S.WS,
-          audio_base64: audioBase64,
-          mime_type: cleanMime,
-          history: (S.WA.train_chat || []).slice(-6)
-        })
+      const resp = await postWaApi('/api/whatsapp/train-voice', {
+        workspace_id: S.WS,
+        audio_base64: audioBase64,
+        mime_type: cleanMime,
+        history: (S.WA.train_chat || []).slice(-10)
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.error || 'تعذر سماع التسجيل الصوتي');
+      S.WA.server_online = true;
       if (data.training) cacheTrainingLocal(data.training);
       S.WA.train_chat = Array.isArray(S.WA.train_chat) ? S.WA.train_chat : [];
       S.WA.train_chat.push({ role: 'user', content: `🎙️ فويس أوفر: «${data.transcript || '...'}»` });
@@ -1310,18 +1325,14 @@ async function submitRecordedVoice(mode, blob, mimeType) {
   } else {
     toast('جارٍ سماع الفويس أوفر وتجهيز الرد…');
     try {
-      const { data: { session } } = await S.db.auth.getSession();
-      const resp = await fetch(apiUrl('/api/whatsapp/simulate-voice'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
-        body: JSON.stringify({
-          workspace_id: S.WS,
-          audio_base64: audioBase64,
-          mime_type: cleanMime
-        })
+      const resp = await postWaApi('/api/whatsapp/simulate-voice', {
+        workspace_id: S.WS,
+        audio_base64: audioBase64,
+        mime_type: cleanMime
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.error || 'تعذر سماع التسجيل الصوتي');
+      S.WA.server_online = true;
       S.WA.messages = [
         { direction: 'out', body: data.reply, customer_name: 'تجربة صوتية', created_at: new Date().toISOString() },
         { direction: 'in', body: `🎙️ فويس أوفر: «${data.transcript || '...'}»`, customer_name: 'زبون (صوت)', created_at: new Date().toISOString() },
@@ -1441,25 +1452,26 @@ export async function sendWaTrain(e) {
   e.target.tmsg.value = '';
 
   S.WA.train_chat = Array.isArray(S.WA.train_chat) ? S.WA.train_chat : [];
+  const prevHistory = S.WA.train_chat.slice(-10);
   S.WA.train_chat.push({ role: 'user', content: msg });
   S.WA.train_wait = true;
   window.render();
 
   try {
     const tr = getWaTraining();
-    if (!S.DEMO && S.WA.server_online) {
-      const { data: { session } } = await S.db.auth.getSession();
-      const resp = await fetch(apiUrl('/api/whatsapp/train'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
-        body: JSON.stringify({ workspace_id: S.WS, message: msg, history: S.WA.train_chat.slice(-6) })
+    if (!S.DEMO && hasConfiguredBackend()) {
+      const resp = await postWaApi('/api/whatsapp/train', {
+        workspace_id: S.WS,
+        message: msg,
+        history: prevHistory
       });
       if (resp.ok) {
+        S.WA.server_online = true;
         const data = await resp.json();
         if (data.training) cacheTrainingLocal(data.training);
         S.WA.train_chat.push({ role: 'assistant', content: data.reply || 'فهمت وحفظت ذلك ✓' });
         if (!isPro()) consumeProTrial('وكيل واتساب');
-        toast('تعلّم الوكيل المعلومة الجديدة ✓');
+        toast('تفاعل الوكيل وحفظ التحديث ✓');
         return;
       }
       if (resp.status === 403) {
@@ -1467,6 +1479,8 @@ export async function sendWaTrain(e) {
         toast(errData.error || 'انتهت التجربة المجانية (يومان)');
         return;
       }
+      const errData = await resp.json().catch(() => ({}));
+      throw new Error(errData.error || 'تعذر الاتصال بخادم الذكاء الاصطناعي، أعد المحاولة.');
     }
     const parsed = localParseTraining(msg);
     for (const r of parsed.added_rules) {

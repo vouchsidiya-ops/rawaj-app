@@ -1,5 +1,5 @@
 import { S, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from './state.js';
-import { fail, ok, day, cycleTheme, toast, SITE_URL } from './utils.js';
+import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, esc } from './utils.js';
 import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction } from './plans.js';
 import { dash } from './views/dashboard.js';
 import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
@@ -7,11 +7,12 @@ import { clients, waTemplates, statement, record, clientForm, delClient, saveCli
 import { pages, itemForm, delService, saveItem, pageForm, savePage } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
-import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
-import { quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
+import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
+import { quickPOS, posTap, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
 import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec } from './views/whatsapp.js';
 
 const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView];
+let AUTH_MODE = 'login';
 
 export function render() {
   const view = document.getElementById('view');
@@ -28,6 +29,12 @@ export function go(i) {
   scrollTo(0, 0);
   if (i === 5) loadAssistant();
   if (i === 8) loadWhatsApp();
+  if (i === 4 && S.ADM) loadAcc();
+}
+
+export function setAuthMode(mode) {
+  AUTH_MODE = mode === 'signup' ? 'signup' : 'login';
+  login();
 }
 
 export function login() {
@@ -37,6 +44,8 @@ export function login() {
   document.getElementById('quickInvBtn').hidden = true;
   document.getElementById('demoBanner').hidden = true;
 
+  const isSignup = AUTH_MODE === 'signup';
+
   document.getElementById('view').innerHTML = `
     <div class="landing-wrap">
       <div class="landing-top">
@@ -44,10 +53,10 @@ export function login() {
           <div>
             <span class="pro-pill lg">منصة التجار رقم #1 في موريتانيا</span>
             <h2 style="margin-top:10px;font-size:clamp(24px,4.5vw,32px)">أدر متجرك وفواتيرك وتحصيلك باحترافية الشركات الكبرى</h2>
-            <p>فواتير فورية، كاشير سريع، متابعة الديون والدفع الجزئي، بطاقة بنكيلي وسداد الرقمية، ومساعد ذكاء اصطناعي يرتّب فواتيرك ويجيب عن كل أسئلتك — كلها من جوالك.</p>
+            <p>فواتير فورية، كاشير سريع، متابعة الديون والدفع الجزئي، بطاقة بنكيلي وسداد الرقمية، ومساعد ذكاء اصطناعي يرتّب فواتيرك ووكيل واتساب ذكي — كلها من جوالك.</p>
             <div class="row-start">
-              <button type="button" class="acc" onclick="enterDemo('pro')">جرّب الاحترافية PRO الآن</button>
-              <button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="enterDemo('basic')">جرّب الباقة الأساسية</button>
+              <button type="button" class="acc" onclick="setAuthMode('signup');document.getElementById('authCard')?.scrollIntoView({behavior:'smooth'})">أنشئ حسابك المجاني الآن</button>
+              <button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="enterDemo('pro')">جرّب المعاينة PRO</button>
             </div>
           </div>
           <div class="hero-art-stage">
@@ -55,23 +64,52 @@ export function login() {
           </div>
         </section>
 
-        <div class="card landing-login">
+        <div class="card landing-login" id="authCard">
           <div class="row-start" style="margin-bottom:8px">
             <div class="tile-3d sm"><img src="assets/ico-wallet.jpg" alt=""></div>
             <div>
-              <h2 style="margin:0">تسجيل الدخول</h2>
-              <div class="mut">ادخل إلى مساحة عمل متجرك</div>
+              <h2 style="margin:0">${isSignup ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}</h2>
+              <div class="mut">${isSignup ? 'ابدأ متجرك مع تجربة PRO مجانية لمدة يومين' : 'ادخل إلى مساحة عمل متجرك'}</div>
             </div>
           </div>
-          <form onsubmit="auth(event)">
-            <label>البريد الإلكتروني
-              <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
-            </label>
-            <label>كلمة السر
-              <input name="password" type="password" dir="ltr" minlength="8" required placeholder="••••••••">
-            </label>
-            <button class="p mt-1" style="width:100%">دخول إلى حسابي</button>
-          </form>
+
+          <div class="seg-tabs" id="authModeTabs">
+            <button type="button" class="${!isSignup ? 'on' : ''}" onclick="setAuthMode('login')">تسجيل الدخول</button>
+            <button type="button" class="${isSignup ? 'on' : ''}" onclick="setAuthMode('signup')">إنشاء حساب جديد</button>
+          </div>
+
+          ${isSignup ? `
+            <form onsubmit="signup(event)">
+              <label>اسم المتجر أو النشاط
+                <input name="shop_name" required maxlength="80" placeholder="مثال: متجر النور للعطور">
+              </label>
+              <label>رقم واتساب
+                <input name="whatsapp" dir="ltr" inputmode="tel" pattern="[+0-9 ]{8,16}" required placeholder="مثال: 46123456">
+              </label>
+              <label>البريد الإلكتروني
+                <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
+              </label>
+              <label>كلمة السر (8 أحرف على الأقل)
+                <input name="password" type="password" dir="ltr" minlength="8" autocomplete="new-password" required placeholder="••••••••">
+              </label>
+              <p id="authErr" class="overdue" style="margin:4px 0"></p>
+              <button class="acc mt-1" id="signupBtn" style="width:100%">إنشاء حسابي المجاني الآن</button>
+            </form>
+          ` : `
+            <form onsubmit="auth(event)">
+              <label>البريد الإلكتروني
+                <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
+              </label>
+              <label>كلمة السر
+                <input name="password" type="password" dir="ltr" minlength="8" required placeholder="••••••••">
+              </label>
+              <div style="text-align:end;margin:-4px 0 8px">
+                <button type="button" class="link-btn" onclick="forgotPassForm()">نسيت كلمة السر؟ إعادة تعيين</button>
+              </div>
+              <button class="p mt-1" style="width:100%">دخول إلى حسابي</button>
+            </form>
+          `}
+
           <div class="landing-demo-split">
             <span class="mut">أو استكشف التطبيق فورًا بدون تسجيل:</span>
             <div class="grid" style="margin-top:8px">
@@ -117,6 +155,179 @@ export function login() {
       </div>
     </div>
   `;
+}
+
+export function forgotPassForm() {
+  open_(`
+    <h2>إعادة تعيين كلمة السر</h2>
+    <p class="mut">أدخل بريدك الإلكتروني المسجّل في رَواج وسنرسل لك رابطًا آمنًا لتعيين كلمة سر جديدة:</p>
+    <form onsubmit="sendResetEmail(event)">
+      <label>البريد الإلكتروني
+        <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
+      </label>
+      <p id="resetErr" class="overdue"></p>
+      <button class="p mt-1" style="width:100%">إرسال رابط إعادة كلمة السر</button>
+    </form>
+  `);
+}
+
+export async function sendResetEmail(e) {
+  e.preventDefault();
+  const email = e.target.email.value.trim();
+  const errEl = e.target.querySelector('#resetErr');
+  if (!email) return;
+  if (!S.db) {
+    if (errEl) errEl.textContent = 'الخدمة غير متاحة حاليًا.';
+    return;
+  }
+  const btn = e.target.querySelector('button');
+  if (btn) btn.disabled = true;
+  try {
+    const redirectTo = location.origin + location.pathname;
+    const { error } = await S.db.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw error;
+    open_(`
+      <h2>تم إرسال الرابط ✓</h2>
+      <p class="paid">أرسلنا رابط إعادة تعيين كلمة السر إلى <bdi dir="ltr">${esc(email)}</bdi>.</p>
+      <p class="mut">افتح بريدك الإلكتروني (وتفقّد مجلد الرسائل غير المرغوب فيها إن لم تجده) واضغط الرابط لتعيين كلمة سر جديدة فورًا.</p>
+      <button class="p mt-1" onclick="dlg.close()">حسنًا</button>
+    `);
+  } catch (err) {
+    if (errEl) errEl.textContent = err?.message || 'تعذر إرسال رابط إعادة التعيين، تأكد من البريد الإلكتروني.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+export function recoveryPassForm() {
+  open_(`
+    <h2>تعيين كلمة سر جديدة</h2>
+    <p class="mut">أدخل كلمة السر الجديدة لحسابك في رَواج (8 أحرف على الأقل):</p>
+    <form onsubmit="saveRecoveryPass(event)">
+      <label>كلمة السر الجديدة
+        <input name="a" type="password" dir="ltr" minlength="8" autocomplete="new-password" required>
+      </label>
+      <label>أعد كتابة كلمة السر
+        <input name="b" type="password" dir="ltr" minlength="8" autocomplete="new-password" required>
+      </label>
+      <p id="recErr" class="overdue"></p>
+      <button class="p mt-1" style="width:100%">حفظ كلمة السر الجديدة</button>
+    </form>
+  `);
+}
+
+export async function saveRecoveryPass(e) {
+  e.preventDefault();
+  const a = e.target.a.value;
+  const b = e.target.b.value;
+  const errEl = e.target.querySelector('#recErr');
+  if (a !== b) {
+    if (errEl) errEl.textContent = 'كلمتا السر غير متطابقتين.';
+    return;
+  }
+  const { error } = await S.db.auth.updateUser({ password: a });
+  if (error) {
+    if (errEl) errEl.textContent = error.message;
+    return;
+  }
+  history.replaceState(null, '', location.pathname);
+  open_('<p class="paid">تم تحديث كلمة السر بنجاح ✓ يمكنك الآن استخدام حسابك.</p><button class="p mt-1" onclick="dlg.close()">دخول</button>');
+  enter();
+}
+
+async function provisionSelfWorkspace(shopName, whatsapp) {
+  const cleanName = String(shopName || '').trim().slice(0, 80) || 'متجري الجديد';
+  let cleanWa = String(whatsapp || '').replace(/\D/g, '');
+  if (cleanWa.length === 8) cleanWa = '222' + cleanWa;
+
+  // 1. Preferred: security-definer RPC `self_register_workspace`
+  try {
+    const r = await S.db.rpc('self_register_workspace', { p_name: cleanName, p_whatsapp: cleanWa });
+    if (!r.error && r.data?.workspace_id) return r.data.workspace_id;
+  } catch (_) {}
+
+  // 2. Fallback: direct insert if user has workspace insert policy
+  try {
+    const { data: { user } } = await S.db.auth.getUser();
+    if (!user) return null;
+    const ta = {
+      phone: cleanWa,
+      _signup_source: 'self',
+      _signup_at: new Date().toISOString(),
+      _signup_email: user.email || ''
+    };
+    const wsRes = await S.db.from('workspaces').insert({
+      name: cleanName,
+      plan: 'basic',
+      active: true,
+      transfer_accounts: ta
+    }).select('id').single();
+    if (!wsRes.error && wsRes.data?.id) {
+      await S.db.from('workspace_members').insert({
+        workspace_id: wsRes.data.id,
+        user_id: user.id,
+        role: 'owner'
+      });
+      return wsRes.data.id;
+    }
+  } catch (_) {}
+  return null;
+}
+
+export async function signup(e) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  const errEl = document.getElementById('authErr');
+  const btn = document.getElementById('signupBtn');
+  if (errEl) errEl.textContent = '';
+
+  const shopName = String(x.shop_name || '').trim();
+  const whatsapp = String(x.whatsapp || '').trim();
+  const email = String(x.email || '').trim().toLowerCase();
+  const password = String(x.password || '');
+
+  if (!shopName || !email || password.length < 8) {
+    if (errEl) errEl.textContent = 'أكمل جميع الحقول (كلمة السر 8 أحرف على الأقل).';
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const redirectTo = location.origin + location.pathname;
+    const { data, error } = await S.db.auth.signUp({
+      email,
+      password,
+      options: {
+        emailRedirectTo: redirectTo,
+        data: { shop_name: shopName, whatsapp, self_signup: true }
+      }
+    });
+    if (error) throw error;
+
+    if (data?.session) {
+      await provisionSelfWorkspace(shopName, whatsapp);
+      toast('مرحبًا بك في رَواج! تم إنشاء حسابك بنجاح ✓');
+      await enter();
+      return;
+    }
+
+    // Email confirmation required by Supabase Auth settings
+    open_(`
+      <h2>تم إنشاء حسابك بنجاح ✓</h2>
+      <p class="paid">أهلًا بمتجر <strong>${esc(shopName)}</strong> في منصة رَواج!</p>
+      <p class="mut">أرسلنا رسالة تفعيل إلى بريدك <bdi dir="ltr">${esc(email)}</bdi>. افتح الرابط في بريدك ثم سجّل دخولك وسيُفتح متجرك فورًا مع تجربة مجانية لباقة PRO لمدة يومين.</p>
+      <button class="p mt-1" onclick="dlg.close();setAuthMode('login')">الانتقال لتسجيل الدخول</button>
+    `);
+  } catch (err) {
+    const msg = String(err?.message || err || '');
+    if (errEl) {
+      errEl.textContent = /already registered/i.test(msg)
+        ? 'هذا البريد مسجّل بالفعل — اضغط «تسجيل الدخول» أو «نسيت كلمة السر؟».'
+        : (msg || 'تعذر إنشاء الحساب، حاول مرة أخرى.');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function setup() {
@@ -173,8 +384,19 @@ async function auth(e) {
 
 async function enter() {
   try {
-    const m = ok(await S.db.from('workspace_members').select('workspace_id').limit(1));
-    if (!m.length) throw 'لا توجد مساحة عمل لهذا الحساب. تأكد أنك شغّلت ملف SQL قبل إنشائه.';
+    let m = ok(await S.db.from('workspace_members').select('workspace_id').limit(1));
+    if (!m.length) {
+      // Auto-provision workspace for self-registered users on first login
+      const { data: { user } } = await S.db.auth.getUser();
+      const meta = user?.user_metadata || {};
+      const newWsId = await provisionSelfWorkspace(meta.shop_name || user?.email?.split('@')[0] || 'متجري', meta.whatsapp || '');
+      if (newWsId) {
+        m = [{ workspace_id: newWsId }];
+      }
+    }
+    if (!m.length) {
+      throw 'تم تسجيل دخولك بنجاح، وبانتظار تفعيل مساحة متجرك من إدارة رَواج (تواصل عبر واتساب +22227690914 أو شغّل ملف admin_and_auth.sql).';
+    }
     S.WS = m[0].workspace_id;
     let w;
     try {
@@ -196,7 +418,10 @@ async function enter() {
     checkServerHealth().catch(() => {});
     S.tab = 0;
     await load();
-    if (S.ADM) await loadAcc();
+    if (S.ADM) {
+      await loadAcc();
+      brand();
+    }
     document.getElementById('nav').hidden = false;
     document.getElementById('sidebar').hidden = false;
     document.getElementById('quickInvBtn').hidden = false;
@@ -213,7 +438,7 @@ async function enter() {
 }
 
 Object.assign(window, {
-  S, render, go, login, auth, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
+  S, render, go, login, setAuthMode, auth, signup, forgotPassForm, sendResetEmail, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
   showUpgrade, requirePro, toggleDemoPlan, runProTrialAction,
   setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
   addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
@@ -222,8 +447,8 @@ Object.assign(window, {
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction,
   siteLinkModal, exportBackup, plans, bizForm, saveBiz,
-  settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
-  quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal,
+  settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
+  quickPOS, posTap, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal,
   saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec
 });
 
@@ -243,8 +468,23 @@ Object.assign(window, {
     return;
   }
   S.db = window.supabase.createClient(c.u, c.k);
+  S.db.auth.onAuthStateChange((event) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      recoveryPassForm();
+    }
+  });
   checkServerHealth().catch(() => {});
+  const isRecovery = /type=recovery/i.test(location.hash || '');
   const { data } = await S.db.auth.getSession();
   const t = location.hash.match(/^#t=([\w-]+)$/);
-  t ? welcome(t[1]) : data.session ? enter() : login();
+  if (isRecovery && data.session) {
+    await enter();
+    recoveryPassForm();
+  } else if (t) {
+    welcome(t[1]);
+  } else if (data.session) {
+    enter();
+  } else {
+    login();
+  }
 })();

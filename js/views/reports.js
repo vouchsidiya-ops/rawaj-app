@@ -1,6 +1,6 @@
 import { S, isPro, clientName, paid, rem, run } from '../state.js';
 import { esc, f, M, day, sum, open_, ok, head } from '../utils.js';
-import { requirePro } from '../plans.js';
+import { requirePro, getTrialStatus } from '../plans.js';
 import { lateList } from './dashboard.js';
 
 const EXP_CATS = ['إيجار', 'رواتب', 'تسويق', 'إنترنت وفواتير', 'مشتريات', 'أخرى'];
@@ -18,8 +18,9 @@ export function reports() {
   const net = inc - out;
   const margin = inc > 0 ? Math.round((net / inc) * 100) : 0;
   const avgInv = live.length ? Math.round(sum(live.map(v => v.t)) / live.length) : 0;
+  const trialActive = !isPro() && getTrialStatus().active && getTrialStatus().started;
 
-  if (!isPro()) {
+  if (!isPro() && !trialActive) {
     return `
       <div class="page-head-3d">
         <div class="row-start">

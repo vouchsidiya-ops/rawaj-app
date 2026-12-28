@@ -97,6 +97,29 @@ function checklist() {
   `;
 }
 
+function adminQuickCard() {
+  if (!S.ADM) return '';
+  const total = S.A.length;
+  const proC = S.A.filter(a => a.plan === 'pro').length;
+  const newC = S.A.filter(a => a.transfer_accounts?._signup_source === 'self' || (Date.now() - Date.parse(a.created_at || 0)) < 72 * 3600 * 1000).length;
+  return `
+    <div class="card mt-2" style="border-color:color-mix(in srgb,var(--pri) 35%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--pri) 7%,var(--surface)),var(--surface))">
+      <div class="row">
+        <div>
+          <strong style="font-size:16px">🛡️ لوحة تحكم الإدارة (${total} حساب)</strong>
+          <div class="mut">${proC} باقة PRO · ${newC} تسجيل جديد من الموقع</div>
+        </div>
+        <button class="sm p" onclick="go(4)">إدارة الحسابات ‹</button>
+      </div>
+      <div class="row-start mt-2" style="flex-wrap:wrap">
+        <button class="sm acc" onclick="go(4)">تفعيل PRO والعروض المجانية</button>
+        <button class="sm" onclick="accForm()">+ إنشاء حساب عميل</button>
+        <button class="sm" onclick="settings()">إعدادات المنصة</button>
+      </div>
+    </div>
+  `;
+}
+
 export function dash() {
   const live = S.V.filter(v => !v.draft);
   const allPay = live.flatMap(v => v.pay.map(p => ({ ...p, v })));
@@ -130,14 +153,18 @@ export function dash() {
           <div class="hero-meter-bar"><i style="width:${collRate}%"></i></div>
         </div>
         <div class="row-start">
-          <button class="acc" onclick="go(1);newForm()">+ فاتورة جديدة</button>
-          <button class="sm" style="background:rgba(255,255,255,0.13);color:#fff;border-color:rgba(255,255,255,0.24);box-shadow:none" onclick="quickPOS()">كاشير سريع ⚡ ${proTag()}</button>
+          ${S.ADM
+            ? '<button class="acc" onclick="go(4)">إدارة حسابات العملاء</button><button class="sm" style="background:rgba(255,255,255,0.13);color:#fff;border-color:rgba(255,255,255,0.24);box-shadow:none" onclick="go(1);newForm()">+ فاتورة جديدة</button>'
+            : `<button class="acc" onclick="go(1);newForm()">+ فاتورة جديدة</button><button class="sm" style="background:rgba(255,255,255,0.13);color:#fff;border-color:rgba(255,255,255,0.24);box-shadow:none" onclick="quickPOS()">كاشير سريع ⚡ ${proTag()}</button>`
+          }
         </div>
       </div>
       <div class="hero-art-stage">
         <img class="app-hero-img" src="assets/hero.jpg" alt="رَواج للفواتير">
       </div>
     </section>
+
+    ${adminQuickCard()}
 
     <div class="quick-pills">
       <button class="quick-pill" onclick="go(1);newForm()">

@@ -32,30 +32,38 @@ export function getTrialStartIso() {
   return fromWs || fromLocal || null;
 }
 
+function getTrialDurationMs() {
+  const customDays = Number(S.BZ?._trial_days || 0);
+  const days = customDays >= 1 && customDays <= 30 ? customDays : TRIAL_DAYS;
+  return days * 24 * 60 * 60 * 1000;
+}
+
 export function getTrialStatus() {
   if (isPro()) {
-    return { active: false, started: false, expired: false, remainingMs: Infinity, hoursLeft: Infinity, label: 'PRO' };
+    return { active: false, started: false, expired: false, remainingMs: Infinity, hoursLeft: Infinity, days: TRIAL_DAYS, label: 'PRO' };
   }
+  const durMs = getTrialDurationMs();
+  const durDays = Math.round(durMs / (24 * 60 * 60 * 1000));
   if (S.BZ?._trial_revoked) {
-    return { active: false, started: true, expired: true, remainingMs: 0, hoursLeft: 0, label: 'تم سحب التجربة' };
+    return { active: false, started: true, expired: true, remainingMs: 0, hoursLeft: 0, days: durDays, label: 'تم سحب التجربة' };
   }
   const startIso = getTrialStartIso();
   if (!startIso) {
-    // Eligible to start 2-day free trial!
     return {
       active: true,
       started: false,
       expired: false,
-      remainingMs: TRIAL_MS,
-      hoursLeft: TRIAL_DAYS * 24,
-      label: 'تجربة مجانية لمدة يومين (48 ساعة)'
+      remainingMs: durMs,
+      hoursLeft: durDays * 24,
+      days: durDays,
+      label: durDays === 2 ? 'تجربة مجانية لمدة يومين (48 ساعة)' : `تجربة مجانية لمدة ${durDays} أيام`
     };
   }
   const startedMs = Date.parse(startIso);
   if (!Number.isFinite(startedMs)) {
-    return { active: true, started: false, expired: false, remainingMs: TRIAL_MS, hoursLeft: 48, label: 'يومان (48 ساعة)' };
+    return { active: true, started: false, expired: false, remainingMs: durMs, hoursLeft: durDays * 24, days: durDays, label: `يومان (48 ساعة)` };
   }
-  const remainingMs = Math.max(0, (startedMs + TRIAL_MS) - Date.now());
+  const remainingMs = Math.max(0, (startedMs + durMs) - Date.now());
   const expired = remainingMs <= 0;
   const totalMins = Math.ceil(remainingMs / 60000);
   const hours = Math.floor(totalMins / 60);
@@ -63,24 +71,24 @@ export function getTrialStatus() {
   const days = Math.floor(hours / 24);
   const remHours = hours % 24;
 
-  let label = 'انتهت التجربة (يومان)';
+  let label = durDays === 2 ? 'انتهت التجربة (يومان)' : `انتهت التجربة (${durDays} أيام)`;
   if (!expired) {
-    if (days >= 1 && remHours > 0) label = `متبقي ${days === 1 ? 'يوم' : `${days} أيام`} و${remHours} ساعة`;
-    else if (days >= 1) label = `متبقي ${days === 1 ? 'يوم كامل' : 'يومان (48 ساعة)'}`;
+    if (days >= 1 && remHours > 0) label = `متبقي ${days === 1 ? 'يوم' : days === 2 ? 'يومان' : `${days} أيام`} و${remHours} ساعة`;
+    else if (days >= 1) label = `متبقي ${days === 1 ? 'يوم كامل' : days === 2 ? 'يومان (48 ساعة)' : `${days} أيام`}`;
     else if (hours >= 1) label = `متبقي ${hours} ساعة${mins ? ` و${mins} دقيقة` : ''}`;
     else label = `متبقي ${Math.max(1, mins)} دقيقة`;
   }
 
-  return { active: !expired, started: true, expired, remainingMs, hoursLeft: Math.ceil(remainingMs / 3600000), label };
+  return { active: !expired, started: true, expired, remainingMs, hoursLeft: Math.ceil(remainingMs / 3600000), days: durDays, label };
 }
 
 export function proTrialUsed() {
   if (isPro()) return 0;
   const st = getTrialStatus();
-  if (st.expired) return TRIAL_DAYS;
+  const durMs = getTrialDurationMs();
+  if (st.expired) return st.days;
   if (!st.started) return 0;
-  const elapsedDays = Math.min(TRIAL_DAYS, Math.max(0, Math.floor((TRIAL_MS - st.remainingMs) / (24 * 60 * 60 * 1000))));
-  return elapsedDays;
+  return Math.min(st.days, Math.max(0, Math.floor((durMs - st.remainingMs) / (24 * 60 * 60 * 1000))));
 }
 
 export function proTrialLeft() {

@@ -407,50 +407,61 @@ h2 {
 .mt-2 { margin-top: 14px; }
 .mt-3 { margin-top: 20px; }
 
-/* 3D Ceramic-Glass Icon Tile */
+/* Realistic Editorial Photo Thumbnail Frame */
 .tile-3d {
   width: 54px;
   height: 54px;
-  border-radius: 17px;
-  background: linear-gradient(145deg, #ffffff 0%, #eef2f0 100%);
-  padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-bottom: 3px solid #cfd9d5;
-  box-shadow: 0 10px 22px rgba(11, 58, 70, 0.14), inset 0 2px 2px rgba(255, 255, 255, 0.95);
+  border-radius: 15px;
+  background: var(--surface-2);
+  padding: 0;
+  border: 1.5px solid var(--line);
+  box-shadow: 0 6px 16px rgba(11, 58, 70, 0.12);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   overflow: hidden;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 
 .tile-3d.sm {
   width: 44px;
   height: 44px;
-  border-radius: 14px;
-  padding: 3px;
+  border-radius: 12px;
+  padding: 0;
 }
 
 .tile-3d.lg {
-  width: 60px;
-  height: 60px;
-  border-radius: 19px;
+  width: 64px;
+  height: 64px;
+  border-radius: 17px;
 }
 
 .tile-3d img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 12px;
+  border-radius: 0;
   display: block;
 }
 
 :root[data-theme="dark"] .tile-3d {
-  background: linear-gradient(145deg, #ffffff 0%, #e4ece9 100%);
-  border-color: rgba(255, 255, 255, 0.22);
-  border-bottom-color: #9cb0b6;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48), inset 0 2px 2px rgba(255, 255, 255, 0.9);
+  background: var(--surface-2);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+}
+
+.link-btn {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--pri) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  padding: 4px 2px !important;
+  min-height: 0 !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* 3D Page Header Strip */
@@ -733,12 +744,11 @@ input[type="color"] {
 
 .app-hero-img {
   width: 100%;
-  max-height: 185px;
+  max-height: 205px;
   object-fit: cover;
   border-radius: 18px;
-  box-shadow: 0 18px 34px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.28);
   border: 1px solid rgba(255, 255, 255, 0.2);
-  animation: float3d 5s ease-in-out infinite;
   display: block;
 }
 

@@ -207,36 +207,210 @@ export async function saveKey(e) {
   }
 }
 
+function calcAccTrial(a) {
+  if (a.plan === 'pro') return { state: 'pro', label: 'PRO ✦' };
+  const ta = a.transfer_accounts || {};
+  const days = Number(ta._trial_days || 0) >= 1 ? Number(ta._trial_days) : 2;
+  const durMs = days * 24 * 60 * 60 * 1000;
+  if (ta._trial_revoked) return { state: 'revoked', label: 'التجربة مسحوبة' };
+  if (!ta._trial_started_at) return { state: 'eligible', label: `مؤهل لعرض ${days} يوم` };
+  const startMs = Date.parse(ta._trial_started_at);
+  if (!Number.isFinite(startMs)) return { state: 'eligible', label: `مؤهل لعرض ${days} يوم` };
+  const rem = (startMs + durMs) - Date.now();
+  if (rem <= 0) return { state: 'expired', label: `انتهى العرض (${days} يوم)` };
+  const hrs = Math.max(1, Math.ceil(rem / 3600000));
+  const d = Math.floor(hrs / 24);
+  const h = hrs % 24;
+  return {
+    state: 'active',
+    label: d >= 1 ? `عرض نشط (متبقي ${d}ي ${h}س)` : `عرض نشط (متبقي ${hrs}س)`
+  };
+}
+
+function isNewSignup(a) {
+  const ta = a.transfer_accounts || {};
+  const ts = Date.parse(ta._signup_at || a.created_at || '');
+  if (!Number.isFinite(ts)) return false;
+  return (Date.now() - ts) < 72 * 3600 * 1000;
+}
+
 export async function loadAcc() {
-  S.A = ok(await S.db.rpc('admin_accounts'));
+  if (S.DEMO) return;
+  let baseList = [];
+  try {
+    baseList = ok(await S.db.rpc('admin_accounts')) || [];
+  } catch (_) {}
+
+  // Also fetch workspace metadata (trial state, signup source, phone, newly self-registered accounts)
+  let wsMeta = [];
+  try {
+    const r1 = await S.db.rpc('admin_workspaces_meta');
+    if (!r1.error && Array.isArray(r1.data)) wsMeta = r1.data;
+  } catch (_) {}
+  if (!wsMeta.length) {
+    try {
+      const r2 = await S.db.from('workspaces').select('id,name,plan,active,transfer_accounts,created_at').order('created_at', { ascending: false });
+      if (!r2.error && Array.isArray(r2.data)) {
+        wsMeta = r2.data.map(w => ({ workspace_id: w.id, ...w }));
+      }
+    } catch (_) {}
+  }
+
+  const metaById = new Map(wsMeta.map(m => [m.workspace_id, m]));
+  const merged = baseList.map(a => {
+    const m = metaById.get(a.workspace_id);
+    if (m) metaById.delete(a.workspace_id);
+    return {
+      ...a,
+      plan: m?.plan || a.plan || 'basic',
+      active: m?.active ?? a.active ?? true,
+      transfer_accounts: m?.transfer_accounts || {},
+      created_at: m?.created_at || a.created_at || ''
+    };
+  });
+
+  // Include any newly self-registered workspaces not yet returned by admin_accounts RPC
+  for (const m of metaById.values()) {
+    if (m.workspace_id === S.WS) continue;
+    const ta = m.transfer_accounts || {};
+    merged.unshift({
+      workspace_id: m.workspace_id,
+      name: m.name || 'متجر جديد',
+      email: ta._signup_email || 'مسجّل من الموقع',
+      plan: m.plan || 'basic',
+      active: m.active !== false,
+      clients: 0,
+      invoices: 0,
+      collected: 0,
+      remaining: 0,
+      transfer_accounts: ta,
+      created_at: m.created_at || ta._signup_at || ''
+    });
+  }
+
+  S.A = merged;
+
   try {
     const wr = await S.db.rpc('admin_whatsapp_list');
     if (!wr.error && Array.isArray(wr.data)) {
       S.WA_ADM = Object.fromEntries(wr.data.map(x => [x.workspace_id, x]));
     }
   } catch (_) {}
+
   window.render();
 }
 
 export async function toggleAdminWa(i) {
   const a = S.A[i];
+  if (!a) return;
   const cur = S.WA_ADM[a.workspace_id]?.admin_enabled ?? true;
   try {
     ok(await S.db.rpc('admin_set_whatsapp_enabled', { w: a.workspace_id, enabled: !cur }));
     await loadAcc();
-    toast(!cur ? `تم تفعيل وكيل واتساب لـ ${a.name}` : `تم إيقاف وكيل واتساب لـ ${a.name}`);
+    toast(!cur ? `تم تفعيل وكيل واتساب لـ ${a.name} ✓` : `تم إيقاف وكيل واتساب لـ ${a.name}`);
   } catch (e) {
     fail(e);
   }
 }
 
+export async function setAccountTrial(i, action = 'grant', days = 2) {
+  const a = S.A[i];
+  if (!a) return;
+  try {
+    let done = false;
+    try {
+      const r = await S.db.rpc('admin_set_trial', { w: a.workspace_id, p_action: action, p_days: days });
+      if (!r.error) done = true;
+    } catch (_) {}
+
+    if (!done) {
+      const curTa = { ...(a.transfer_accounts || {}) };
+      if (action === 'revoke') {
+        curTa._trial_revoked = true;
+      } else {
+        curTa._trial_started_at = new Date().toISOString();
+        curTa._trial_days = days;
+        curTa._trial_revoked = false;
+      }
+      ok(await S.db.from('workspaces').update({ transfer_accounts: curTa }).eq('id', a.workspace_id));
+    }
+
+    await loadAcc();
+    if (document.getElementById('dlg')?.open) detail(i);
+    toast(action === 'revoke'
+      ? `تم سحب التجربة المجانية عن «${a.name}»`
+      : `تم تفعيل العرض المجاني (${days} يوم) لحساب «${a.name}» ✓`);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export function renameAccountForm(i) {
+  const a = S.A[i];
+  if (!a) return;
+  open_(`
+    <h2>تعديل اسم المتجر</h2>
+    <form onsubmit="saveAccountName(event, ${i})">
+      <label>الاسم الجديد للمتجر
+        <input name="name" required maxlength="80" value="${esc(a.name)}">
+      </label>
+      <button class="p mt-1" style="width:100%">حفظ الاسم</button>
+    </form>
+  `);
+}
+
+export async function saveAccountName(e, i) {
+  e.preventDefault();
+  const a = S.A[i];
+  if (!a) return;
+  const name = e.target.name.value.trim();
+  if (!name) return;
+  try {
+    let done = false;
+    try {
+      const r = await S.db.rpc('admin_rename_workspace', { w: a.workspace_id, p_name: name });
+      if (!r.error) done = true;
+    } catch (_) {}
+    if (!done) {
+      ok(await S.db.from('workspaces').update({ name }).eq('id', a.workspace_id));
+    }
+    document.getElementById('dlg')?.close();
+    await loadAcc();
+    toast('تم تحديث اسم المتجر ✓');
+  } catch (err) {
+    fail(err);
+  }
+}
+
 export function accounts() {
   const q = (S.accSearch || '').trim().toLowerCase();
-  const list = S.A
-    .map((a, i) => ({ a, i }))
-    .filter(({ a }) => !q || a.name.toLowerCase().includes(q) || a.email.toLowerCase().includes(q));
+  const flt = S.accFilter || 'all';
 
-  const proCount = S.A.filter(a => a.plan === 'pro').length;
+  const enriched = S.A.map((a, i) => ({
+    a,
+    i,
+    tr: calcAccTrial(a),
+    isNew: isNewSignup(a),
+    phone: a.transfer_accounts?.phone || ''
+  }));
+
+  const list = enriched.filter(({ a, tr, isNew, phone }) => {
+    const matchQ = !q ||
+      String(a.name || '').toLowerCase().includes(q) ||
+      String(a.email || '').toLowerCase().includes(q) ||
+      String(phone).includes(q);
+    if (!matchQ) return false;
+    if (flt === 'pro') return a.plan === 'pro';
+    if (flt === 'trial') return a.plan !== 'pro' && tr.state === 'active';
+    if (flt === 'basic') return a.plan !== 'pro';
+    if (flt === 'new') return isNew || a.transfer_accounts?._signup_source === 'self';
+    if (flt === 'off') return !a.active;
+    return true;
+  });
+
+  const proCount = enriched.filter(x => x.a.plan === 'pro').length;
+  const trialCount = enriched.filter(x => x.tr.state === 'active').length;
+  const newCount = enriched.filter(x => x.isNew || x.a.transfer_accounts?._signup_source === 'self').length;
   const totalVol = sum(S.A.map(a => +a.collected || 0));
 
   return `
@@ -244,71 +418,150 @@ export function accounts() {
       <div class="row-start">
         <div class="tile-3d"><img src="assets/ico-clients.jpg" alt=""></div>
         <div>
-          <h2 style="margin:0">حسابات التجار (${S.A.length})</h2>
-          <div class="mut">${proCount} احترافية PRO · إجمالي تحصيل التجار ${f(totalVol)}</div>
+          <h2 style="margin:0">إدارة حسابات العملاء (${S.A.length})</h2>
+          <div class="mut">${proCount} PRO · ${trialCount} عرض مجاني · ${newCount} تسجيل جديد · تحصيل ${f(totalVol)}</div>
         </div>
       </div>
-      <button class="p" onclick="accForm()">+ حساب تاجر</button>
+      <button class="p" onclick="accForm()">+ حساب عميل</button>
+    </div>
+
+    <div class="filter-bar">
+      <button class="filter-pill ${flt === 'all' ? 'on' : ''}" onclick="S.accFilter='all';render()">الكل (${S.A.length})</button>
+      <button class="filter-pill ${flt === 'new' ? 'on' : ''}" onclick="S.accFilter='new';render()">تسجيل جديد (${newCount})</button>
+      <button class="filter-pill ${flt === 'pro' ? 'on' : ''}" onclick="S.accFilter='pro';render()">PRO ✦ (${proCount})</button>
+      <button class="filter-pill ${flt === 'trial' ? 'on' : ''}" onclick="S.accFilter='trial';render()">عرض مجاني (${trialCount})</button>
+      <button class="filter-pill ${flt === 'basic' ? 'on' : ''}" onclick="S.accFilter='basic';render()">الأساسية</button>
+      <button class="filter-pill ${flt === 'off' ? 'on' : ''}" onclick="S.accFilter='off';render()">موقوف</button>
     </div>
 
     <div class="search-box">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input type="search" value="${esc(S.accSearch)}" placeholder="ابحث باسم المحل أو البريد الإلكتروني..." oninput="S.accSearch=this.value;render()">
+      <input type="search" value="${esc(S.accSearch)}" placeholder="ابحث باسم المحل أو البريد أو رقم الهاتف..." oninput="S.accSearch=this.value;render()">
     </div>
 
-    ${list.map(({ a, i }) => {
+    ${list.map(({ a, i, tr, isNew, phone }) => {
       const waInfo = S.WA_ADM[a.workspace_id] || { admin_enabled: true, monthly_used: 0, has_token: false };
+      const selfTag = a.transfer_accounts?._signup_source === 'self'
+        ? '<span class="tag paid">سجّل من الموقع 🆕</span>'
+        : isNew ? '<span class="tag unpaid">جديد</span>' : '';
       return `
       <div class="card item">
         <div class="row">
-          <div class="row-start" style="gap:8px">
+          <div class="row-start" style="gap:6px;flex-wrap:wrap">
             <strong style="font-size:17px">${esc(a.name)}</strong>
             ${a.plan === 'pro' ? '<span class="pro-pill">PRO ✦</span>' : '<span class="tag draft">أساسية</span>'}
-            ${a.plan === 'pro' ? `<span class="tag ${waInfo.admin_enabled ? 'paid' : 'overdue'}">واتساب: ${waInfo.admin_enabled ? `${waInfo.monthly_used}/40` : 'موقوف'}</span>` : ''}
+            ${a.plan !== 'pro' ? `<span class="tag ${tr.state === 'active' ? 'paid' : tr.state === 'revoked' || tr.state === 'expired' ? 'overdue' : 'unpaid'}">${esc(tr.label)}</span>` : ''}
+            ${selfTag}
           </div>
           <span class="tag ${a.active ? 'paid' : 'overdue'}">${a.active ? 'مفعّل' : 'موقوف'}</span>
         </div>
-        <div class="mut mt-1"><bdi>${esc(a.email)}</bdi><br>العملاء ${a.clients} · الفواتير ${a.invoices} · المحصّل ${f(+a.collected || 0)} · المتبقي ${f(+a.remaining || 0)}</div>
-        <div class="row-start mt-2">
-          <button class="sm" onclick="detail(${i})">معاينة</button>
-          <button class="sm" onclick="linkForm(${i})">إرسال رابط</button>
-          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? 'إرجاع للأساسية' : 'ترقية لـ PRO'}</button>
-          ${a.plan === 'pro' ? `<button class="sm ${waInfo.admin_enabled ? 'danger' : 'p'}" onclick="toggleAdminWa(${i})">${waInfo.admin_enabled ? 'إيقاف واتساب' : 'تفعيل واتساب'}</button>` : ''}
+        <div class="mut mt-1">
+          <bdi>${esc(a.email)}</bdi>${phone ? ` · <bdi dir="ltr">${esc(phone)}</bdi>` : ''}<br>
+          العملاء ${a.clients} · الفواتير ${a.invoices} · المحصّل ${f(+a.collected || 0)} · واتساب: ${waInfo.admin_enabled ? `${waInfo.monthly_used}/40` : 'موقوف'}
+        </div>
+        <div class="row-start mt-2" style="flex-wrap:wrap">
+          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? 'إرجاع للأساسية' : '✦ تفعيل PRO'}</button>
+          ${a.plan !== 'pro' ? `
+            <button class="sm p" onclick="setAccountTrial(${i},'grant',2)">🎁 عرض مجاني (يومان)</button>
+            <button class="sm" onclick="setAccountTrial(${i},'grant',7)">تمديد 7 أيام</button>
+            ${tr.state !== 'revoked' ? `<button class="sm danger" onclick="setAccountTrial(${i},'revoke')">سحب العرض</button>` : ''}
+          ` : ''}
+          <button class="sm ${waInfo.admin_enabled ? 'danger' : 'p'}" onclick="toggleAdminWa(${i})">${waInfo.admin_enabled ? 'إيقاف الوكيل' : 'تفعيل الوكيل'}</button>
+          <button class="sm" onclick="detail(${i})">إدارة ومعاينة</button>
           <button class="sm" onclick="resetForm(${i})">كلمة سر</button>
-          <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? 'إيقاف' : 'تفعيل'}</button>
+          <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? 'إيقاف الحساب' : 'تفعيل الحساب'}</button>
         </div>
       </div>
     `;
-    }).join('') || '<p class="mut">لا توجد حسابات مطابقة.</p>'}
+    }).join('') || '<p class="mut">لا توجد حسابات مطابقة. اضغط «+ حساب عميل» أو حدّث الصفحة.</p>'}
   `;
 }
 
 export async function setPlan(i) {
+  const a = S.A[i];
+  if (!a) return;
+  const nextPlan = a.plan === 'pro' ? 'basic' : 'pro';
   try {
-    ok(await S.db.rpc('admin_set_plan', { w: S.A[i].workspace_id, p: S.A[i].plan === 'pro' ? 'basic' : 'pro' }));
+    let done = false;
+    try {
+      const r = await S.db.rpc('admin_set_plan', { w: a.workspace_id, p: nextPlan });
+      if (!r.error) done = true;
+    } catch (_) {}
+    if (!done) {
+      ok(await S.db.from('workspaces').update({ plan: nextPlan }).eq('id', a.workspace_id));
+    }
     await loadAcc();
-  } catch (e) { fail(e); }
+    if (document.getElementById('dlg')?.open) detail(i);
+    toast(nextPlan === 'pro' ? `تم تفعيل باقة PRO لحساب «${a.name}» بنجاح ✦` : `تم تحويل «${a.name}» إلى الباقة الأساسية`);
+  } catch (e) {
+    fail(e);
+  }
 }
 
 export async function toggle(i) {
+  const a = S.A[i];
+  if (!a) return;
+  const nextActive = !a.active;
   try {
-    ok(await S.db.rpc('admin_set_active', { w: S.A[i].workspace_id, a: !S.A[i].active }));
+    let done = false;
+    try {
+      const r = await S.db.rpc('admin_set_active', { w: a.workspace_id, a: nextActive });
+      if (!r.error) done = true;
+    } catch (_) {}
+    if (!done) {
+      ok(await S.db.from('workspaces').update({ active: nextActive }).eq('id', a.workspace_id));
+    }
     await loadAcc();
-  } catch (e) { fail(e); }
+    if (document.getElementById('dlg')?.open) detail(i);
+    toast(nextActive ? `تم تفعيل حساب «${a.name}» ✓` : `تم إيقاف حساب «${a.name}»`);
+  } catch (e) {
+    fail(e);
+  }
 }
 
 export async function detail(i) {
+  const a = S.A[i];
+  if (!a) return;
+  const tr = calcAccTrial(a);
+  const waInfo = S.WA_ADM[a.workspace_id] || { admin_enabled: true, monthly_used: 0 };
+  const phone = a.transfer_accounts?.phone || '';
   try {
-    const d = ok(await S.db.rpc('admin_account_detail', { w: S.A[i].workspace_id }));
+    let d = { clients: [], invoices: [], services: [], payments: [] };
+    try {
+      d = ok(await S.db.rpc('admin_account_detail', { w: a.workspace_id })) || d;
+    } catch (_) {}
+
     open_(`
-      <h2>${esc(S.A[i].name)}</h2>
-      <h3>العملاء</h3>
+      <h2>إدارة حساب: ${esc(a.name)}</h2>
+      <div class="mut" style="margin-bottom:10px">
+        <bdi>${esc(a.email)}</bdi>${phone ? ` · <bdi dir="ltr">${esc(phone)}</bdi>` : ''}<br>
+        الباقة: <strong>${a.plan === 'pro' ? 'الاحترافية PRO ✦' : `الأساسية (${esc(tr.label)})`}</strong> · الحالة: <strong>${a.active ? 'مفعّل' : 'موقوف'}</strong>
+      </div>
+
+      <div class="card" style="background:var(--surface-2);padding:12px;margin-bottom:12px">
+        <strong style="display:block;margin-bottom:8px">التحكم السريع بالحساب</strong>
+        <div class="row-start" style="flex-wrap:wrap;gap:6px">
+          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? 'تحويل للأساسية' : '✦ تفعيل باقة PRO'}</button>
+          ${a.plan !== 'pro' ? `
+            <button class="sm p" onclick="setAccountTrial(${i},'grant',2)">🎁 تفعيل عرض مجاني (يومان)</button>
+            <button class="sm" onclick="setAccountTrial(${i},'grant',7)">🎁 تفعيل عرض (7 أيام)</button>
+            <button class="sm danger" onclick="setAccountTrial(${i},'revoke')">سحب العرض المجاني</button>
+          ` : ''}
+          <button class="sm ${waInfo.admin_enabled ? 'danger' : 'p'}" onclick="toggleAdminWa(${i})">${waInfo.admin_enabled ? 'إيقاف وكيل واتساب' : 'تفعيل وكيل واتساب'}</button>
+          <button class="sm" onclick="renameAccountForm(${i})">تعديل الاسم</button>
+          <button class="sm" onclick="linkForm(${i})">إرسال رابط دخول</button>
+          <button class="sm" onclick="resetForm(${i})">تغيير كلمة السر</button>
+          <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? 'إيقاف الحساب' : 'تفعيل الحساب'}</button>
+        </div>
+      </div>
+
+      <h3>العملاء (${(d.clients || []).length})</h3>
       <table>${(d.clients || []).map(c => `<tr><td>${esc(c.name)}</td><td><bdi>${esc(c.whatsapp || '')}</bdi></td></tr>`).join('') || '<tr><td>لا يوجد</td></tr>'}</table>
-      <h3>الفواتير</h3>
-      <table>${(d.invoices || []).map(v => `<tr><td>${esc(v.number)} · ${esc(v.client)}<div class="mut">${L[v.status]}</div></td><td>${f(+v.total)}<div class="mut">المتبقي ${f(+v.remaining)}</div></td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
-      <h3>الخدمات</h3>
+      <h3>الفواتير (${(d.invoices || []).length})</h3>
+      <table>${(d.invoices || []).map(v => `<tr><td>${esc(v.number)} · ${esc(v.client)}<div class="mut">${L[v.status] || v.status}</div></td><td>${f(+v.total)}<div class="mut">المتبقي ${f(+v.remaining)}</div></td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
+      <h3>الخدمات (${(d.services || []).length})</h3>
       <table>${(d.services || []).map(x => `<tr><td>${esc(x.name)}</td><td>${f(+x.price)}</td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
-      <h3>الدفعات</h3>
+      <h3>الدفعات (${(d.payments || []).length})</h3>
       <table>${(d.payments || []).map(x => `<tr><td>${esc(x.number)} · ${x.date}</td><td>${f(+x.amount)}</td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
     `);
   } catch (e) { fail(e); }
@@ -321,7 +574,9 @@ export function accForm() {
 }
 
 export function resetForm(i) {
-  open_(`<h2>كلمة سر جديدة: ${esc(S.A[i].name)}</h2><form onsubmit="adminCall(event,{action:'password',user_id:'${S.A[i].user_id}',email:'${esc(S.A[i].email)}'})"><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required></label>${pw}<button class="p">حفظ</button></form>`);
+  const a = S.A[i];
+  const phone = a?.transfer_accounts?.phone || '';
+  open_(`<h2>كلمة سر جديدة: ${esc(a.name)}</h2><form onsubmit="adminCall(event,{action:'password',user_id:'${a.user_id || ''}',email:'${esc(a.email)}'})"><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" value="${esc(phone)}" required></label>${pw}<button class="p">حفظ وإرسال عبر واتساب</button></form>`);
 }
 
 export async function invite(email, waNumStr, password) {
@@ -339,7 +594,9 @@ export async function invite(email, waNumStr, password) {
 }
 
 export function linkForm(i) {
-  open_(`<h2>إرسال رابط دخول: ${esc(S.A[i].name)}</h2><form onsubmit="event.preventDefault();invite(S.A[${i}].email,this.wa.value)"><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required></label><button class="p">تجهيز الرابط</button></form>`);
+  const a = S.A[i];
+  const phone = a?.transfer_accounts?.phone || '';
+  open_(`<h2>إرسال رابط دخول: ${esc(a.name)}</h2><form onsubmit="event.preventDefault();invite(S.A[${i}].email,this.wa.value)"><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" value="${esc(phone)}" required></label><button class="p">تجهيز الرابط</button></form>`);
 }
 
 export async function adminCall(e, extra) {
@@ -348,7 +605,7 @@ export async function adminCall(e, extra) {
   S.busy = true;
   const form = e.target;
   const box = form.querySelector('#err');
-  box.textContent = 'جارٍ التنفيذ…';
+  box.textContent = 'جارٍ الحفظ…';
   try {
     const x = { ...Object.fromEntries(new FormData(form)), ...extra };
     const r = await S.db.functions.invoke('admin-users', { body: x });

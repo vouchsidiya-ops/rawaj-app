@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { DisconnectReason } from '@whiskeysockets/baileys';
 import { encryptToken, decryptToken, verifyMetaSignature } from '../lib/crypto.js';
-import { validateOrderItems, deterministicCatalogReply, parseTrainingFallback, normalizeTraining } from '../lib/whatsapp-ai.js';
+import { validateOrderItems, deterministicCatalogReply, parseTrainingFallback, normalizeTraining, normalizeGeminiContents, extractTextFromGeminiParts, extractJson } from '../lib/whatsapp-ai.js';
 import { generateSampleQrDataUrl, WhatsAppQRManager, decideOnClose } from '../lib/whatsapp-qr.js';
 import { renderInvoicePng, renderInvoicePdf } from '../lib/invoice-render.js';
 import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext } from '../lib/invoice-ai.js';
@@ -13,7 +13,7 @@ const SECRET = 'rawaj-test-encryption-key-32-chars-min';
 const META_SECRET = 'meta-app-secret-for-unit-tests';
 const VERIFY_TOKEN = 'rawaj-verify-token-test';
 
-test('Basic accounts get a 2-day (48h) auto-revoking free PRO trial; Pro/Admin never expire', () => {
+test('Basic accounts get a 2-day (48h) auto-revoking free PRO trial; Admin can extend to 7 days or revoke', () => {
   assert.equal(TRIAL_DAYS, 2);
   assert.equal(TRIAL_MS, 48 * 60 * 60 * 1000);
   assert.equal(MONTHLY_WA_LIMIT, 40);
@@ -45,6 +45,20 @@ test('Basic accounts get a 2-day (48h) auto-revoking free PRO trial; Pro/Admin n
   assert.equal(over.expired, true);
   assert.equal(over.remainingMs, 0);
 
+  // Admin extends to 7 days → 5 days elapsed is STILL active, 8 days elapsed expires!
+  const extActive = evaluateTrial({
+    plan: 'basic',
+    transfer_accounts: { _trial_started_at: new Date(now - 5 * 24 * 3600 * 1000).toISOString(), _trial_days: 7 }
+  }, false, now);
+  assert.equal(extActive.expired, false);
+  assert.equal(extActive.days, 7);
+
+  const extOver = evaluateTrial({
+    plan: 'basic',
+    transfer_accounts: { _trial_started_at: new Date(now - 8 * 24 * 3600 * 1000).toISOString(), _trial_days: 7 }
+  }, false, now);
+  assert.equal(extOver.expired, true);
+
   // Explicitly revoked → expired
   const rev = evaluateTrial({ plan: 'basic', transfer_accounts: { _trial_revoked: true } }, false, now);
   assert.equal(rev.expired, true);
@@ -52,6 +66,43 @@ test('Basic accounts get a 2-day (48h) auto-revoking free PRO trial; Pro/Admin n
   // Pro or Admin → never trial / never expired
   assert.equal(evaluateTrial({ plan: 'pro', transfer_accounts: { _trial_revoked: true } }, false, now).expired, false);
   assert.equal(evaluateTrial({ plan: 'basic', transfer_accounts: { _trial_revoked: true } }, true, now).expired, false);
+});
+
+test('Gemini 2.5 thought-part filtering, alternating role normalization, and safe JSON recovery', () => {
+  // Strips internal thought:true parts
+  const fakeGemini = {
+    candidates: [{
+      content: {
+        parts: [
+          { thought: true, text: 'Internal reasoning should never leak...' },
+          { text: '{"reply":"أهلًا بك! الجو جميل اليوم في نواكشوط.","order":null}' }
+        ]
+      }
+    }]
+  };
+  const visible = extractTextFromGeminiParts(fakeGemini);
+  assert.ok(!visible.includes('Internal reasoning'));
+  assert.equal(extractJson(visible).reply, 'أهلًا بك! الجو جميل اليوم في نواكشوط.');
+
+  // Consecutive user turns merge & leading assistant turns drop
+  const norm = normalizeGeminiContents([
+    { role: 'assistant', content: 'مرحبا قديمة' },
+    { role: 'user', content: 'السلام عليكم' },
+    { role: 'user', content: 'هل أنتم مفتوحون؟' },
+    { role: 'assistant', content: 'نعم مفتوحون' },
+    { role: 'user', content: 'كم سعر التوصيل؟' }
+  ]);
+  assert.equal(norm.length, 3);
+  assert.equal(norm[0].role, 'user');
+  assert.ok(norm[0].parts[0].text.includes('هل أنتم مفتوحون؟'));
+  assert.equal(norm[1].role, 'model');
+  assert.equal(norm[2].role, 'user');
+
+  // Truncated/unescaped JSON never leaks raw braces to customer
+  const broken = '{"reply":"مرحبًا بك يا صديقي،\\nيسعدني مساعدتك اليوم!" , "order": ';
+  const recovered = extractJson(broken);
+  assert.ok(recovered.reply.includes('مرحبًا بك يا صديقي'));
+  assert.ok(!recovered.reply.includes('{"reply"'));
 });
 
 test('AES-256-GCM token encryption roundtrip and tamper rejection', () => {

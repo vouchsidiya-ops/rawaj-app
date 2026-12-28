@@ -185,6 +185,15 @@ export function posCheckout(e) {
   });
 }
 
+export function copyPayCardText() {
+  const shareTxt = [
+    `حسابات الدفع لـ ${S.BIZ}:`,
+    ...payLines(),
+    'يرجى إرسال لقطة الشاشة بعد التحويل. شكرًا لتعاملكم معنا!'
+  ].join('\n');
+  navigator.clipboard.writeText(shareTxt).then(() => toast('تم نسخ حسابات الدفع ✓')).catch(() => toast('تعذر النسخ'));
+}
+
 /* --- 2. Digital Payment Card (Bankily / Sedad / Masrvi) --- */
 export function paymentCardModal() {
   const accounts = [
@@ -233,7 +242,7 @@ export function paymentCardModal() {
 
     <div class="row-start mt-2">
       ${accounts.length
-        ? `<button class="p" onclick="navigator.clipboard.writeText(${JSON.stringify(shareTxt)});toast('تم نسخ حسابات الدفع')">نسخ الكل</button>
+        ? `<button class="p" onclick="copyPayCardText()">نسخ الكل</button>
            <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(shareTxt)}">مشاركة واتساب</a>
            <button class="acc" onclick="downloadPayCardPNG()">تنزيل كصورة PNG ${proTag()}</button>`
         : ''

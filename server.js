@@ -27,27 +27,31 @@ export function getPlanQuotaLimit(plan, isAdmin = false) {
  */
 export function evaluateTrial(ws, isAdmin = false, nowMs = Date.now()) {
   if (isAdmin || ws?.plan === 'pro') {
-    return { isTrial: false, active: true, started: false, expired: false, remainingMs: Infinity };
+    return { isTrial: false, active: true, started: false, expired: false, remainingMs: Infinity, days: TRIAL_DAYS };
   }
   const ta = ws?.transfer_accounts || {};
+  const customDays = Number(ta._trial_days || 0);
+  const days = customDays >= 1 && customDays <= 30 ? customDays : TRIAL_DAYS;
+  const durMs = days * 24 * 60 * 60 * 1000;
   if (ta._trial_revoked) {
-    return { isTrial: true, active: false, started: true, expired: true, remainingMs: 0 };
+    return { isTrial: true, active: false, started: true, expired: true, remainingMs: 0, days };
   }
   const startIso = typeof ta._trial_started_at === 'string' && ta._trial_started_at ? ta._trial_started_at : null;
   if (!startIso) {
-    return { isTrial: true, active: true, started: false, expired: false, remainingMs: TRIAL_MS };
+    return { isTrial: true, active: true, started: false, expired: false, remainingMs: durMs, days };
   }
   const startMs = Date.parse(startIso);
   if (!Number.isFinite(startMs)) {
-    return { isTrial: true, active: true, started: false, expired: false, remainingMs: TRIAL_MS };
+    return { isTrial: true, active: true, started: false, expired: false, remainingMs: durMs, days };
   }
-  const remainingMs = Math.max(0, (startMs + TRIAL_MS) - nowMs);
+  const remainingMs = Math.max(0, (startMs + durMs) - nowMs);
   return {
     isTrial: true,
     active: remainingMs > 0,
     started: true,
     expired: remainingMs <= 0,
-    remainingMs
+    remainingMs,
+    days
   };
 }
 
@@ -1144,7 +1148,14 @@ export function createApp() {
       wsCache.set(workspace_id, { ws, cfg, services: services || [], training });
 
       const simPhone = customer_phone || '22246000000';
-      const simHistory = getChatMemory(workspace_id, simPhone);
+      const memHistory = getChatMemory(workspace_id, simPhone);
+      const clientHistory = Array.isArray(req.body?.history)
+        ? req.body.history.slice(-14).map(m => ({
+            direction: m?.direction === 'in' ? 'in' : 'out',
+            body: String(m?.body || '').slice(0, 800)
+          })).filter(m => m.body)
+        : [];
+      const simHistory = memHistory.length ? memHistory : clientHistory;
       const simOrders = getOrderCache(workspace_id, simPhone);
 
       const aiRes = await generateWhatsAppReply({
@@ -1154,7 +1165,7 @@ export function createApp() {
         services: services || [],
         transferAccounts: ws.transfer_accounts || {},
         history: simHistory,
-        userMessage: String(message).slice(0, 600),
+        userMessage: String(message).slice(0, 1000),
         autoIssue: Boolean(cfg?.auto_issue),
         training,
         customerInvoices: simOrders.map(x => ({
@@ -1223,7 +1234,7 @@ export function createApp() {
         };
       }
 
-      pushChatMemory(workspace_id, simPhone, 'in', String(message).slice(0, 600));
+      pushChatMemory(workspace_id, simPhone, 'in', String(message).slice(0, 1000));
       pushChatMemory(workspace_id, simPhone, 'out', aiRes.reply);
 
       let invoice_png_data_url = null;
@@ -1263,13 +1274,12 @@ export function createApp() {
 
       return res.json({
         reply: aiRes.reply,
+        ai_used: Boolean(aiRes.aiUsed),
         items: aiRes.verifiedItems,
         invoice,
         invoice_png_data_url,
         invoice_pdf_data_url,
-        invoice_pdf_name,
-        trial_used: allowance.isTrial ? allowance.used + 1 : undefined,
-        trial_limit: allowance.isTrial ? allowance.limit : undefined
+        invoice_pdf_name
       });
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'تعذرت المحاكاة' });

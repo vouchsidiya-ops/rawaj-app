@@ -174,7 +174,8 @@ export function brand(reset) {
     } else {
       planBadge.hidden = false;
       planBadge.className = isPro() ? 'pro-pill lg' : 'basic-pill';
-      planBadge.textContent = S.ADM ? 'إدارة' : isPro() ? 'PRO ✦' : 'أساسية · ترقية';
+      planBadge.textContent = S.ADM ? `إدارة التجار (${S.A.length})` : isPro() ? 'PRO ✦' : 'أساسية · ترقية';
+      planBadge.onclick = () => (S.ADM ? window.go(4) : window.plans());
     }
   }
 }
@@ -385,6 +386,7 @@ export function enterDemo(startPlan = 'pro') {
     }
   ];
   if (startPlan === 'basic') {
+    localStorage.removeItem('rawaj_pro_trial_start_demo-ws');
     localStorage.removeItem('rawaj_pro_trial_demo-ws');
   }
   S.WA = {
@@ -408,7 +410,7 @@ export function enterDemo(startPlan = 'pro') {
     greeting: 'مرحبًا بك في استوديو الشنقيطي! التوصيل والتسليم متاح داخل نواكشوط.',
     trial_used: 0,
     monthly_used: startPlan === 'basic' ? 0 : 4,
-    monthly_limit: startPlan === 'basic' ? 2 : 40,
+    monthly_limit: 40,
     messages: [
       { direction: 'out', body: 'أهلًا بك في استوديو الشنقيطي! خدمة تصوير المنتجات الاحترافي سعرها 6,000 أوقية. هل ترغب بتأكيد الطلب؟', customer_name: 'سيدي', created_at: new Date().toISOString() },
       { direction: 'in', body: 'السلام عليكم، بكم تصوير المنتجات؟', customer_name: 'سيدي', created_at: new Date().toISOString() }
