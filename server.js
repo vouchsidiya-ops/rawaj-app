@@ -45,6 +45,17 @@ function getServiceSupabase() {
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+async function loadWorkspace(sb, id) {
+  const { data, error } = await sb.from('workspaces').select('*').eq('id', id).maybeSingle();
+  if (error) {
+    const e = new Error('تعذر قراءة الحساب من قاعدة البيانات: ' + error.message + ' (تحقق من SUPABASE_SERVICE_ROLE_KEY في Render)');
+    e.status = 500;
+    throw e;
+  }
+  if (!data) { const e = new Error('مساحة العمل غير موجودة'); e.status = 404; throw e; }
+  return data;
+}
+
 function getUserSupabase(jwt) {
   const url = process.env.SUPABASE_URL || 'https://gjqexlwpmqvdsdjjahzy.supabase.co';
   const anon = process.env.SUPABASE_ANON_KEY || 'sb_publishable_jqgPVq5yiQgBd_kesC1CkQ_Y8px5sVx';
@@ -216,7 +227,7 @@ export function createApp() {
 
     const { data: ws } = await sb
       .from('workspaces')
-      .select('id, name, plan, active, transfer_accounts')
+      .select('*')
       .eq('id', workspaceId)
       .single();
 
@@ -346,8 +357,8 @@ export function createApp() {
 
       const { isAdmin } = await authenticateMember(req, workspace_id);
       const sb = getServiceSupabase();
-      const { data: ws } = await sb.from('workspaces').select('id, plan, active').eq('id', workspace_id).single();
-      if (!ws || ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
+      const ws = await loadWorkspace(sb, workspace_id);
+      if (ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
       if (!isAdmin && ws.plan !== 'pro') {
         const { data: chats } = await sb
           .from('ai_chats')
@@ -381,8 +392,8 @@ export function createApp() {
 
       const { isAdmin } = await authenticateMember(req, workspace_id);
       const sb = getServiceSupabase();
-      const { data: ws } = await sb.from('workspaces').select('id, plan, active').eq('id', workspace_id).single();
-      if (!ws || ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
+      const ws = await loadWorkspace(sb, workspace_id);
+      if (ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
 
       const allowance = await checkWaAllowance(sb, ws, isAdmin);
       if (!allowance.allowed) {
@@ -510,7 +521,7 @@ export function createApp() {
           // Verify active workspace & Pro (40/mo) or Basic 2-use free trial strictly server-side
           const { data: ws } = await sb
             .from('workspaces')
-            .select('id, name, plan, active, transfer_accounts')
+            .select('*')
             .eq('id', cfg.workspace_id)
             .single();
 
@@ -619,8 +630,8 @@ export function createApp() {
       const { isAdmin } = await authenticateMember(req, workspace_id);
       const sb = getServiceSupabase();
 
-      const { data: ws } = await sb.from('workspaces').select('id, plan, active').eq('id', workspace_id).single();
-      if (!ws || ws.active === false) return res.status(404).json({ error: 'مساحة العمل غير موجودة أو موقوفة' });
+      const ws = await loadWorkspace(sb, workspace_id);
+      if (ws.active === false) return res.status(404).json({ error: 'مساحة العمل غير موجودة أو موقوفة' });
 
       const allowance = await checkWaAllowance(sb, ws, isAdmin);
       if (!allowance.allowed) {
@@ -675,12 +686,8 @@ export function createApp() {
       const { isAdmin } = await authenticateMember(req, workspace_id);
       const sb = getServiceSupabase();
 
-      const { data: ws } = await sb
-        .from('workspaces')
-        .select('id, name, plan, active, transfer_accounts')
-        .eq('id', workspace_id)
-        .single();
-      if (!ws || ws.active === false) {
+      const ws = await loadWorkspace(sb, workspace_id);
+      if (ws.active === false) {
         return res.status(403).json({ error: 'الحساب موقوف' });
       }
 
