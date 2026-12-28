@@ -81,7 +81,7 @@ function checklist() {
     ['أضف أول عميل', S.C.length, 'go(3);clientForm()'],
     ['أضف خدمة أو منتج', S.P.length, 'go(2);itemForm()'],
     ['أنشئ أول فاتورة', S.V.length, 'go(1);newForm()'],
-    ...(isPro() ? [['اعتمد شعار وهوية محلك', S.BR, 'go(5)']] : [])
+    ...(isPro() ? [['جرّب مساعد الفواتير الذكي', S.CHAT.length > 0, 'go(5)']] : [])
   ];
   const done = steps.filter(x => x[1]).length;
   if (done === steps.length) return '';

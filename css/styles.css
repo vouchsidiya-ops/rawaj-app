@@ -2104,6 +2104,38 @@ dialog::backdrop {
   border-radius: 16px;
 }
 
+/* Invoice AI Assistant Action Cards */
+.ag-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.ag-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 13.5px;
+}
+
+.ag-action.done {
+  opacity: 0.78;
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
+}
+
+.ag-action > span {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Print */
 @media print {
   .sidebar, .topbar, .mobile-nav, .noprint, .demo-banner {

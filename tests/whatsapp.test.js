@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { DisconnectReason } from '@whiskeysockets/baileys';
 import { encryptToken, decryptToken, verifyMetaSignature } from '../lib/crypto.js';
 import { validateOrderItems, deterministicCatalogReply } from '../lib/whatsapp-ai.js';
-import { generateSampleQrDataUrl, WhatsAppQRManager } from '../lib/whatsapp-qr.js';
-import { extractBrandResponse, sanitizeMessages } from '../lib/brand-ai.js';
+import { generateSampleQrDataUrl, WhatsAppQRManager, decideOnClose } from '../lib/whatsapp-qr.js';
+import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext } from '../lib/invoice-ai.js';
 import { createApp, getPlanQuotaLimit, BASIC_TRIAL_LIMIT, MONTHLY_WA_LIMIT } from '../server.js';
 
 const SECRET = 'rawaj-test-encryption-key-32-chars-min';
@@ -63,41 +64,69 @@ test('Zero-hallucination server-side catalog price validation', () => {
   assert.ok(det.reply.includes('7,000'));
 });
 
-test('Fast Brand AI JSON parser strips script/handlers and caps message context', () => {
-  const raw = '```json\n{"text":"هوية جديدة","identity":{"name":"واحة العطور","logo_svg":"<svg><script>alert(1)</script><circle onclick=\\"x()\\" r=\\"10\\"/></svg>"}}\n```';
-  const parsed = extractBrandResponse(raw);
-  assert.equal(parsed.text, 'هوية جديدة');
-  assert.equal(parsed.identity.name, 'واحة العطور');
-  assert.ok(!parsed.identity.logo_svg.includes('<script'));
-  assert.ok(!parsed.identity.logo_svg.includes('onclick'));
+test('Invoice AI JSON parser validates allowed actions, rejects bogus ones, and caps context', () => {
+  const raw = '```json\n{"text":"رتّبت فواتيرك حسب التأخير.","actions":[{"type":"sort_invoices","by":"due_soon"},{"type":"issue_draft","invoice":"rw-104"},{"type":"record_payment","invoice":"RW-101","amount":500,"method":"bankily"},{"type":"record_payment","invoice":"BAD","amount":-5},{"type":"unknown_danger"}]}\n```';
+  const parsed = extractInvoiceResponse(raw);
+  assert.equal(parsed.text, 'رتّبت فواتيرك حسب التأخير.');
+  assert.equal(parsed.actions.length, 3);
+  assert.deepEqual(parsed.actions[0], { type: 'sort_invoices', by: 'due_soon' });
+  assert.deepEqual(parsed.actions[1], { type: 'issue_draft', invoice: 'RW-104' });
+  assert.deepEqual(parsed.actions[2], { type: 'record_payment', invoice: 'RW-101', amount: 500, method: 'bankily' });
 
   const longList = Array.from({ length: 12 }, (_, i) => ({ role: 'user', content: 'أ'.repeat(3000) + i }));
-  const clean = sanitizeMessages(longList);
-  assert.equal(clean.length, 6);
-  assert.ok(clean.every(m => m.content.length <= 1200));
+  const clean = sanitizeInvoiceMessages(longList);
+  assert.equal(clean.length, 8);
+  assert.ok(clean.every(m => m.content.length <= 1500));
+
+  const slim = compactContext({
+    business: 'متجر النور',
+    invoices: [{ n: 'RW-101', client: 'أحمد', total: 5000, paid: 2000, due: '2026-12-30', status: 'partial', items: 'خدمة' }]
+  });
+  assert.equal(slim.invoices[0].rem, 3000);
 });
 
-test('QR Companion Data URL & live Baileys WhatsApp QR generation', async () => {
+test('WhatsApp close-decision state machine handles 515 restartRequired & 401 loggedOut properly', () => {
+  assert.equal(decideOnClose(DisconnectReason.restartRequired, 'qr'), 'restart');
+  assert.equal(decideOnClose(DisconnectReason.restartRequired, 'linking'), 'restart');
+  assert.equal(decideOnClose(DisconnectReason.loggedOut, 'connected'), 'logout');
+  assert.equal(decideOnClose(DisconnectReason.connectionLost, 'connected'), 'restart');
+  assert.equal(decideOnClose(DisconnectReason.timedOut, 'qr'), 'error');
+});
+
+test('QR Companion Data URL & live Baileys WhatsApp QR + pairing code generation', async () => {
   const dataUrl = await generateSampleQrDataUrl('rawaj-companion-test-session');
   assert.ok(dataUrl.startsWith('data:image/png;base64,'));
   assert.ok(dataUrl.length > 200);
 
   const mgr = new WhatsAppQRManager(async () => null);
-  const st = await mgr.startSession('unit-test-ws-01');
+  const st = await mgr.startSession('unit-test-ws-01', { force: true });
   try {
-    // Live QR generation against WhatsApp servers (or gracefully connecting if offline)
     assert.ok(['qr', 'connecting', 'connected'].includes(st.status));
     if (st.status === 'qr') {
       assert.ok(st.qrDataUrl && st.qrDataUrl.startsWith('data:image/png;base64,'));
     }
+    // Force refresh generates a fresh QR cleanly without error
+    const st2 = await mgr.startSession('unit-test-ws-01', { force: true });
+    assert.ok(['qr', 'connecting', 'connected'].includes(st2.status));
   } finally {
     await mgr.disconnect('unit-test-ws-01');
   }
+
+  const stPair = await mgr.startSession('unit-test-ws-02', { pairingPhone: '22227690914', force: true });
+  try {
+    assert.ok(['qr', 'connecting', 'connected'].includes(stPair.status));
+    if (stPair.pairingCode) {
+      assert.match(stPair.pairingCode, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i);
+    }
+  } finally {
+    await mgr.disconnect('unit-test-ws-02');
+  }
 });
 
-test('Cloud Run Express server routes, CORS, static isolation, Brand & QR guards, and webhook security', async () => {
+test('Express server routes, CORS, static isolation, Invoice Agent & QR guards, and webhook security', async () => {
   process.env.WHATSAPP_VERIFY_TOKEN = VERIFY_TOKEN;
   process.env.META_APP_SECRET = META_SECRET;
+  process.env.NODE_ENV = 'test';
 
   const app = createApp();
   const server = app.listen(0);
@@ -125,13 +154,15 @@ test('Cloud Run Express server routes, CORS, static isolation, Brand & QR guards
 
     const idx = await fetch(`${base}/`);
     assert.equal(idx.status, 200);
+    const assistantJs = await fetch(`${base}/js/views/assistant.js`);
+    assert.equal(assistantJs.status, 200);
     const ico = await fetch(`${base}/assets/ico-whatsapp.jpg`);
     assert.equal(ico.status, 200);
     const fav = await fetch(`${base}/favicon.ico`);
     assert.equal(fav.status, 200);
 
     // Private server files MUST NOT be publicly served
-    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/lib/brand-ai.js', '/supabase/whatsapp_agent.sql', '/supabase/functions/brand-agent/index.ts', '/Dockerfile', '/render.yaml']) {
+    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/lib/invoice-ai.js', '/supabase/whatsapp_agent.sql', '/Dockerfile', '/render.yaml']) {
       const r = await fetch(`${base}${priv}`);
       assert.equal(r.status, 404, `Expected 404 for private path ${priv}`);
     }
@@ -152,8 +183,8 @@ test('Cloud Run Express server routes, CORS, static isolation, Brand & QR guards
     });
     assert.equal(badPost.status, 401);
 
-    // Authenticated merchant config, Brand Agent & QR endpoints reject unauthenticated callers
-    for (const ep of ['/api/whatsapp/config', '/api/whatsapp/qr/start', '/api/whatsapp/qr/disconnect', '/api/brand-agent']) {
+    // Authenticated merchant config, Invoice Agent & QR endpoints reject unauthenticated callers
+    for (const ep of ['/api/whatsapp/config', '/api/whatsapp/qr/start', '/api/whatsapp/qr/disconnect', '/api/invoice-agent']) {
       const r = await fetch(`${base}${ep}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

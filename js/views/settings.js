@@ -1,7 +1,6 @@
 import { S, isPro, run, resetApp } from '../state.js';
-import { esc, f, L, FONTS, PAYK, IMG_OK, font, hex, logoURL, open_, fail, ok, sum, toast, SITE_URL, getApiBase, setApiBase, apiUrl } from '../utils.js';
+import { esc, f, L, PAYK, open_, fail, ok, sum, toast, SITE_URL, getApiBase, apiUrl } from '../utils.js';
 import { plansComparisonHTML, requirePro, proTag } from '../plans.js';
-import { applyBrand } from './studio.js';
 
 const row = (t, fn, x = '‹') => `<button onclick="${fn}"><span>${t}</span><span class="mut">${x}</span></button>`;
 
@@ -36,11 +35,11 @@ export function more() {
 
     <div class="menu">
       ${row('رابط الموقع: رواج 🌐', 'siteLinkModal()', 'فتح / نسخ')}
+      ${row('مساعد الفواتير الذكي ' + proTag(), 'go(5)')}
       ${row('وكيل واتساب الذكي ' + proTag(), 'go(8)')}
       ${row('كاشير البيع السريع ⚡ ' + proTag(), 'quickPOS()')}
       ${row('بطاقة الدفع الرقمية (بنكيلي / سداد)', 'paymentCardModal()')}
       ${row('التقارير والمصروفات ' + proTag(), 'go(7)')}
-      ${row('شعار المتجر والهوية البصرية ' + proTag(), 'brandForm()')}
       ${row('بيانات المحل وحسابات الدفع', 'bizForm()')}
       ${row(S.ADM ? 'الصفحات' : 'الخدمات والمنتجات', 'go(2)')}
       ${row('الباقات والمقارنة', 'plans()', S.ADM ? 'إدارة' : isPro() ? 'احترافية PRO' : 'أساسية · ترقية')}
@@ -63,7 +62,6 @@ export function exportBackup() {
     exported_at: new Date().toISOString(),
     business: S.BIZ,
     transfer_accounts: S.BZ,
-    brand: S.BR,
     clients: S.C,
     services: S.P,
     invoices: S.V,
@@ -91,7 +89,6 @@ export function bizForm() {
       ${Object.entries(PAYK).map(([k, l]) => `<label>${l}<input name="${k}" maxlength="80" value="${esc(S.BZ[k] || '')}"></label>`).join('')}
       <button class="p mt-1" style="width:100%">حفظ</button>
     </form>
-    ${S.BR && isPro() ? '<p class="mt-2"><button class="danger" onclick="applyBrand(null)">إزالة الهوية من الحساب والفواتير</button></p>' : ''}
   `);
 }
 
@@ -104,87 +101,6 @@ export function saveBiz(e) {
       return;
     }
     ok(await S.db.from('workspaces').update({ transfer_accounts: x }).eq('id', S.WS));
-  });
-}
-
-export function brandForm() {
-  if (!requirePro(
-    'شعارك وهويتك الخاصة على الفواتير',
-    'في الباقة الاحترافية، ارفع شعار متجرك واختر ألوانك وخطك الخاص ليظهر على كل فاتورة وكشف حساب بدل علامة رَواج!'
-  )) return;
-
-  const c = (S.BR?.colors || []).map(x => hex(x.hex));
-  S.UP = IMG_OK.test(S.BR?.logo_img || '') ? S.BR.logo_img : null;
-  open_(`
-    <h2>صورة الحساب والهوية البصرية</h2>
-    <p class="mut">تظهر في حسابك وعلى فواتيرك وبطاقة الدفع الرقمية.</p>
-    <form onsubmit="saveBrand(event)">
-      <p style="text-align:center"><img id="pv" class="pv" alt="معاينة الشعار" src="${S.BR ? logoURL(S.BR) : ''}" ${S.BR ? '' : 'hidden'}></p>
-      <label>الشعار أو صورة الحساب <input type="file" accept="image/png,image/jpeg,image/webp" onchange="pickLogo(this)"></label>
-      <label>اسم البراند <input name="name" required maxlength="40" value="${esc(S.BR?.name || S.BIZ)}"></label>
-      <label>العبارة التعريفية (اختياري) <input name="slogan" maxlength="60" value="${esc(S.BR?.slogan || '')}"></label>
-      <div class="grid grid-2" style="margin-top:0">
-        <label>اللون الرئيسي <input name="c1" type="color" value="${c[0] || '#0b3a46'}"></label>
-        <label>اللون الثانوي <input name="c2" type="color" value="${c[1] || '#f5a623'}"></label>
-      </div>
-      <label>الخط <select name="font">${FONTS.map(x => `<option ${x === font(S.BR?.heading_font) ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-      <p id="err" class="overdue"></p>
-      <button class="p mt-1" style="width:100%">حفظ</button>
-    </form>
-    ${S.BR ? '<p class="mt-2"><button class="danger" onclick="applyBrand(null)">إزالة الهوية</button></p>' : ''}
-  `);
-}
-
-export async function pickLogo(input) {
-  const file = input.files[0];
-  if (!file) return;
-  const box = input.form.querySelector('#err');
-  const u = URL.createObjectURL(file);
-  const im = new Image();
-  im.src = u;
-  try {
-    await im.decode();
-    const k = Math.min(1, 400 / Math.max(im.width, im.height));
-    const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(im.width * k));
-    c.height = Math.max(1, Math.round(im.height * k));
-    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    let d = c.toDataURL('image/png');
-    if (d.length > 250000) {
-      const g = c.getContext('2d');
-      g.globalCompositeOperation = 'destination-over';
-      g.fillStyle = '#fff';
-      g.fillRect(0, 0, c.width, c.height);
-      d = c.toDataURL('image/jpeg', 0.85);
-    }
-    S.UP = d;
-    const pv = input.form.querySelector('#pv');
-    pv.src = d;
-    pv.hidden = false;
-    box.textContent = '';
-  } catch (_) {
-    box.textContent = 'تعذّر قراءة الصورة. اختر صورة PNG أو JPG.';
-  } finally {
-    URL.revokeObjectURL(u);
-  }
-}
-
-export function saveBrand(e) {
-  e.preventDefault();
-  const x = Object.fromEntries(new FormData(e.target));
-  const box = e.target.querySelector('#err');
-  if (!S.UP && !S.BR?.logo_svg) {
-    box.textContent = 'اختر صورة الشعار أولًا.';
-    return;
-  }
-  applyBrand({
-    name: x.name.trim(),
-    slogan: x.slogan.trim(),
-    logo_svg: S.UP ? '' : S.BR.logo_svg,
-    logo_img: S.UP || '',
-    colors: [{ hex: x.c1 }, { hex: x.c2 }, { hex: '#ffffff' }],
-    heading_font: x.font,
-    body_font: x.font
   });
 }
 
@@ -213,47 +129,45 @@ export function settings() {
       <label>رقم واتساب لطلبات الترقية <input name="wa" dir="ltr" inputmode="tel" value="${esc(S.SET.whatsapp || '22227690914')}"></label>
       <button class="p">حفظ</button>
     </form>
-    <h2>مفتاح الذكاء الاصطناعي (لإزالة الازدحام)</h2>
-    <p class="mut">${S.SET.has_key ? 'المفتاح الحالي محفوظ في Vault. لإزالة ازدحام الطبقة المجانية، الصق مفتاح Google AI Studio مدفوعًا أو مفتاح Claude (sk-ant-) هنا:' : 'الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) كاملًا بدون مسافات.'}</p>
+    <h2>مفتاح الذكاء الاصطناعي</h2>
+    <p class="mut">${S.SET.has_key ? 'المفتاح الحالي محفوظ. لتحديثه، الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) هنا:' : 'الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) كاملًا بدون مسافات.'}</p>
     <form onsubmit="saveKey(event)">
       <label>مفتاح API <input name="k" type="password" dir="ltr" minlength="20" autocomplete="off" required></label>
       <p id="err" class="overdue"></p>
       <div class="row-start">
         <button class="p">حفظ المفتاح</button>
-        <button type="button" onclick="testBrandSpeed()">اختبار سرعة الوكيل الآن ⚡</button>
+        <button type="button" onclick="testAgentSpeed()">اختبار سرعة مساعد الفواتير ⚡</button>
       </div>
     </form>
     <p id="aiTestRes" class="mut mt-1"></p>
-    <h2>رابط خادم رَواج الحي (QR + واتساب)</h2>
-    <p class="mut">عند النشر على Cloud Run أو Render، الصق الرابط هنا لتشغيل رمز QR الحي حتى من GitHub Pages.</p>
+    <h2>رابط خادم رَواج الحي (QR + واتساب + المساعد)</h2>
+    <p class="mut">عند النشر على Render أو Cloud Run، الصق الرابط هنا لتشغيل رمز QR الحي ومساعد الفواتير.</p>
     <form onsubmit="saveApiServer(event)">
-      <label>رابط الخادم (HTTPS) <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app-xxxx.a.run.app"></label>
+      <label>رابط الخادم (HTTPS) <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app.onrender.com"></label>
       <button class="acc sm mt-1">حفظ واختبار الخادم</button>
     </form>
   `);
 }
 
-export async function testBrandSpeed() {
+export async function testAgentSpeed() {
   const out = document.getElementById('aiTestRes');
   if (out) out.textContent = 'جارٍ قياس سرعة الاستجابة…';
   const t0 = performance.now();
   try {
-    let r;
-    if (S.WA.server_online && S.WA.brand_agent_ready) {
-      const { data: { session } } = await S.db.auth.getSession();
-      const resp = await fetch(apiUrl('/api/brand-agent'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
-        body: JSON.stringify({ workspace_id: S.WS, messages: [{ role: 'user', content: 'قل أهلًا في 3 كلمات فقط' }] })
-      });
-      r = { error: resp.ok ? null : new Error(`HTTP ${resp.status}`), data: await resp.json().catch(() => ({})) };
-    } else {
-      r = await S.db.functions.invoke('brand-agent', { body: { messages: [{ role: 'user', content: 'قل أهلًا في 3 كلمات فقط' }] } });
-    }
+    const { data: { session } } = await S.db.auth.getSession();
+    const resp = await fetch(apiUrl('/api/invoice-agent'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+      body: JSON.stringify({
+        workspace_id: S.WS,
+        messages: [{ role: 'user', content: 'لخّص وضع الفواتير في سطر واحد' }],
+        context: { business: S.BIZ, today: new Date().toISOString().slice(0, 10), invoices: [], clients: [], services: [] }
+      })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
     const ms = Math.round(performance.now() - t0);
-    if (r.error) throw r.error;
-    const liteWarn = r.data?.lite ? ' (استُخدم الاحتياطي — يُنصح بمفتاح مدفوع أو Claude)' : ' (استجابة مباشرة سريعة ✓)';
-    if (out) out.innerHTML = `<span class="paid">نجح الاختبار في ${(ms / 1000).toFixed(1)} ثانية${liteWarn}</span>`;
+    if (out) out.innerHTML = `<span class="paid">نجح الاختبار في ${(ms / 1000).toFixed(1)} ثانية ✓ (${esc(data.model || 'AI')})</span>`;
   } catch (e) {
     if (out) out.innerHTML = `<span class="overdue">فشل: ${esc(e?.message || e)}</span>`;
   }
@@ -283,7 +197,7 @@ export async function saveKey(e) {
     ok(await S.db.rpc('admin_set_ai_key', { k }));
     await reloadSet();
     window.render();
-    open_('<p class="paid">حُفظ المفتاح. جرّب الوكيل من تبويب «الهوية».</p>');
+    open_('<p class="paid">حُفظ المفتاح. جرّب المساعد من تبويب «مساعد الفواتير».</p>');
   } catch (err) {
     document.getElementById('dlg').close();
     fail(err);

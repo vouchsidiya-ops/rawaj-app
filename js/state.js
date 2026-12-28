@@ -11,6 +11,7 @@ export const S = {
   busy: false,
   tab: 0,
   flt: 'all',
+  invSort: 'newest',
   invSearch: '',
   clientSearch: '',
   clientSort: 'due_desc',
@@ -26,6 +27,7 @@ export const S = {
   BR: null,   // brand
   CHAT: [],
   CHATID: null,
+  CHATLOADED: false,
   IDN: undefined,
   WAIT: false,
   WAIT_MSG: '',
@@ -94,6 +96,8 @@ export function setGoalVal(val) {
 
 export function resetApp() {
   S.CHATID = null;
+  S.CHATLOADED = false;
+  S.invSort = 'newest';
   S.BR = null;
   S.CHAT = [];
   S.IDN = undefined;
@@ -373,8 +377,12 @@ export function enterDemo(startPlan = 'pro') {
     { id: 'e4', title: '[مشتريات] مستلزمات طباعة وأوراق', amount: 950, spent_on: day(-1) }
   ];
   S.CHAT = [
-    { role: 'user', content: 'أريد هوية لاستوديو تصميم وتسويق في نواكشوط باسم استوديو الشنقيطي' },
-    { role: 'assistant', content: 'جهّزت لك هوية «استوديو الشنقيطي» بألوان البترولي والذهبي مع خط Cairo وTajawal. يمكنك معاينتها أدناه أو طلب أي تعديل.' }
+    { role: 'user', content: 'لخّص لي وضع الفواتير والديون' },
+    {
+      role: 'assistant',
+      content: 'ملخص سريع لفواتير **استوديو الشنقيطي**:\n• إجمالي الفواتير: **5** (تشمل فاتورة متأخرة ومسودة).\n• المتبقي للتحصيل: **16,500 أوقية**.\nاضغط «تنفيذ» لترتيب الفواتير حسب الأولوية الآن.',
+      actions: [{ type: 'sort_invoices', by: 'status' }, { type: 'filter', status: 'overdue' }]
+    }
   ];
   if (startPlan === 'basic') {
     localStorage.removeItem('rawaj_pro_trial_demo-ws');

@@ -114,11 +114,11 @@ export function showUpgrade(featureTitle = 'الباقة الاحترافية ب
 
     <div class="upgrade-perks">
       <div class="perk"><strong>∞</strong><span>فواتير وعملاء وخدمات بلا أي حدود</span></div>
-      <div class="perk"><strong>✦</strong><span>شعارك وهويتك وألوانك على الفواتير (بدون علامة رَواج)</span></div>
+      <div class="perk"><strong>🗂️</strong><span><strong>مساعد الفواتير بالذكاء الاصطناعي</strong> لترتيب الفواتير والإجابة عن كل أسئلتك</span></div>
       <div class="perk"><strong>⚡</strong><span>كاشير البيع السريع + فواتير متعددة البنود + خصومات</span></div>
       <div class="perk"><strong>📊</strong><span>تقارير الأرباح والمصروفات وتصدير Excel ونسخ احتياطي</span></div>
       <div class="perk"><strong>🖼</strong><span>بطاقة فاتورة مصورة PNG + بطاقة دفع بنكيلي وسداد + إيصال واتساب</span></div>
-      <div class="perk"><strong>🤖</strong><span>وكيل الذكاء الاصطناعي للهوية + <strong>وكيل واتساب للرد والطلبات (40 رسالة/شهر)</strong></span></div>
+      <div class="perk"><strong>🤖</strong><span><strong>وكيل واتساب الذكي (QR + Meta)</strong> للرد والطلبات (40 رسالة/شهر)</span></div>
     </div>
 
     ${S.SET.pro_price ? `<div class="upgrade-price"><span>الاشتراك الشهري</span><strong>${esc(S.SET.pro_price)}</strong></div>` : ''}
@@ -209,11 +209,10 @@ export function plansComparisonHTML(inModal = true) {
     ['بنود الفاتورة الواحدة والخصومات', 'بند واحد فقط', 'متعددة + خصم وكميات'],
     ['الأقساط والدفعات الجزئية', 'دفعة جزئية واحدة', 'أقساط متعددة بلا حدود'],
     ['الكاشير السريع (بيع فوري)', 'تجربة مجانية (مرتان)', 'مفعّل بلا حدود ⚡'],
-    ['شعارك وهويتك على الفواتير', 'علامة رَواج', 'هويتك 100% بدون علامة'],
+    ['مساعد الفواتير بالذكاء الاصطناعي', 'تجربة مجانية (مرتان)', 'مفعّل (40 رسالة/شهر)'],
     ['بطاقة الفاتورة PNG وإيصال واتساب', 'نصي فقط', 'صور PNG + إيصالات رسمية'],
     ['بطاقة الدفع الرقمية (بنكيلي/سداد)', 'نصي فقط', 'بطاقة مصورة قابلة للمشاركة'],
     ['تقارير الأرباح والمصروفات وExcel', 'ملخص محدود', 'كاملة + تصدير + نسخ احتياطي'],
-    ['وكيل الهوية بالذكاء الاصطناعي', 'تجربة مجانية (مرتان)', 'مفعّل (40 رسالة/شهر)'],
     ['وكيل واتساب الذكي (QR + Meta)', 'تجربة مجانية (مرتان فقط)', 'مفعّل (40 رسالة/شهر)']
   ];
 
@@ -228,8 +227,7 @@ export function plansComparisonHTML(inModal = true) {
         <ul class="plan-list">
           <li>حتى ${LIMITS.invoicesPerMonth} فواتير شهريًا (بند واحد للفاتورة)</li>
           <li>حتى ${LIMITS.clients} عملاء و ${LIMITS.services} خدمات</li>
-          <li><strong>🎁 تجربة مجانية لـ PRO لمرتين فقط</strong> (تشمل ربط وكيل واتساب)</li>
-          <li class="locked">بدون شعارك الخاص أو إزالة علامة رَواج</li>
+          <li><strong>🎁 تجربة مجانية لـ PRO لمرتين فقط</strong> (تشمل وكيل واتساب ومساعد الفواتير)</li>
           <li class="locked">بدون تقارير الأرباح والمصروفات وExcel</li>
           <li class="locked">محدودة بعد انتهاء التجربتين المجانيتين</li>
         </ul>
@@ -250,12 +248,11 @@ export function plansComparisonHTML(inModal = true) {
         <ul class="plan-list">
           <li><strong>فواتير وعملاء وخدمات غير محدودة (∞)</strong></li>
           <li>فواتير متعددة البنود + كميات + خصومات + أقساط بلا حدود</li>
+          <li><strong>مساعد الفواتير الذكي</strong> يرتّب فواتيرك ويجيب عن كل أسئلتك</li>
           <li><strong>وكيل واتساب الذكي (QR + Meta API)</strong> حتى 40 رسالة شهريًا</li>
           <li><strong>كاشير البيع السريع</strong> لإصدار إيصال فوري خلال 5 ثوانٍ</li>
-          <li><strong>هويتك وشعارك وألوانك</strong> على الفواتير (بدون علامة رَواج)</li>
           <li>مشاركة الفاتورة وبطاقة الدفع (بنكيلي/سداد) كصور فاخرة PNG</li>
           <li>تقارير الأرباح والمصروفات وتصدير Excel ونسخ احتياطي</li>
-          <li><strong>وكيل ذكاء اصطناعي</strong> يبني هويتك ومنشوراتك التسويقية</li>
         </ul>
         <div class="row-start mt-2" style="flex-direction:column;align-items:stretch">
           ${S.DEMO && !isPro()

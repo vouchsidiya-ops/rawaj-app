@@ -55,7 +55,7 @@ function demoQrSvgDataUrl() {
 export async function checkServerHealth() {
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
+    const timer = setTimeout(() => ctrl.abort(), 20000);
     const resp = await fetch(apiUrl('/health'), { cache: 'no-store', signal: ctrl.signal });
     clearTimeout(timer);
     if (resp.ok) {
@@ -63,7 +63,7 @@ export async function checkServerHealth() {
       if (h && h.ok && h.service === 'rawaj-app') {
         S.WA.server_online = true;
         S.WA.server_checked = true;
-        S.WA.brand_agent_ready = Boolean(h.brand_agent_ready);
+        S.WA.brand_agent_ready = Boolean(h.invoice_agent_ready ?? h.brand_agent_ready ?? h.ai_configured);
         return true;
       }
     }
@@ -176,6 +176,7 @@ export async function loadWhatsApp() {
         S.WA.qr_pairing_code = q.pairingCode || null;
         S.WA.qr_connected = q.status === 'connected';
         if (q.phone) S.WA.display_phone = q.phone;
+        if (['qr', 'connecting', 'linking'].includes(q.status)) beginQrPoll();
       }
     } catch (_) {}
   }
@@ -188,7 +189,26 @@ export function setWaConnMode(mode) {
   window.render();
 }
 
-export async function startWaQr() {
+async function fetchQrStart(bodyPayload) {
+  const { data: { session } } = await S.db.auth.getSession();
+  const attempt = () => fetch(apiUrl('/api/whatsapp/qr/start'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session?.access_token || ''}`
+    },
+    body: JSON.stringify(bodyPayload)
+  });
+  try {
+    return await attempt();
+  } catch (_) {
+    // Render free tier cold-start retry once after short pause
+    await new Promise(r => setTimeout(r, 2500));
+    return await attempt();
+  }
+}
+
+export async function startWaQr(force = false) {
   if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من الإدارة');
   if (!isPro() && proTrialLeft() <= 0) {
     return showUpgrade('انتهت التجربة المجانية لوكيل واتساب (2/2)', 'جربت وكيل واتساب مرتين مجانًا. ارتقِ إلى PRO الآن لربط دائم + 40 رسالة شهريًا!');
@@ -212,18 +232,12 @@ export async function startWaQr() {
   }
 
   S.WA.qr_status = 'connecting';
+  S.WA.qr_data_url = null;
+  S.WA.qr_pairing_code = null;
   S.WA.qr_error = '';
   window.render();
   try {
-    const { data: { session } } = await S.db.auth.getSession();
-    const resp = await fetch(apiUrl('/api/whatsapp/qr/start'), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session?.access_token || ''}`
-      },
-      body: JSON.stringify({ workspace_id: S.WS })
-    });
+    const resp = await fetchQrStart({ workspace_id: S.WS, force: Boolean(force) });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || 'تعذر إنشاء رمز QR من الخادم.');
     S.WA.server_online = true;
@@ -233,7 +247,7 @@ export async function startWaQr() {
     S.WA.qr_connected = data.status === 'connected';
     S.WA.qr_error = data.error || '';
     if (data.phone) S.WA.display_phone = data.phone;
-    if (data.status === 'qr' || data.status === 'connecting') beginQrPoll();
+    if (['qr', 'connecting', 'linking'].includes(data.status)) beginQrPoll();
     window.render();
   } catch (err) {
     S.WA.qr_status = 'error';
@@ -264,18 +278,12 @@ export async function startWaPairing(e) {
   }
 
   S.WA.qr_status = 'connecting';
+  S.WA.qr_data_url = null;
+  S.WA.qr_pairing_code = null;
   S.WA.qr_error = '';
   window.render();
   try {
-    const { data: { session } } = await S.db.auth.getSession();
-    const resp = await fetch(apiUrl('/api/whatsapp/qr/start'), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session?.access_token || ''}`
-      },
-      body: JSON.stringify({ workspace_id: S.WS, pairing_phone: phone })
-    });
+    const resp = await fetchQrStart({ workspace_id: S.WS, pairing_phone: phone, force: true });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || 'تعذر توليد كود الربط من الخادم.');
     S.WA.server_online = true;
@@ -283,7 +291,7 @@ export async function startWaPairing(e) {
     S.WA.qr_data_url = data.qrDataUrl || null;
     S.WA.qr_pairing_code = data.pairingCode || null;
     S.WA.qr_error = data.error || '';
-    beginQrPoll();
+    if (['qr', 'connecting', 'linking'].includes(data.status)) beginQrPoll();
     window.render();
   } catch (err) {
     S.WA.qr_status = 'error';
@@ -297,7 +305,7 @@ function beginQrPoll() {
   let ticks = 0;
   QR_POLL = setInterval(async () => {
     ticks += 1;
-    if (ticks > 36 || S.tab !== 8 || S.DEMO || !S.WA.server_online) {
+    if (ticks > 72 || S.tab !== 8 || S.DEMO || !S.WA.server_online) {
       stopQrPoll();
       return;
     }
@@ -526,14 +534,19 @@ export function whatsappView() {
             </ol>
 
             ${waCfg.qr_status === 'connecting' ? `
-              <p class="mut" style="margin:14px 0">جارٍ تجهيز رمز QR الحقيقي من واتساب… انتظر لحظات (قد يستغرق بضع ثوانٍ عند أول تشغيل).</p>
+              <p class="mut" style="margin:14px 0">جارٍ الاتصال بخادم رَواج وتجهيز رمز QR الحقيقي من واتساب… انتظر لحظات (قد يستغرق 30–50 ثانية إذا كان الخادم يستيقظ).</p>
+            ` : waCfg.qr_status === 'linking' ? `
+              <p class="paid" style="margin:14px 0;font-weight:700">تم مسح الرمز ✓ جارٍ إتمام الربط مع واتساب… انتظر بضع ثوانٍ.</p>
+              <div class="row-start" style="justify-content:center">
+                <button type="button" class="sm" onclick="startWaQr(true)">توليد رمز جديد</button>
+              </div>
             ` : waCfg.qr_data_url ? `
               <div class="qr-frame">
                 <img src="${waCfg.qr_data_url}" alt="رمز QR لربط واتساب كجهاز مصاحب">
               </div>
               <p class="mut" style="margin:8px 0">${isLiveServer && !S.DEMO ? 'امسح هذا الرمز الحقيقي الآن بكاميرا واتساب (يتحدث تلقائيًا عند الربط).' : 'معاينة شكل رمز QR.'}</p>
               <div class="row-start" style="justify-content:center">
-                <button type="button" class="sm" onclick="startWaQr()">تحديث الرمز</button>
+                <button type="button" class="sm" onclick="startWaQr(true)">تحديث الرمز</button>
                 ${S.DEMO ? '<button type="button" class="sm acc" onclick="demoCompleteQr()">محاكاة مسح الرمز والربط ✓</button>' : ''}
               </div>
             ` : waCfg.qr_pairing_code ? `
@@ -541,9 +554,12 @@ export function whatsappView() {
                 <span class="mut">أدخل هذا الكود في واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف:</span>
                 <strong dir="ltr">${esc(waCfg.qr_pairing_code)}</strong>
               </div>
-              ${S.DEMO ? '<button type="button" class="sm acc mt-1" onclick="demoCompleteQr()">محاكاة تأكيد الربط ✓</button>' : ''}
+              <div class="row-start mt-1" style="justify-content:center">
+                <button type="button" class="sm" onclick="startWaQr(true)">العودة لرمز QR</button>
+                ${S.DEMO ? '<button type="button" class="sm acc" onclick="demoCompleteQr()">محاكاة تأكيد الربط ✓</button>' : ''}
+              </div>
             ` : `
-              <button type="button" class="p" style="width:100%" onclick="startWaQr()">إنشاء رمز QR للربط كجهاز مصاحب</button>
+              <button type="button" class="p" style="width:100%" onclick="startWaQr(false)">إنشاء رمز QR للربط كجهاز مصاحب</button>
             `}
 
             ${waCfg.qr_error ? `<p class="overdue mt-1" style="margin-bottom:0">${esc(waCfg.qr_error)}</p>` : ''}

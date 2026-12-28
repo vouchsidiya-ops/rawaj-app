@@ -256,3 +256,14 @@ grant execute on function public.get_whatsapp_status(uuid) to authenticated;
 grant execute on function public.update_whatsapp_prefs(uuid, boolean, boolean, text) to authenticated;
 grant execute on function public.admin_whatsapp_list() to authenticated;
 grant execute on function public.admin_set_whatsapp_enabled(uuid, boolean) to authenticated;
+
+-- ============================================================
+-- v28: حفظ جلسة واتساب (QR) حتى لا يضيع الربط عند إعادة تشغيل الخادم
+-- ============================================================
+create table if not exists public.whatsapp_sessions (
+  workspace_id uuid primary key references public.workspaces(id) on delete cascade,
+  files jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.whatsapp_sessions enable row level security;
+-- بدون أي policy: لا يصل إليها إلا الخادم (service_role)

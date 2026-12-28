@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } from './lib/crypto.js';
 import { generateWhatsAppReply } from './lib/whatsapp-ai.js';
 import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
-import { generateBrandReply } from './lib/brand-ai.js';
+import { generateInvoiceReply } from './lib/invoice-ai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const MONTHLY_WA_LIMIT = 40;
@@ -19,21 +19,26 @@ export function getPlanQuotaLimit(plan, isAdmin = false) {
 async function checkWaAllowance(sb, ws, isAdmin = false) {
   const isProOrAdmin = isAdmin || ws.plan === 'pro';
   const limit = getPlanQuotaLimit(ws.plan, isAdmin);
-  let q = sb
-    .from('whatsapp_messages')
-    .select('id', { count: 'exact', head: true })
-    .eq('workspace_id', ws.id)
-    .eq('direction', 'out');
+  try {
+    let q = sb
+      .from('whatsapp_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', ws.id)
+      .eq('direction', 'out');
 
-  if (isProOrAdmin) {
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    monthStart.setUTCHours(0, 0, 0, 0);
-    q = q.gte('created_at', monthStart.toISOString());
+    if (isProOrAdmin) {
+      const monthStart = new Date();
+      monthStart.setUTCDate(1);
+      monthStart.setUTCHours(0, 0, 0, 0);
+      q = q.gte('created_at', monthStart.toISOString());
+    }
+    const { count, error } = await q;
+    if (error) return { allowed: true, used: 0, limit, isTrial: !isProOrAdmin };
+    const used = count || 0;
+    return { allowed: used < limit, used, limit, isTrial: !isProOrAdmin };
+  } catch {
+    return { allowed: true, used: 0, limit, isTrial: !isProOrAdmin };
   }
-  const { count } = await q;
-  const used = count || 0;
-  return { allowed: used < limit, used, limit, isTrial: !isProOrAdmin };
 }
 
 function getServiceSupabase() {
@@ -45,15 +50,35 @@ function getServiceSupabase() {
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-async function loadWorkspace(sb, id) {
-  const { data, error } = await sb.from('workspaces').select('*').eq('id', id).maybeSingle();
-  if (error) {
-    const e = new Error('تعذر قراءة الحساب من قاعدة البيانات: ' + error.message + ' (تحقق من SUPABASE_SERVICE_ROLE_KEY في Render)');
+function tryGetServiceSupabase() {
+  try {
+    return getServiceSupabase();
+  } catch {
+    return null;
+  }
+}
+
+async function loadWorkspace(sb, id, fallbackSb = null) {
+  let lastErr = null;
+  if (sb) {
+    const { data, error } = await sb.from('workspaces').select('*').eq('id', id).maybeSingle();
+    if (data) return { ws: data, db: sb };
+    if (error) lastErr = error;
+  }
+  // Fallback to authenticated user's own JWT client (works even if SUPABASE_SERVICE_ROLE_KEY is missing or mistakenly set to anon/publishable key)
+  if (fallbackSb) {
+    const { data, error } = await fallbackSb.from('workspaces').select('*').eq('id', id).maybeSingle();
+    if (data) return { ws: data, db: fallbackSb };
+    if (error) lastErr = error;
+  }
+  if (lastErr) {
+    const e = new Error('تعذر قراءة الحساب من قاعدة البيانات: ' + lastErr.message);
     e.status = 500;
     throw e;
   }
-  if (!data) { const e = new Error('مساحة العمل غير موجودة'); e.status = 404; throw e; }
-  return data;
+  const e = new Error('مساحة العمل غير موجودة');
+  e.status = 404;
+  throw e;
 }
 
 function getUserSupabase(jwt) {
@@ -215,58 +240,95 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
 
+  // Persist WhatsApp companion credentials in Supabase so a Render restart does not force a re-scan
+  const waStore = {
+    async load(id) {
+      if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return null;
+      const sb = getServiceSupabase();
+      const { data, error } = await sb.from('whatsapp_sessions').select('files').eq('workspace_id', id).maybeSingle();
+      if (error) return null;
+      return data?.files || null;
+    },
+    async save(id, files) {
+      if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !files?.['creds.json']) return;
+      const sb = getServiceSupabase();
+      await sb.from('whatsapp_sessions').upsert({ workspace_id: id, files, updated_at: new Date().toISOString() }, { onConflict: 'workspace_id' });
+    },
+    async remove(id) {
+      if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return;
+      const sb = getServiceSupabase();
+      await sb.from('whatsapp_sessions').delete().eq('workspace_id', id);
+    }
+  };
+
+  // In-memory workspace snapshot cache (populated when merchant opens/starts QR) so incoming WA replies still work even if service_role key isn't set
+  const wsCache = new Map();
+
   const qrManager = new WhatsAppQRManager(async ({ workspaceId, customerPhone, customerName, body }) => {
-    const sb = getServiceSupabase();
-    const { data: cfg } = await sb
-      .from('whatsapp_configs')
-      .select('*')
-      .eq('workspace_id', workspaceId)
-      .maybeSingle();
+    const sb = tryGetServiceSupabase();
+    let cfg = null;
+    let ws = null;
+    let services = [];
 
-    if (cfg && (!cfg.admin_enabled || !cfg.shop_enabled)) return null;
+    if (sb) {
+      try {
+        const cfgRes = await sb.from('whatsapp_configs').select('*').eq('workspace_id', workspaceId).maybeSingle();
+        cfg = cfgRes.data || null;
+      } catch {}
+      if (cfg && (!cfg.admin_enabled || !cfg.shop_enabled)) return null;
 
-    const { data: ws } = await sb
-      .from('workspaces')
-      .select('*')
-      .eq('id', workspaceId)
-      .single();
-
-    if (!ws || ws.active === false) return null;
-
-    const allowance = await checkWaAllowance(sb, ws, false);
-    if (!allowance.allowed) {
-      // If Basic free trial (2 replies) finished, disconnect companion session automatically
-      if (allowance.isTrial) {
-        qrManager.disconnect(ws.id).catch(() => {});
-      }
-      return null;
+      try {
+        const wsRes = await sb.from('workspaces').select('*').eq('id', workspaceId).maybeSingle();
+        ws = wsRes.data || null;
+      } catch {}
     }
 
-    const { data: services } = await sb
-      .from('services_or_pages')
-      .select('id, name, default_price, category')
-      .eq('workspace_id', ws.id)
-      .order('name');
+    const cached = wsCache.get(workspaceId);
+    if (!ws && cached) {
+      ws = cached.ws;
+      cfg = cfg || cached.cfg;
+      services = cached.services || [];
+    }
+    if (!ws || ws.active === false) return null;
 
-    await sb.from('whatsapp_messages').insert({
-      workspace_id: ws.id,
-      customer_phone: customerPhone,
-      customer_name: customerName,
-      direction: 'in',
-      body
-    });
+    if (sb) {
+      const allowance = await checkWaAllowance(sb, ws, false);
+      if (!allowance.allowed) {
+        if (allowance.isTrial) qrManager.disconnect(ws.id).catch(() => {});
+        return null;
+      }
+      try {
+        const svcRes = await sb
+          .from('services_or_pages')
+          .select('id, name, default_price, category')
+          .eq('workspace_id', ws.id)
+          .order('name');
+        if (Array.isArray(svcRes.data) && svcRes.data.length) services = svcRes.data;
+      } catch {}
+    }
 
-    const { data: histRows } = await sb
-      .from('whatsapp_messages')
-      .select('direction, body')
-      .eq('workspace_id', ws.id)
-      .eq('customer_phone', customerPhone)
-      .order('created_at', { ascending: false })
-      .limit(10);
+    let history = [];
+    if (sb) {
+      try {
+        await sb.from('whatsapp_messages').insert({
+          workspace_id: ws.id,
+          customer_phone: customerPhone,
+          customer_name: customerName,
+          direction: 'in',
+          body
+        });
+        const { data: histRows } = await sb
+          .from('whatsapp_messages')
+          .select('direction, body')
+          .eq('workspace_id', ws.id)
+          .eq('customer_phone', customerPhone)
+          .order('created_at', { ascending: false })
+          .limit(10);
+        history = (histRows || []).reverse().slice(0, -1);
+      } catch {}
+    }
 
-    const history = (histRows || []).reverse().slice(0, -1);
     const autoIssue = Boolean(cfg?.auto_issue);
-
     const aiRes = await generateWhatsAppReply({
       apiKey: process.env.AI_API_KEY || '',
       shopName: ws.name,
@@ -281,32 +343,53 @@ export function createApp() {
     let createdInvoice = null;
     let finalReply = aiRes.reply;
 
-    if (aiRes.verifiedItems.length) {
-      createdInvoice = await createRawajOrderInvoice({
-        sb,
-        workspaceId: ws.id,
-        customerPhone,
-        customerName,
-        verifiedItems: aiRes.verifiedItems,
-        autoIssue
-      });
-      if (!finalReply.includes(createdInvoice.number)) {
-        finalReply += `\n\n🧾 رقم الطلب/الفاتورة: ${createdInvoice.number}` +
-          (createdInvoice.is_draft ? ' (بانتظار موافقة صاحب المتجر)' : ' (معتمدة)');
+    if (sb && aiRes.verifiedItems.length) {
+      try {
+        createdInvoice = await createRawajOrderInvoice({
+          sb,
+          workspaceId: ws.id,
+          customerPhone,
+          customerName,
+          verifiedItems: aiRes.verifiedItems,
+          autoIssue
+        });
+        if (!finalReply.includes(createdInvoice.number)) {
+          finalReply += `\n\n🧾 رقم الطلب/الفاتورة: ${createdInvoice.number}` +
+            (createdInvoice.is_draft ? ' (بانتظار موافقة صاحب المتجر)' : ' (معتمدة)');
+        }
+      } catch (invErr) {
+        console.error('[wa-qr-create-inv]', invErr?.message);
       }
     }
 
-    await sb.from('whatsapp_messages').insert({
-      workspace_id: ws.id,
-      customer_phone: customerPhone,
-      customer_name: customerName,
-      direction: 'out',
-      body: finalReply,
-      invoice_id: createdInvoice?.id || null
-    });
+    if (sb) {
+      try {
+        await sb.from('whatsapp_messages').insert({
+          workspace_id: ws.id,
+          customer_phone: customerPhone,
+          customer_name: customerName,
+          direction: 'out',
+          body: finalReply,
+          invoice_id: createdInvoice?.id || null
+        });
+      } catch {}
+    }
 
     return finalReply;
-  });
+  }, waStore);
+
+  // Auto-resume previously linked WhatsApp sessions after a server restart / wake-up
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.NODE_ENV !== 'test') {
+    setTimeout(async () => {
+      try {
+        const sb = getServiceSupabase();
+        const { data } = await sb.from('whatsapp_configs').select('workspace_id').eq('qr_connected', true).eq('shop_enabled', true);
+        for (const row of data || []) {
+          qrManager.startSession(row.workspace_id).catch(err => console.error('[wa-resume]', err?.message));
+        }
+      } catch (err) { console.error('[wa-resume]', err?.message); }
+    }, 3000);
+  }
 
   // CORS support so static GitHub Pages frontend can also connect to this live Node server
   app.use((req, res, next) => {
@@ -338,6 +421,7 @@ export function createApp() {
 
   // Health check for Google Cloud Run / Render / frontend auto-detection
   app.get('/health', (_req, res) => {
+    const srk = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
     res.json({
       ok: true,
       service: 'rawaj-app',
@@ -345,57 +429,58 @@ export function createApp() {
       whatsapp_qr_supported: true,
       whatsapp_webhook_configured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.META_APP_SECRET),
       ai_configured: Boolean(process.env.AI_API_KEY),
-      brand_agent_ready: Boolean(process.env.AI_API_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY)
+      service_role_configured: Boolean(srk && !srk.startsWith('sb_publishable_')),
+      invoice_agent_ready: Boolean(process.env.AI_API_KEY)
     });
   });
 
-  // Fast direct Brand Identity Agent endpoint (Pro 40/mo, Basic 2-use free trial)
-  app.post('/api/brand-agent', async (req, res) => {
+  // Invoice Assistant agent endpoint (Pro 40/mo, Basic 2-use free trial)
+  app.post('/api/invoice-agent', async (req, res) => {
     try {
-      const { workspace_id, messages } = req.body || {};
+      const { workspace_id, messages, context } = req.body || {};
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
 
-      const { isAdmin } = await authenticateMember(req, workspace_id);
-      const sb = getServiceSupabase();
-      const ws = await loadWorkspace(sb, workspace_id);
+      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
+      const { ws, db } = await loadWorkspace(tryGetServiceSupabase(), workspace_id, userSb);
       if (ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
       if (!isAdmin && ws.plan !== 'pro') {
-        const { data: chats } = await sb
+        const { data: chats } = await db
           .from('ai_chats')
           .select('messages')
           .eq('workspace_id', workspace_id)
           .limit(20);
-        const usedBrand = (chats || []).reduce((n, row) => {
+        const usedAgent = (chats || []).reduce((n, row) => {
           const arr = Array.isArray(row.messages) ? row.messages : [];
           return n + arr.filter(x => x?.role === 'user').length;
         }, 0);
-        if (usedBrand >= BASIC_TRIAL_LIMIT) {
+        if (usedAgent >= BASIC_TRIAL_LIMIT) {
           return res.status(403).json({ error: 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO للمتابعة بلا قيود.' });
         }
       }
 
-      const out = await generateBrandReply({
+      const out = await generateInvoiceReply({
         apiKey: process.env.AI_API_KEY || '',
-        messages
+        messages,
+        context
       });
       return res.json(out);
     } catch (err) {
-      return res.status(err.status || 500).json({ error: err.message || 'تعذر الاتصال بوكيل الهوية' });
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر الاتصال بمساعد الفواتير' });
     }
   });
 
   // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 40/mo, Basic 2-use free trial)
   app.post('/api/whatsapp/qr/start', async (req, res) => {
     try {
-      const { workspace_id, pairing_phone } = req.body || {};
+      const { workspace_id, pairing_phone, force } = req.body || {};
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
 
-      const { isAdmin } = await authenticateMember(req, workspace_id);
-      const sb = getServiceSupabase();
-      const ws = await loadWorkspace(sb, workspace_id);
+      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
+      const serviceSb = tryGetServiceSupabase();
+      const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       if (ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
 
-      const allowance = await checkWaAllowance(sb, ws, isAdmin);
+      const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.isTrial
@@ -404,24 +489,43 @@ export function createApp() {
         });
       }
 
-      const { data: cfg } = await sb
-        .from('whatsapp_configs')
-        .select('admin_enabled')
-        .eq('workspace_id', workspace_id)
-        .maybeSingle();
-      if (cfg && cfg.admin_enabled === false) {
-        return res.status(403).json({ error: 'تم إيقاف وكيل واتساب لهذا الحساب من إدارة رَواج' });
+      let cfg = null;
+      try {
+        const cfgRes = await db
+          .from('whatsapp_configs')
+          .select('admin_enabled, auto_issue, greeting')
+          .eq('workspace_id', workspace_id)
+          .maybeSingle();
+        cfg = cfgRes.data || null;
+        if (cfg && cfg.admin_enabled === false) {
+          return res.status(403).json({ error: 'تم إيقاف وكيل واتساب لهذا الحساب من إدارة رَواج' });
+        }
+      } catch {}
+
+      // Cache shop catalog snapshot so QR bot always knows services/prices even without service_role
+      try {
+        const { data: svcs } = await db
+          .from('services_or_pages')
+          .select('id, name, default_price, category')
+          .eq('workspace_id', workspace_id)
+          .order('name');
+        wsCache.set(workspace_id, { ws, cfg, services: svcs || [] });
+      } catch {}
+
+      if (serviceSb) {
+        try {
+          await serviceSb.from('whatsapp_configs').upsert({
+            workspace_id,
+            connection_mode: 'qr',
+            shop_enabled: true,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'workspace_id' });
+        } catch {}
       }
 
-      await sb.from('whatsapp_configs').upsert({
-        workspace_id,
-        connection_mode: 'qr',
-        shop_enabled: true,
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'workspace_id' });
-
       const st = await qrManager.startSession(workspace_id, {
-        pairingPhone: pairing_phone ? normalizePhone(pairing_phone) : ''
+        pairingPhone: pairing_phone ? normalizePhone(pairing_phone) : '',
+        force: Boolean(force)
       });
       return res.json(st);
     } catch (err) {
@@ -460,6 +564,7 @@ export function createApp() {
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
       await authenticateMember(req, workspace_id);
       const st = await qrManager.disconnect(workspace_id);
+      wsCache.delete(workspace_id);
       if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
         try {
           const sb = getServiceSupabase();
@@ -627,13 +732,12 @@ export function createApp() {
       const { workspace_id, phone_number_id, display_phone, access_token, shop_enabled, auto_issue, greeting } = req.body || {};
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
 
-      const { isAdmin } = await authenticateMember(req, workspace_id);
-      const sb = getServiceSupabase();
-
-      const ws = await loadWorkspace(sb, workspace_id);
+      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
+      const serviceSb = tryGetServiceSupabase();
+      const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       if (ws.active === false) return res.status(404).json({ error: 'مساحة العمل غير موجودة أو موقوفة' });
 
-      const allowance = await checkWaAllowance(sb, ws, isAdmin);
+      const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.isTrial
@@ -666,7 +770,8 @@ export function createApp() {
         patch.has_token = true;
       }
 
-      const { error: upErr } = await sb
+      const writeSb = serviceSb || db;
+      const { error: upErr } = await writeSb
         .from('whatsapp_configs')
         .upsert(patch, { onConflict: 'workspace_id' });
       if (upErr) throw upErr;
@@ -683,15 +788,14 @@ export function createApp() {
       const { workspace_id, message, customer_name, customer_phone, create_order } = req.body || {};
       if (!workspace_id || !message) return res.status(400).json({ error: 'الرسالة مطلوبة' });
 
-      const { isAdmin } = await authenticateMember(req, workspace_id);
-      const sb = getServiceSupabase();
-
-      const ws = await loadWorkspace(sb, workspace_id);
+      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
+      const serviceSb = tryGetServiceSupabase();
+      const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       if (ws.active === false) {
         return res.status(403).json({ error: 'الحساب موقوف' });
       }
 
-      const allowance = await checkWaAllowance(sb, ws, isAdmin);
+      const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.isTrial
@@ -700,17 +804,23 @@ export function createApp() {
         });
       }
 
-      const { data: cfg } = await sb
-        .from('whatsapp_configs')
-        .select('auto_issue, greeting')
-        .eq('workspace_id', workspace_id)
-        .maybeSingle();
+      let cfg = null;
+      try {
+        const cfgRes = await db
+          .from('whatsapp_configs')
+          .select('auto_issue, greeting')
+          .eq('workspace_id', workspace_id)
+          .maybeSingle();
+        cfg = cfgRes.data || null;
+      } catch {}
 
-      const { data: services } = await sb
+      const { data: services } = await db
         .from('services_or_pages')
         .select('id, name, default_price, category')
         .eq('workspace_id', workspace_id)
         .order('name');
+
+      wsCache.set(workspace_id, { ws, cfg, services: services || [] });
 
       const aiRes = await generateWhatsAppReply({
         apiKey: process.env.AI_API_KEY || '',
@@ -726,7 +836,7 @@ export function createApp() {
       let invoice = null;
       if (create_order && aiRes.verifiedItems.length) {
         invoice = await createRawajOrderInvoice({
-          sb,
+          sb: db,
           workspaceId: workspace_id,
           customerPhone: customer_phone || '22246000000',
           customerName: customer_name || 'زبون تجريبي (واتساب)',
@@ -737,7 +847,7 @@ export function createApp() {
 
       if (allowance.isTrial) {
         try {
-          await sb.from('whatsapp_messages').insert({
+          await (serviceSb || db).from('whatsapp_messages').insert({
             workspace_id,
             customer_phone: customer_phone || '22227690914',
             customer_name: customer_name || 'تجربة مجانية',

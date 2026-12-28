@@ -8,7 +8,7 @@ export function invHead() {
     return `
       <div class="row" style="padding-bottom:10px;border-bottom:2px solid var(--line);margin-bottom:12px">
         <div class="brand">${svg}<div><h1 style="font-size:20px">${esc(S.BIZ)}</h1>${!isPro() ? '<div class="mut" style="font-size:11.5px">أُصدرت عبر منصة رَواج</div>' : ''}</div></div>
-        ${!isPro() ? '<button class="sm acc noprint" onclick="showUpgrade(\'أضف شعارك وألوانك الخاصة\',\'أزل علامة رَواج واطبع شعار متجرك وهويتك الكاملة على كل فاتورة مع الباقة الاحترافية.\')">أضف شعارك PRO</button>' : ''}
+        ${!isPro() ? '<button class="sm acc noprint" onclick="showUpgrade(\'فواتير احترافية بلا حدود\',\'أزل علامة رَواج واستمتع بفواتير غير محدودة ومساعد الفواتير الذكي ووكيل واتساب في الباقة الاحترافية.\')">ترقية لـ PRO</button>' : ''}
       </div>
     `;
   }
@@ -82,6 +82,32 @@ export function invCard(v) {
   `;
 }
 
+const SORT_RANK = { overdue: 0, unpaid: 1, partial: 2, draft: 3, paid: 4 };
+
+function sortInvoices(arr) {
+  const mode = S.invSort || 'newest';
+  const copy = arr.slice();
+  if (mode === 'due_soon') {
+    return copy.sort((a, b) => {
+      const aDone = st(a) === 'paid' ? 1 : 0;
+      const bDone = st(b) === 'paid' ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      return String(a.due || '9999').localeCompare(String(b.due || '9999'));
+    });
+  }
+  if (mode === 'highest_rem') return copy.sort((a, b) => rem(b) - rem(a));
+  if (mode === 'highest_total') return copy.sort((a, b) => Number(b.t || 0) - Number(a.t || 0));
+  if (mode === 'status') {
+    return copy.sort((a, b) => {
+      const ra = SORT_RANK[st(a)] ?? 9;
+      const rb = SORT_RANK[st(b)] ?? 9;
+      if (ra !== rb) return ra - rb;
+      return rem(b) - rem(a);
+    });
+  }
+  return copy.reverse();
+}
+
 export function list() {
   const counts = { all: S.V.length };
   Object.keys(L).forEach(k => {
@@ -89,17 +115,18 @@ export function list() {
   });
 
   const q = (S.invSearch || '').trim().toLowerCase();
-  const r = S.V
-    .filter(v => S.flt === 'all' || st(v) === S.flt)
-    .filter(v => !q || v.n.toLowerCase().includes(q) || clientName(v.c).toLowerCase().includes(q) || pn(v).toLowerCase().includes(q))
-    .slice()
-    .reverse();
+  const r = sortInvoices(
+    S.V
+      .filter(v => S.flt === 'all' || st(v) === S.flt)
+      .filter(v => !q || v.n.toLowerCase().includes(q) || clientName(v.c).toLowerCase().includes(q) || pn(v).toLowerCase().includes(q))
+  );
 
   const live = S.V.filter(v => !v.draft);
   const totCollected = sum(live.map(paid));
   const totRem = sum(live.map(rem));
   const used = monthlyInvoiceCount();
   const filterOrder = ['overdue', 'unpaid', 'partial', 'paid', 'draft'];
+  const curSort = S.invSort || 'newest';
 
   return `
     <div class="page-head-3d">
@@ -128,9 +155,18 @@ export function list() {
       `).join('')}
     </div>
 
-    <div class="search-box">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input type="search" value="${esc(S.invSearch)}" placeholder="ابحث باسم العميل أو رقم الفاتورة..." aria-label="بحث في الفواتير" oninput="searchInv(this.value)">
+    <div class="row" style="gap:8px;margin-bottom:10px">
+      <div class="search-box" style="flex:1;margin:0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input type="search" value="${esc(S.invSearch)}" placeholder="ابحث باسم العميل أو رقم الفاتورة..." aria-label="بحث في الفواتير" oninput="searchInv(this.value)">
+      </div>
+      <select aria-label="ترتيب الفواتير" onchange="setInvSort(this.value)" style="width:auto;min-width:140px;margin:0">
+        <option value="newest" ${curSort === 'newest' ? 'selected' : ''}>ترتيب: الأحدث</option>
+        <option value="status" ${curSort === 'status' ? 'selected' : ''}>ترتيب: حسب الحالة</option>
+        <option value="due_soon" ${curSort === 'due_soon' ? 'selected' : ''}>ترتيب: الأقرب استحقاقًا</option>
+        <option value="highest_rem" ${curSort === 'highest_rem' ? 'selected' : ''}>ترتيب: الأعلى دينًا</option>
+        <option value="highest_total" ${curSort === 'highest_total' ? 'selected' : ''}>ترتيب: الأعلى مبلغًا</option>
+      </select>
     </div>
 
     <div id="invRes">
@@ -144,14 +180,19 @@ export function setInvFilter(k) {
   window.render();
 }
 
+export function setInvSort(mode) {
+  S.invSort = mode || 'newest';
+  window.render();
+}
+
 export function searchInv(val) {
   S.invSearch = val;
   const q = val.trim().toLowerCase();
-  const r = S.V
-    .filter(v => S.flt === 'all' || st(v) === S.flt)
-    .filter(v => !q || v.n.toLowerCase().includes(q) || clientName(v.c).toLowerCase().includes(q) || pn(v).toLowerCase().includes(q))
-    .slice()
-    .reverse();
+  const r = sortInvoices(
+    S.V
+      .filter(v => S.flt === 'all' || st(v) === S.flt)
+      .filter(v => !q || v.n.toLowerCase().includes(q) || clientName(v.c).toLowerCase().includes(q) || pn(v).toLowerCase().includes(q))
+  );
   const box = document.getElementById('invRes');
   if (box) box.innerHTML = r.length ? r.map(invCard).join('') : '<div class="card empty"><img src="assets/empty.jpg" alt=""><b>لا توجد نتائج مطابقة</b></div>';
 }

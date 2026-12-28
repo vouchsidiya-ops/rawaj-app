@@ -2,16 +2,16 @@ import { S, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from 
 import { fail, ok, day, cycleTheme, toast, SITE_URL } from './utils.js';
 import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction } from './plans.js';
 import { dash } from './views/dashboard.js';
-import { list, setInvFilter, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
+import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
 import { clients, waTemplates, statement, record, clientForm, delClient, saveClient } from './views/clients.js';
 import { pages, itemForm, delService, saveItem, pageForm, savePage } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
-import { studio, loadIdentity, board, printBoard, logoPNG, chip, ask, retryAsk, copyStudioMsg, history_, openChat, delChat, newChat, applyBrand, useIdentity } from './views/studio.js';
-import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand, reloadSet, settings, testBrandSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
+import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
+import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
 import { quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
 import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaConnMode, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim } from './views/whatsapp.js';
 
-const VIEWS = [dash, list, pages, clients, accounts, studio, more, reports, whatsappView];
+const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView];
 
 export function render() {
   const view = document.getElementById('view');
@@ -26,7 +26,7 @@ export function go(i) {
   S.tab = i;
   render();
   scrollTo(0, 0);
-  if (i === 5) loadIdentity();
+  if (i === 5) loadAssistant();
   if (i === 8) loadWhatsApp();
 }
 
@@ -44,7 +44,7 @@ export function login() {
           <div>
             <span class="pro-pill lg">منصة التجار رقم #1 في موريتانيا</span>
             <h2 style="margin-top:10px;font-size:clamp(24px,4.5vw,32px)">أدر متجرك وفواتيرك وتحصيلك باحترافية الشركات الكبرى</h2>
-            <p>فواتير فورية، كاشير سريع، متابعة الديون والدفع الجزئي، بطاقة بنكيلي وسداد الرقمية، وتصميم هويتك البصرية بالذكاء الاصطناعي — كلها من جوالك.</p>
+            <p>فواتير فورية، كاشير سريع، متابعة الديون والدفع الجزئي، بطاقة بنكيلي وسداد الرقمية، ومساعد ذكاء اصطناعي يرتّب فواتيرك ويجيب عن كل أسئلتك — كلها من جوالك.</p>
             <div class="row-start">
               <button type="button" class="acc" onclick="enterDemo('pro')">جرّب الاحترافية PRO الآن</button>
               <button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="enterDemo('basic')">جرّب الباقة الأساسية</button>
@@ -97,12 +97,12 @@ export function login() {
         <div class="card feat-card">
           <div class="tile-3d"><img src="assets/ico-paycard.jpg" alt=""></div>
           <strong>بطاقة بنكيلي وسداد ومصرفي</strong>
-          <p class="mut">بطاقة دفع رقمية فاخرة تحمل شعارك وأرقام حساباتك ترسلها لزبائنك كصورة أو نص.</p>
+          <p class="mut">بطاقة دفع رقمية فاخرة تحمل اسم متجرك وأرقام حساباتك ترسلها لزبائنك كصورة أو نص.</p>
         </div>
         <div class="card feat-card">
           <div class="tile-3d"><img src="assets/ico-chart.jpg" alt=""></div>
-          <strong>أرباحك الحقيقية + وكيل AI</strong>
-          <p class="mut">اعرف صافي ربحك ومصروفاتك وصدّر Excel، واصنع شعار متجرك ومنشوراتك بالذكاء الاصطناعي.</p>
+          <strong>أرباحك + مساعد الفواتير AI</strong>
+          <p class="mut">اعرف صافي ربحك ومصروفاتك وصدّر Excel، ودَع مساعد الذكاء الاصطناعي يرتّب فواتيرك ويجيب عن كل أسئلتك.</p>
         </div>
       </div>
 
@@ -215,14 +215,14 @@ async function enter() {
 Object.assign(window, {
   S, render, go, login, auth, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
   showUpgrade, requirePro, toggleDemoPlan, runProTrialAction,
-  setInvFilter, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
+  setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
   addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
   clients, waTemplates, statement, record, clientForm, delClient, saveClient,
   itemForm, delService, saveItem, pageForm, savePage,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
-  board, printBoard, logoPNG, chip, ask, retryAsk, copyStudioMsg, history_, openChat, delChat, newChat, applyBrand, useIdentity,
-  siteLinkModal, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand,
-  settings, testBrandSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
+  chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction,
+  siteLinkModal, exportBackup, plans, bizForm, saveBiz,
+  settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
   quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal,
   saveApiServer, previewQrFlow, setWaConnMode, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim
 });
