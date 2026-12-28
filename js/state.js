@@ -213,7 +213,7 @@ export async function load() {
       draft: x.is_draft,
       pay: pay
         .filter(y => y.invoice_id == x.id)
-        .map(y => ({ a: +y.amount, m: y.method, d: y.paid_at, r: y.reference || '' }))
+        .map(y => ({ id: y.id, a: +y.amount, m: y.method, d: y.paid_at, r: y.reference || '' }))
     };
   });
 
@@ -280,7 +280,7 @@ export function enterDemo(startPlan = 'pro') {
       id: 'v1', n: 'RW-101', c: 0, p: 0, desc: 'تصميم هوية بصرية متكاملة',
       items: [{ id: 'i1', service_id: 'p1', description: 'تصميم هوية بصرية متكاملة', unit_price: 15000 }],
       t: 15000, due: day(-12), created_at: day(-14), draft: false,
-      pay: [{ a: 15000, m: 'bankily', d: day(-10), r: 'BNK-9921' }]
+      pay: [{ id: 'pay1', a: 15000, m: 'bankily', d: day(-10), r: 'BNK-9921' }]
     },
     {
       id: 'v2', n: 'RW-102', c: 1, p: 1, desc: 'إدارة حسابات التواصل (شهري)',
@@ -289,7 +289,7 @@ export function enterDemo(startPlan = 'pro') {
         { id: 'i3', service_id: 'p3', description: 'إعلان ممول وحملة إطلاق', unit_price: 4500 }
       ],
       t: 12500, due: day(-3), created_at: day(-10), draft: false,
-      pay: [{ a: 6000, m: 'sedad', d: day(-5), r: 'SD-4410' }]
+      pay: [{ id: 'pay2', a: 6000, m: 'sedad', d: day(-5), r: 'SD-4410' }]
     },
     {
       id: 'v3', n: 'RW-103', c: 2, p: 3, desc: 'تصوير منتجات احترافي',
@@ -304,7 +304,7 @@ export function enterDemo(startPlan = 'pro') {
         { id: 'i6', service_id: 'p3', description: 'إعلان ممول وحملة إطلاق', unit_price: 4500 }
       ],
       t: 8000, due: day(2), created_at: day(-1), draft: false,
-      pay: [{ a: 4000, m: 'masrvi', d: day(-1), r: 'MSR-210' }]
+      pay: [{ id: 'pay3', a: 4000, m: 'masrvi', d: day(-1), r: 'MSR-210' }]
     },
     {
       id: 'v5', n: 'RW-105', c: 3, p: 1, desc: 'إدارة حسابات التواصل (شهري)',

@@ -197,6 +197,7 @@ export function clientForm(i) {
     );
   }
   const c = S.C[i] || ['', '', '', ''];
+  const invCount = isNew ? 0 : S.V.filter(v => v.c == i).length;
   open_(`
     <h2>${S.C[i] ? 'تعديل العميل' : 'عميل جديد'}</h2>
     <form onsubmit="saveClient(event,${i ?? -1})">
@@ -206,7 +207,24 @@ export function clientForm(i) {
       <label>ملاحظات <input name="o" value="${esc(c[3])}"></label>
       <button class="p mt-1" style="width:100%">حفظ العميل</button>
     </form>
+    ${!isNew && invCount === 0 ? `<button type="button" class="danger sm mt-2" style="width:100%" onclick="delClient(${i},this)">حذف العميل</button>` : ''}
   `);
+}
+
+export function delClient(i, btn) {
+  if (!btn.dataset.ok) {
+    btn.dataset.ok = '1';
+    btn.textContent = 'تأكيد حذف العميل نهائيًا';
+    return;
+  }
+  const id = S.C[i]?.[4];
+  run(async () => {
+    if (S.DEMO) {
+      S.C.splice(i, 1);
+      return;
+    }
+    if (id) ok(await S.db.from('clients').delete().eq('id', id));
+  }, 'تم حذف العميل');
 }
 
 export function saveClient(e, i) {

@@ -89,7 +89,24 @@ export function itemForm(i) {
       <label>التصنيف (اختياري) <input name="cat" placeholder="مثال: تصميم، تسويق، استشارة" value="${esc(p.cat || '')}"></label>
       <button class="p mt-1" style="width:100%">حفظ</button>
     </form>
+    ${!isNew ? `<button type="button" class="danger sm mt-2" style="width:100%" onclick="delService(${i},this)">حذف الخدمة</button>` : ''}
   `);
+}
+
+export function delService(i, btn) {
+  if (!btn.dataset.ok) {
+    btn.dataset.ok = '1';
+    btn.textContent = 'تأكيد حذف الخدمة نهائيًا';
+    return;
+  }
+  const id = S.P[i]?.id;
+  run(async () => {
+    if (S.DEMO) {
+      S.P.splice(i, 1);
+      return;
+    }
+    if (id) ok(await S.db.from('services_or_pages').delete().eq('id', id));
+  }, 'تم حذف الخدمة');
 }
 
 export function saveItem(e, i) {

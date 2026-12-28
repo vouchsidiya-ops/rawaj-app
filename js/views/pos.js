@@ -72,17 +72,19 @@ function renderPOSModal() {
       <label>العميل
         <select name="c">${opts(S.C.map(c => c[0]), 0)}</select>
       </label>
-      <div class="grid" style="margin-top:0">
-        <label>طريقة الدفع
-          <select name="m">${Object.entries(M).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
-        </label>
-        <label>نوع الدفع
-          <select name="pmode" onchange="document.getElementById('posPartWrap').hidden=this.value!=='partial'">
-            <option value="full">دفع كامل</option>
-            <option value="partial">دفع جزئي</option>
-          </select>
-        </label>
+      <strong style="display:block;font-size:13.5px;margin:8px 0 6px">طريقة الدفع</strong>
+      <input type="hidden" id="posMethodVal" name="m" value="bankily">
+      <div class="method-pills" data-for="posMethodVal">
+        ${Object.entries(M).map(([k, lbl]) => `
+          <button type="button" class="method-pill ${k === 'bankily' ? 'on' : ''}" onclick="pickMethod('posMethodVal','${k}',this)">${lbl}</button>
+        `).join('')}
       </div>
+      <label>نوع الدفع
+        <select name="pmode" onchange="document.getElementById('posPartWrap').hidden=this.value!=='partial'">
+          <option value="full">دفع كامل</option>
+          <option value="partial">دفع جزئي</option>
+        </select>
+      </label>
       <div id="posPartWrap" hidden>
         <label>المبلغ المدفوع الآن (جزئي)
           <input name="part_amt" type="number" min="1" max="${Math.max(1, total)}" step="0.01" placeholder="أدخل المبلغ المدفوع">

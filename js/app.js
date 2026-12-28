@@ -2,9 +2,9 @@ import { S, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from 
 import { fail, ok, day, cycleTheme, toast } from './utils.js';
 import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan } from './plans.js';
 import { dash } from './views/dashboard.js';
-import { list, setInvFilter, searchInv, quickPartialPicker, newForm, setInvMode, setInitPct, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
-import { clients, waTemplates, statement, record, clientForm, saveClient } from './views/clients.js';
-import { pages, itemForm, saveItem, pageForm, savePage } from './views/services.js';
+import { list, setInvFilter, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
+import { clients, waTemplates, statement, record, clientForm, delClient, saveClient } from './views/clients.js';
+import { pages, itemForm, delService, saveItem, pageForm, savePage } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { studio, loadIdentity, board, printBoard, logoPNG, chip, ask, history_, openChat, delChat, newChat, applyBrand, useIdentity } from './views/studio.js';
 import { more, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand, reloadSet, settings, saveSettings, saveKey, loadAcc, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
@@ -205,10 +205,10 @@ async function enter() {
 Object.assign(window, {
   S, render, go, login, auth, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
   showUpgrade, requirePro, toggleDemoPlan,
-  setInvFilter, searchInv, quickPartialPicker, newForm, setInvMode, setInitPct, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
-  addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
-  clients, waTemplates, statement, record, clientForm, saveClient,
-  itemForm, saveItem, pageForm, savePage,
+  setInvFilter, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
+  addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
+  clients, waTemplates, statement, record, clientForm, delClient, saveClient,
+  itemForm, delService, saveItem, pageForm, savePage,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   board, printBoard, logoPNG, chip, ask, history_, openChat, delChat, newChat, applyBrand, useIdentity,
   exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand,
