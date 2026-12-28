@@ -9,7 +9,7 @@ import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './v
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
 import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
 import { quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
-import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent } from './views/whatsapp.js';
+import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec } from './views/whatsapp.js';
 
 const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView];
 
@@ -224,7 +224,7 @@ Object.assign(window, {
   siteLinkModal, exportBackup, plans, bizForm, saveBiz,
   settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
   quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal,
-  saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent
+  saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec
 });
 
 (async () => {

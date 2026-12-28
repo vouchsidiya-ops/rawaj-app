@@ -95,7 +95,9 @@ export function bizForm() {
 export function saveBiz(e) {
   e.preventDefault();
   const x = Object.fromEntries(new FormData(e.target));
-  if (S.BZ && S.BZ._wa_training) x._wa_training = S.BZ._wa_training;
+  for (const [k, v] of Object.entries(S.BZ || {})) {
+    if (k.startsWith('_')) x[k] = v;
+  }
   run(async () => {
     if (S.DEMO) {
       S.BZ = x;

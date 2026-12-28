@@ -2178,6 +2178,86 @@ dialog::backdrop {
   box-shadow: 0 8px 20px rgba(11, 58, 70, 0.12);
 }
 
+/* QR Ban-Risk Warning & Safe Meta Card */
+.qr-risk-box {
+  text-align: start;
+  background: linear-gradient(135deg, rgba(245, 166, 35, 0.14), rgba(217, 45, 32, 0.1));
+  border: 1.5px solid rgba(217, 45, 32, 0.35);
+  border-radius: 16px;
+  padding: 12px 14px;
+  margin: 10px 0 12px;
+}
+
+.qr-risk-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--bad);
+  font-size: 14.5px;
+  margin-bottom: 5px;
+}
+
+.qr-risk-box p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.qr-risk-box button {
+  width: 100%;
+  white-space: normal;
+  height: auto;
+  line-height: 1.45;
+  padding: 9px 12px;
+}
+
+.qr-safe-box {
+  background: var(--ok-bg);
+  border: 1px solid color-mix(in srgb, var(--ok) 40%, var(--line));
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+/* Voice Note Mic Button */
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--surface-2);
+  color: var(--pri);
+  border: 1.5px solid color-mix(in srgb, var(--pri) 35%, var(--line));
+  border-radius: 13px;
+  padding: 9px 13px;
+  min-height: 42px;
+  font-weight: 700;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.15s ease;
+}
+
+.mic-btn.icon-only {
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+  font-size: 18px;
+}
+
+.mic-btn.rec {
+  background: var(--bad);
+  color: #fff;
+  border-color: var(--bad);
+  animation: micPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes micPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(217, 45, 32, 0.45); }
+  50% { box-shadow: 0 0 0 9px rgba(217, 45, 32, 0); }
+}
+
 /* Print */
 @media print {
   .sidebar, .topbar, .mobile-nav, .noprint, .demo-banner {

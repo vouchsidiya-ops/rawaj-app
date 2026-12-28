@@ -1,21 +1,23 @@
 import { S, isPro, clientName, clientWa, get as getInv, load } from '../state.js';
 import { esc, f, day, toast, apiUrl, getApiBase, setApiBase, formatChatHTML, waNum } from '../utils.js';
-import { LIMITS, showUpgrade, proTrialUsed, proTrialLeft, consumeProTrial, upgradeWaLink } from '../plans.js';
+import { LIMITS, TRIAL_MS, showUpgrade, getTrialStatus, proTrialLabel, hasProTrial, consumeProTrial, upgradeWaLink } from '../plans.js';
 
 const SIM_CHIPS = [
   'السلام عليكم، ما هي خدماتكم وأسعاركم؟',
   'أريد طلب تصوير منتجات احترافي',
-  'أرسل لي الفاتورة صورة وPDF'
+  'أرسل لي الفاتورة صورة وPDF',
+  'كيف الجو اليوم في نواكشوط؟'
 ];
 
 const TRAIN_CHIPS = [
-  'إذا سأل الزبون عن التوصيل قل له التوصيل متوفر داخل نواكشوط خلال ساعتين',
+  'التوصيل متوفر داخل نواكشوط خلال ساعتين ومجاني فوق 10 آلاف أوقية',
   'أوقات العمل يوميًا من 9 صباحًا حتى 10 مساءً',
-  'نقبل الدفع عبر بنكيلي وسداد، وعند إتمام الطلب أرسل الفاتورة فورًا',
-  'تحدث بأسلوب ودود ومختصر ولا تكرر نفس الإجابة'
+  'إذا سألك الزبون عن شيء خارج الموضوع أجب بلطف وذكاء ثم عرّفه بخدماتنا',
+  'نقبل الدفع عبر بنكيلي وسداد، وعند أي طلب أرسل الفاتورة فورًا'
 ];
 
 let QR_POLL = null;
+const WA_REC = { active: false, mode: null, recorder: null, stream: null, chunks: [] };
 
 function trainStorageKey() {
   return `rawaj_wa_training_${S.WS || 'demo'}`;
@@ -215,7 +217,7 @@ export async function loadWhatsApp() {
     S.WA.loaded = true;
   }
 
-  if (S.WA.server_online && (isPro() || proTrialLeft() > 0)) {
+  if (S.WA.server_online && (isPro() || hasProTrial())) {
     try {
       const { data: { session } } = await S.db.auth.getSession();
       const authHeaders = { Authorization: `Bearer ${session?.access_token || ''}` };
@@ -273,9 +275,10 @@ async function fetchQrStart(bodyPayload) {
 
 export async function startWaQr(force = false) {
   if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من الإدارة');
-  if (!isPro() && proTrialLeft() <= 0) {
-    return showUpgrade('انتهت التجربة المجانية لوكيل واتساب (2/2)', 'جربت وكيل واتساب مرتين مجانًا. ارتقِ إلى PRO الآن لربط دائم + 40 رسالة شهريًا!');
+  if (!isPro() && !hasProTrial()) {
+    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'مضى يومان (48 ساعة) على تجربتك المجانية وتم سحب صلاحيات PRO تلقائيًا. اشترك في PRO للاستمرار!');
   }
+  if (!isPro()) consumeProTrial('وكيل واتساب');
 
   if (S.DEMO) {
     S.WA.connection_mode = 'qr';
@@ -322,9 +325,10 @@ export async function startWaQr(force = false) {
 export async function startWaPairing(e) {
   e.preventDefault();
   if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من الإدارة');
-  if (!isPro() && proTrialLeft() <= 0) {
-    return showUpgrade('انتهت التجربة المجانية لوكيل واتساب (2/2)', 'جربت وكيل واتساب مرتين مجانًا. ارتقِ إلى PRO الآن لربط دائم + 40 رسالة شهريًا!');
+  if (!isPro() && !hasProTrial()) {
+    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'مضى يومان (48 ساعة) على تجربتك المجانية وتم سحب صلاحيات PRO تلقائيًا. اشترك في PRO للاستمرار!');
   }
+  if (!isPro()) consumeProTrial('وكيل واتساب');
   const phone = e.target.pair_phone.value.trim();
   if (!phone) return;
 
@@ -399,9 +403,10 @@ function beginQrPoll() {
 
 export function demoCompleteQr() {
   if (!S.DEMO && S.WA.server_online) return;
-  if (!isPro() && proTrialLeft() <= 0) {
-    return showUpgrade('انتهت التجربة المجانية (2/2)', 'ارتقِ لباقة PRO لربط واتساب بشكل دائم + 40 رسالة شهريًا.');
+  if (!isPro() && !hasProTrial()) {
+    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
   }
+  if (!isPro()) consumeProTrial('وكيل واتساب');
   S.WA.qr_status = 'connected';
   S.WA.qr_connected = true;
   S.WA.qr_data_url = null;
@@ -448,18 +453,17 @@ export async function disconnectWaQr() {
 
 export function whatsappView() {
   const isTrialMode = !isPro();
-  const trialUsed = isTrialMode ? proTrialUsed() : 0;
-  const trialLeft = isTrialMode ? proTrialLeft() : Infinity;
-  const trialExpired = isTrialMode && trialLeft <= 0;
+  const trialSt = isTrialMode ? getTrialStatus() : null;
+  const trialExpired = isTrialMode && Boolean(trialSt?.expired);
 
   if (trialExpired) {
-    const upgLink = upgradeWaLink('فتح وكيل واتساب الذكي (40 رسالة/شهر) بعد انتهاء التجربة المجانية');
+    const upgLink = upgradeWaLink('فتح وكيل واتساب الذكي بعد انتهاء التجربة المجانية (يومان)');
     return `
       <section class="app-hero" style="margin-bottom:14px">
         <div>
-          <span class="pro-pill lg">انتهت تجربتك المجانية (2 / 2)</span>
-          <h2 style="margin-top:8px">أعجبك وكيل واتساب الذكي؟</h2>
-          <p>لقد استهلكت محاولتيك المجانيتين (<strong>2 من 2</strong>) لتجربة باقة PRO. ارتقِ الآن لربط واتساب محلك بشكل دائم بـ <strong>رمز QR</strong> أو <strong>Meta API</strong> مع 40 رسالة ذكية شهريًا!</p>
+          <span class="pro-pill lg">انتهت التجربة المجانية (يومان)</span>
+          <h2 style="margin-top:8px">تم سحب صلاحيات PRO تلقائيًا</h2>
+          <p>انتهت مدة تجربتك المجانية (<strong>يومان / 48 ساعة</strong>) وتم إيقاف وكيل واتساب تلقائيًا. اشترك في <strong>PRO</strong> الآن لربط دائم عبر <strong>ميتا الرسمي</strong> أو <strong>QR</strong> مع دعم الفويس أوفر والفواتير!</p>
           <div class="row-start">
             <a class="btn acc" target="_blank" rel="noopener" href="${esc(upgLink)}">اشترك في PRO الآن عبر واتساب</a>
             ${S.DEMO ? '<button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="toggleDemoPlan(\'pro\')">تفعيل PRO في المعاينة</button>' : ''}
@@ -474,12 +478,12 @@ export function whatsappView() {
 
       <div class="grid">
         <div class="card">
-          <strong>📱 ربط دائم برمز QR (جهاز مصاحب)</strong>
-          <p class="mut" style="margin:6px 0 0">امسح الرمز أو أدخل كود 8 أرقام بدون قيود التجربة.</p>
+          <strong>🎙️ يسمع الفويس أوفر ويرد بذكاء</strong>
+          <p class="mut" style="margin:6px 0 0">يفهم رسائل الزبائن الصوتية وتدرّبه أنت أيضًا بصوتك بدون أي قوالب.</p>
         </div>
         <div class="card">
-          <strong>💬 40 رسالة ذكية كل شهر</strong>
-          <p class="mut" style="margin:6px 0 0">يرد بالعربية بأسعارك الحقيقية وينشئ الفواتير تلقائيًا أو بموافقتك.</p>
+          <strong>🧾 يرسل الفواتير صورة وPDF</strong>
+          <p class="mut" style="margin:6px 0 0">يرد بأسعارك الحقيقية ويرسل الفاتورة للزبون تلقائيًا أو بموافقتك.</p>
         </div>
       </div>
     `;
@@ -490,9 +494,11 @@ export function whatsappView() {
   const training = getWaTraining();
   const trainChat = Array.isArray(waCfg.train_chat) ? waCfg.train_chat : [];
   const connMode = waCfg.connection_mode || 'qr';
-  const used = isTrialMode ? trialUsed : Number(waCfg.monthly_used || 0);
-  const limit = isTrialMode ? LIMITS.proTrialMax : Number(waCfg.monthly_limit || 40);
-  const pct = Math.min(100, Math.round((used / limit) * 100));
+  const used = Number(waCfg.monthly_used || 0);
+  const limit = Number(waCfg.monthly_limit || 40);
+  const pct = isTrialMode
+    ? (trialSt?.started ? Math.min(100, Math.max(4, Math.round(((TRIAL_MS - trialSt.remainingMs) / TRIAL_MS) * 100))) : 0)
+    : Math.min(100, Math.round((used / limit) * 100));
   const liveOrigin = getApiBase() || location.origin;
   const webhookUrl = `${liveOrigin}/api/whatsapp/webhook`;
   const isLiveServer = S.DEMO || waCfg.server_online || hasConfiguredBackend();
@@ -501,24 +507,26 @@ export function whatsappView() {
   const statusBadge = !waCfg.admin_enabled
     ? '<span class="tag overdue">موقوف من إدارة رَواج</span>'
     : isTrialMode
-      ? `<span class="pro-pill">تجربة مجانية: ${used}/${limit}</span>`
+      ? `<span class="pro-pill">${esc(proTrialLabel())}</span>`
       : waCfg.shop_enabled && (isConnected || S.DEMO)
         ? '<span class="tag paid">شغّال ويرد على الزبائن ✓</span>'
         : '<span class="tag draft">غير مربوط / متوقف</span>';
 
   const mediaMode = training.invoice_media || 'image';
+  const isRecTrain = WA_REC.active && WA_REC.mode === 'train';
+  const isRecSim = WA_REC.active && WA_REC.mode === 'sim';
 
   const connectSection = `
     <div class="card mt-2">
       <div class="row">
-        <strong>${isTrialMode ? 'رصيد التجربة المجانية للوكيل' : 'الاستهلاك الشهري للوكيل'}</strong>
-        <strong class="${used >= limit ? 'overdue' : 'paid'}">${used} / ${limit} ${isTrialMode ? 'تجربة' : 'رسالة'}</strong>
+        <strong>${isTrialMode ? 'مدة التجربة المجانية (يومان)' : 'الاستهلاك الشهري للوكيل'}</strong>
+        <strong class="${!isTrialMode && used >= limit ? 'overdue' : 'paid'}">${isTrialMode ? esc(proTrialLabel()) : `${used} / ${limit} رسالة`}</strong>
       </div>
       <div class="bar-wrap" style="margin-bottom:4px">
-        <div class="bar"><i style="width:${pct}%;${used >= limit ? 'background:var(--bad)' : ''}"></i></div>
+        <div class="bar"><i style="width:${pct}%;${!isTrialMode && used >= limit ? 'background:var(--bad)' : ''}"></i></div>
         <span class="bar-pct">${pct}%</span>
       </div>
-      <div class="mut">${isTrialMode ? 'بعد انتهاء التجربتين المجانيتين (2/2)، يمكنك الاشتراك في PRO للحصول على 40 رسالة كل شهر.' : `يتجدد الحد تلقائيًا بداية كل شهر ميلادي (${limit} رسالة/شهر).`}</div>
+      <div class="mut">${isTrialMode ? 'التجربة المجانية تمنحك كل مزايا PRO لمدة يومين كاملين (48 ساعة)، وبعدها تُسحب الصلاحيات تلقائيًا.' : `يتجدد الحد تلقائيًا بداية كل شهر ميلادي (${limit} رسالة/شهر).`}</div>
     </div>
 
     <div class="card mt-2">
@@ -540,7 +548,7 @@ export function whatsappView() {
       <div class="row mt-2" style="padding-top:10px;border-top:1px solid var(--line)">
         <div>
           <strong>حالة الوكيل لمتجرك</strong>
-          <div class="mut">${waCfg.shop_enabled ? 'الوكيل نشط ويرد على رسائل واتساب' : 'الوكيل متوقف حاليًا'}</div>
+          <div class="mut">${waCfg.shop_enabled ? 'الوكيل نشط ويرد على الرسائل النصية والفويس أوفر 🎙️' : 'الوكيل متوقف حاليًا'}</div>
         </div>
         <button type="button" class="sm ${waCfg.shop_enabled ? 'danger' : 'p'}" onclick="toggleWaShop()">${waCfg.shop_enabled ? 'إيقاف الوكيل' : 'تشغيل الوكيل'}</button>
       </div>
@@ -552,18 +560,27 @@ export function whatsappView() {
         ${!S.DEMO ? `<span class="tag ${waCfg.server_online ? 'paid' : 'unpaid'}">${waCfg.server_online ? 'متصل ✓' : 'جاهز ⚡'}</span>` : ''}
       </div>
       <div class="seg-tabs" id="waConnTabs">
-        <button type="button" class="${connMode === 'qr' ? 'on' : ''}" onclick="setWaConnMode('qr')">رمز QR (الأسهل)</button>
-        <button type="button" class="${connMode === 'cloud_api' ? 'on' : ''}" onclick="setWaConnMode('cloud_api')">ربط Meta الرسمي</button>
+        <button type="button" class="${connMode === 'qr' ? 'on' : ''}" onclick="setWaConnMode('qr')">رمز QR (سريع)</button>
+        <button type="button" class="${connMode === 'cloud_api' ? 'on' : ''}" onclick="setWaConnMode('cloud_api')">ربط ميتا الرسمي ✓</button>
       </div>
 
       ${connMode === 'qr' ? `
+        <div class="qr-risk-box" role="alert">
+          <div class="qr-risk-head">
+            <span>⚠️</span>
+            <strong>تنبيه مهم: خطورة الحظر عند الربط برمز QR</strong>
+          </div>
+          <p>الربط عبر رمز QR غير رسمي من واتساب؛ وقد يعرّض رقمك أحيانًا للتقييد أو الحظر إذا كانت الرسائل كثيرة أو متتالية. <strong>لحماية رقم متجرك الأساسي، الأفضل لك استخدام الربط الرسمي من ميتا (Meta)</strong> لأنه معتمد وآمن 100% بدون خطر حظر.</p>
+          <button type="button" class="sm acc" onclick="setWaConnMode('cloud_api')">الانتقال للربط الرسمي من ميتا ‹</button>
+        </div>
+
         <div class="qr-stage">
           ${waCfg.qr_connected ? `
             <div class="qr-connected-box">
               <div class="tile-3d sm"><img src="assets/ico-whatsapp.jpg" alt=""></div>
               <div>
                 <strong class="paid" style="font-size:16px">واتساب مرتبط بنجاح ✓</strong>
-                <div class="mut">الرقم المتصل: <bdi>${esc(waCfg.display_phone || 'رقم متجرك')}</bdi></div>
+                <div class="mut">الرقم المتصل: <bdi>${esc(waCfg.display_phone || 'رقم متجرك')}</bdi> · يسمع الفويس أوفر 🎙️</div>
               </div>
             </div>
             <div class="row-start mt-2" style="justify-content:center">
@@ -632,8 +649,12 @@ export function whatsappView() {
         </div>
       ` : `
         <div class="mt-1">
-          <div class="row">
-            <span class="mut">رابط الاستقبال لإعدادات Meta:</span>
+          <div class="qr-safe-box">
+            <strong>🛡️ الربط الرسمي من ميتا (Meta Cloud API) — موصى به</strong>
+            <div class="mut" style="margin-top:3px">معتمد رسميًا من واتساب وميتا بدون خطر حظر رقمك، ويدعم سماع الفويس أوفر والرد التلقائي على مدار الساعة.</div>
+          </div>
+          <div class="row mt-1">
+            <span class="mut">رابط الاستقبال لإعدادات ميتا:</span>
             <span class="tag ${waCfg.has_token ? 'paid' : 'draft'}">${waCfg.has_token ? 'محفوظ 🔒' : 'غير مربوط'}</span>
           </div>
           <div class="row mt-1" style="background:var(--surface-2);padding:8px 10px;border-radius:12px;margin-bottom:10px">
@@ -641,29 +662,31 @@ export function whatsappView() {
             <button type="button" class="sm" onclick="navigator.clipboard.writeText('${esc(webhookUrl)}');toast('تم النسخ ✓')">نسخ</button>
           </div>
           <form onsubmit="saveWaConfig(event)">
-            <label>معرّف رقم واتساب (Phone Number ID)
+            <label>معرّف رقم واتساب من ميتا (Phone Number ID)
               <input name="phone_number_id" dir="ltr" inputmode="numeric" value="${esc(waCfg.phone_number_id || '')}" placeholder="مثال: 109876543210987">
             </label>
             <label>رقم واتساب المحل
               <input name="display_phone" dir="ltr" inputmode="tel" value="${esc(waCfg.display_phone || S.BZ.phone || '')}" placeholder="22227690914">
             </label>
-            <label>رمز الوصول (Meta Access Token)
+            <label>رمز الوصول الرسمي (Meta Access Token)
               <input name="access_token" type="password" dir="ltr" autocomplete="off" placeholder="${waCfg.has_token ? '•••••••• (محفوظ)' : 'الصق الرمز هنا'}">
             </label>
             <label>ترحيب المتجر (اختياري)
               <textarea name="greeting" rows="2" maxlength="400" placeholder="مثال: نعمل يوميًا من 9 صباحًا حتى 10 مساءً">${esc(waCfg.greeting || '')}</textarea>
             </label>
-            <button class="p mt-1" style="width:100%">حفظ الإعدادات</button>
+            <button class="p mt-1" style="width:100%">حفظ الربط الرسمي</button>
           </form>
         </div>
       `}
     </div>
   `;
 
+  const savedNotesCount = training.rules.length + (training.instructions ? training.instructions.split('\n').filter(Boolean).length : 0);
+
   const trainSection = `
     <div class="card mt-2">
-      <strong>🧠 تحدّث مع وكيلك ودرّبه على الرد على الزبائن</strong>
-      <p class="mut" style="margin:4px 0 10px">اكتب له بكلامك العادي ماذا يقول للزبائن (عن التوصيل، ساعات العمل، الدفع، العروض…) وسيحفظه ويرد به تلقائيًا:</p>
+      <strong>🧠 تحدّث مع وكيلك أو أرسل له فويس أوفر (بدون أي قوالب)</strong>
+      <p class="mut" style="margin:4px 0 10px">تكلّم معه بحرّية بالكتابة أو بالصوت 🎙️ كأنه مساعد ذكي يعمل معك — أخبره عن متجرك وأسلوبك وسيحفظ كل شيء فورًا ويجيب حتى على الأسئلة خارج الموضوع بلطف وذكاء:</p>
 
       <div id="waTrainLog">
         ${trainChat.length
@@ -673,69 +696,60 @@ export function whatsappView() {
                 ${m.role === 'user' ? `<div class="msg-txt">${esc(m.content)}</div>` : formatChatHTML(m.content)}
               </div>
             `).join('')
-          : '<div class="msg">أهلًا! أنا وكيلك على واتساب 👋 قل لي مثلًا: «إذا سأل الزبون عن التوصيل قل له التوصيل مجاني داخل نواكشوط»، وسأحفظها وأجيب بها كل زبون!</div>'
+          : '<div class="msg">أهلًا بك! أنا وكيلك الذكي على واتساب 👋 كلّمني بحرّية أو اضغط زر المايك 🎙️ وأرسل لي فويس أوفر — اشرح لي كيف تحب أن أتعامل مع زبائنك، وماذا أقول عن التوصيل والأسعار وحتى لو سأل الزبون عن موضوع خارج المتجر!</div>'
         }
-        ${waCfg.train_wait ? '<div class="msg msg-wait">جارٍ حفظ التدريب وتحديث ذاكرة الوكيل…</div>' : ''}
+        ${waCfg.train_wait ? '<div class="msg msg-wait">جارٍ الاستماع والفهم وتحديث ذاكرة الوكيل…</div>' : ''}
       </div>
 
       <div class="chips">${TRAIN_CHIPS.map((c, i) => `<button type="button" onclick="pickWaTrainChip(${i})">${esc(c)}</button>`).join('')}</div>
       <form onsubmit="sendWaTrain(event)" class="mt-1">
-        <textarea id="waTrainInput" name="tmsg" rows="2" required maxlength="800" placeholder="مثال: إذا سأل الزبون عن التوصيل قل له نوصل خلال ساعتين داخل نواكشوط"></textarea>
-        <div class="row-start mt-1">
-          <button class="p" ${waCfg.train_wait ? 'disabled' : ''}>علّم الوكيل الآن</button>
+        <textarea id="waTrainInput" name="tmsg" rows="2" required maxlength="1000" placeholder="اكتب كلامك العادي لوكيلك أو اضغط 🎙️ لتسجيل فويس أوفر…"></textarea>
+        <div class="row-start mt-1" style="flex-wrap:wrap">
+          <button type="button" id="waTrainMicBtn" class="mic-btn ${isRecTrain ? 'rec' : ''}" onclick="toggleWaVoiceRec('train')" ${waCfg.train_wait ? 'disabled' : ''}>
+            ${isRecTrain ? '⏹ إيقاف وإرسال الصوت' : '🎙️ سجّل فويس أوفر'}
+          </button>
+          <button class="p" ${waCfg.train_wait || isRecTrain ? 'disabled' : ''}>أرسل لوكيلك</button>
           <button type="button" class="sm" onclick="setWaSubtab('test')">جرّب ردوده الآن ‹</button>
         </div>
       </form>
     </div>
 
-    <div class="card mt-2">
-      <div class="row">
-        <strong>الإجابات التي تعلّمها الوكيل (${training.rules.length})</strong>
-      </div>
-      ${training.rules.length
-        ? training.rules.map((r, i) => `
-            <div class="train-rule-card">
-              <div>
-                <div><strong>عندما يسأل الزبون عن:</strong> ${esc(r.q || 'سؤال عام')}</div>
-                <div class="mut" style="margin-top:3px"><strong>يرد الوكيل:</strong> ${esc(r.a)}</div>
+    <details class="card mt-2 extra-opts">
+      <summary style="font-weight:800;cursor:pointer">🗂️ عرض أو تعديل ذاكرة الوكيل المحفوظة (${savedNotesCount})</summary>
+      <div class="mt-2">
+        ${training.rules.length
+          ? training.rules.map((r, i) => `
+              <div class="train-rule-card">
+                <div>
+                  <div><strong>الموضوع:</strong> ${esc(r.q || 'ملاحظة عامة')}</div>
+                  <div class="mut" style="margin-top:3px"><strong>ما حفظه الوكيل:</strong> ${esc(r.a)}</div>
+                </div>
+                <button type="button" class="sm danger" onclick="delWaRule(${i})">حذف</button>
               </div>
-              <button type="button" class="sm danger" onclick="delWaRule(${i})">حذف</button>
-            </div>
-          `).join('')
-        : '<p class="mut" style="margin:6px 0 0">لم تُضف إجابات مخصصة بعد. درّبه من المحادثة أعلاه أو أضف سؤالًا وجوابًا أدناه.</p>'
-      }
+            `).join('')
+          : '<p class="mut" style="margin:4px 0">أي شيء تخبره به في المحادثة أو بالفويس أوفر سيُحفظ هنا تلقائيًا.</p>'
+        }
 
-      <details class="extra-opts mt-2">
-        <summary>+ أضف سؤالًا وجوابًا يدويًا</summary>
-        <form onsubmit="addWaRuleForm(event)" class="mt-1">
-          <label>عندما يسأل الزبون عن:
-            <input name="rq" required maxlength="200" placeholder="مثال: التوصيل، الموقع، الضمان، السعر...">
+        <form onsubmit="saveWaInstructions(event)" class="mt-2" style="padding-top:10px;border-top:1px solid var(--line)">
+          <label style="margin:0"><strong>ذاكرة الوكيل وتعليماته الحرة</strong>
+            <textarea name="instr" rows="3" maxlength="3000" placeholder="تُضاف هنا تلقائيًا كل توجيهاتك الصوتية والنصية ويمكنك تعديلها بحرية…">${esc(training.instructions || '')}</textarea>
           </label>
-          <label>يرد الوكيل بـ:
-            <textarea name="ra" rows="2" required maxlength="500" placeholder="اكتب الإجابة التي تريدها بالضبط"></textarea>
-          </label>
-          <button class="acc sm mt-1" style="width:100%">حفظ السؤال والجواب</button>
+          <button class="p sm mt-1">حفظ التعديلات</button>
         </form>
-      </details>
-
-      <form onsubmit="saveWaInstructions(event)" class="mt-2" style="padding-top:10px;border-top:1px solid var(--line)">
-        <label style="margin:0"><strong>تعليمات عامة لوكيلك (أسلوب الكلام ومعلومات المتجر)</strong>
-          <textarea name="instr" rows="3" maxlength="1500" placeholder="مثال: اسم متجرنا... نعمل من 9 إلى 10... أسلوبك محترم ومختصر...">${esc(training.instructions || '')}</textarea>
-        </label>
-        <button class="p sm mt-1">حفظ التعليمات العامة</button>
-      </form>
-    </div>
+      </div>
+    </details>
   `;
 
   const testSection = `
     <div class="card mt-2">
-      <strong>جرّب ردود وكيلك الآن (محاكاة حية)</strong>
-      <p class="mut" style="margin:4px 0 8px">تحدّث وكأنك زبون لتجربة الإجابات التي درّبت الوكيل عليها، ومعاينة صورة الفاتورة وملف PDF:</p>
+      <strong>جرّب ردود وكيلك الآن (نص أو فويس أوفر 🎙️)</strong>
+      <p class="mut" style="margin:4px 0 8px">الوكيل يسمع رسائل الزبائن الصوتية على واتساب تلقائيًا، ويرد بذكاء حتى على الأسئلة خارج الموضوع. جرّبه هنا كزبون:</p>
       <div class="chips">${getSimChips().map((c, i) => `<button type="button" onclick="pickWaSimChip(${i})">${esc(c)}</button>`).join('')}</div>
       <form onsubmit="runWaSim(event)" class="mt-1">
-        <div class="row" style="gap:8px;flex-wrap:nowrap">
-          <input id="waSimInput" name="msg" required maxlength="500" placeholder="اكتب رسالة زبون (مثال: أريد طلب ${esc(S.P[0]?.name || 'خدمة')})" style="flex:1;min-width:0">
-          <button class="acc" id="waSimBtn">إرسال</button>
+        <div class="row" style="gap:6px;flex-wrap:nowrap">
+          <button type="button" id="waSimMicBtn" class="mic-btn icon-only ${isRecSim ? 'rec' : ''}" title="سجّل رسالة صوتية كزبون" onclick="toggleWaVoiceRec('sim')">${isRecSim ? '⏹' : '🎙️'}</button>
+          <input id="waSimInput" name="msg" required maxlength="500" placeholder="${isRecSim ? 'جارٍ التسجيل… اضغط ⏹ للإرسال' : `اكتب رسالة زبون (مثال: أريد طلب ${esc(S.P[0]?.name || 'خدمة')})`}" style="flex:1;min-width:0">
+          <button class="acc" id="waSimBtn" ${isRecSim ? 'disabled' : ''}>إرسال</button>
         </div>
       </form>
       <div id="waChatLog" class="mt-2">
@@ -755,7 +769,7 @@ export function whatsappView() {
                 ` : ''}
               </div>
             `).join('')
-          : '<p class="mut" style="margin:6px 0 0">ستظهر هنا محادثات وكيل واتساب وصور الفواتير وملفات PDF التي يرسلها.</p>'
+          : '<p class="mut" style="margin:6px 0 0">ستظهر هنا محادثات وكيل واتساب (النصية والصوتية) وصور الفواتير وملفات PDF التي يرسلها.</p>'
         }
       </div>
     </div>
@@ -789,7 +803,7 @@ export function whatsappView() {
         <div class="tile-3d"><img src="assets/ico-whatsapp.jpg" alt=""></div>
         <div>
           <h2 style="margin:0">وكيل واتساب الذكي</h2>
-          <div class="mut">يرد كما درّبته (${training.rules.length} إجابة محفوظة) ويرسل الفواتير صورة وPDF</div>
+          <div class="mut">يسمع الفويس أوفر 🎙️، يرد بحرّية بدون قوالب، ويرسل الفواتير صورة وPDF</div>
         </div>
       </div>
       ${statusBadge}
@@ -798,7 +812,7 @@ export function whatsappView() {
     ${isTrialMode ? `
       <div class="trial-pill-bar mt-2">
         <div class="row" style="gap:8px">
-          <span>🎁 <strong>تجربة مجانية لباقة PRO (مرتان فقط):</strong> متبقي لك <strong>${trialLeft} من ${LIMITS.proTrialMax}</strong>!</span>
+          <span>🎁 <strong>تجربة مجانية لمدة يومين:</strong> ${esc(proTrialLabel())} (تُسحب تلقائيًا بعدها)</span>
           <button type="button" class="sm acc" onclick="plans()">ترقية لـ PRO</button>
         </div>
       </div>
@@ -820,7 +834,8 @@ function getSimChips() {
   return [
     SIM_CHIPS[0],
     S.P[0]?.name ? `أريد طلب ${S.P[0].name}` : SIM_CHIPS[1],
-    S.P[1]?.name ? `أريد 2 من ${S.P[1].name}` : SIM_CHIPS[2]
+    SIM_CHIPS[2],
+    SIM_CHIPS[3]
   ];
 }
 
@@ -882,9 +897,10 @@ export async function toggleWaShop() {
 
 export async function saveWaConfig(e) {
   e.preventDefault();
-  if (!isPro() && proTrialLeft() <= 0) {
-    return showUpgrade('انتهت التجربة المجانية لوكيل واتساب (2/2)', 'ارتقِ لباقة PRO لربط دائم و40 رسالة شهريًا.');
+  if (!isPro() && !hasProTrial()) {
+    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
   }
+  if (!isPro()) consumeProTrial('وكيل واتساب');
   const x = Object.fromEntries(new FormData(e.target));
   if (S.DEMO) {
     S.WA.connection_mode = 'cloud_api';
@@ -894,7 +910,7 @@ export async function saveWaConfig(e) {
     S.WA.greeting = x.greeting.trim();
     S.WA.shop_enabled = true;
     window.render();
-    toast('تم حفظ إعدادات Meta المشفّرة (معاينة)');
+    toast('تم حفظ إعدادات ميتا الرسمية المشفّرة (معاينة)');
     return;
   }
 
@@ -917,9 +933,9 @@ export async function saveWaConfig(e) {
       })
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'اربط رابط خادم رَواج الحي (Cloud Run أو Render) أولًا لحفظ الرمز المشفّر بأمان.');
+    if (!resp.ok) throw new Error(data.error || 'تعذر حفظ إعدادات ميتا على الخادم.');
     await loadWhatsApp();
-    toast('تم حفظ وربط رقم واتساب المشفّر بنجاح 🔒');
+    toast('تم حفظ وربط رقم واتساب الرسمي من ميتا بنجاح 🔒');
   } catch (err) {
     toast(err.message || 'تعذر الاتصال بالخادم');
   }
@@ -1037,11 +1053,23 @@ function localCatalogSimulate(msg) {
       png_data_url: tr.invoice_media !== 'none' ? demoInvoiceSvgUrl(inv) : null
     };
   }
-  const cat = S.P.length
-    ? S.P.map(s => `• ${s.name}: **${f(s.price)}**`).join('\n')
-    : 'لم تُضف خدمات بعد في قسم «الخدمات والمنتجات». أضف خدماتك وسيرد بها الوكيل فورًا!';
+
+  // 4. Asking about catalog / prices / services
+  if (/(خدمات|منتجات|اسعار|سعر|بكم|كم|قائمه|كتالوج|تبيع|عرض|السلام|مرحبا|هلا|اهلا)/.test(nMsg)) {
+    const cat = S.P.length
+      ? S.P.map(s => `• ${s.name}: **${f(s.price)}**`).join('\n')
+      : 'لم تُضف خدمات بعد في قسم «الخدمات والمنتجات». أضف خدماتك وسيرد بها الوكيل فورًا!';
+    return {
+      reply: `أهلًا بك في **${S.BIZ}**!\nخدماتنا وأسعارنا الحقيقية المعتمدة:\n${cat}\nأرسل «أريد طلب ...» وسأجهّز فاتورتك فورًا.`,
+      invoice: null,
+      matched: [],
+      png_data_url: null
+    };
+  }
+
+  // 5. Polite, human off-topic response (no rigid template!)
   return {
-    reply: `أهلًا بك في **${S.BIZ}**!\nخدماتنا وأسعارنا الحقيقية المعتمدة:\n${cat}\nأرسل «أريد طلب ...» وسأجهّز فاتورتك فورًا.`,
+    reply: `شكرًا لسؤالك الجميل! 😊 بالنسبة لـ «${msg.slice(0, 60)}»، أنا في الأساس مساعد متجر **${S.BIZ}** المختص بخدماتنا وطلباتكم، لكن يسعدني دائمًا مساعدتك. إذا احتجت معرفة أسعارنا أو طلب أي خدمة أخبرني وسأكون في خدمتك فورًا!`,
     invoice: null,
     matched: [],
     png_data_url: null
@@ -1095,9 +1123,9 @@ export async function runWaSim(e) {
   if (!S.WA.admin_enabled) return toast('الوكيل موقوف لهذا الحساب من الإدارة');
 
   if (!isPro()) {
-    if (proTrialLeft() <= 0) {
+    if (!hasProTrial()) {
       window.render();
-      return showUpgrade('انتهت التجربة المجانية لوكيل واتساب (2/2)', 'استهلكت تجربتيك المجانيتين (2/2). ارتقِ الآن لـ PRO واحصل على 40 رسالة كل شهر!');
+      return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
     }
   } else if ((S.WA.monthly_used || 0) >= (S.WA.monthly_limit || 40)) {
     return toast('وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.');
@@ -1163,7 +1191,7 @@ export async function runWaSim(e) {
       }
       if (resp.status === 403) {
         const errData = await resp.json().catch(() => ({}));
-        toast(errData.error || 'انتهت التجربة المجانية (2/2)');
+        toast(errData.error || 'انتهت التجربة المجانية (يومان)');
         window.render();
         return;
       }
@@ -1193,6 +1221,184 @@ export async function runWaSim(e) {
     toast(err.message || 'تعذر تشغيل المحاكاة');
   } finally {
     if (btn) btn.disabled = false;
+  }
+}
+
+/* ---------- Voice Note Recorder (Train Agent & Simulate Customer Voice) ---------- */
+function pickRecorderMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  for (const m of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']) {
+    try {
+      if (MediaRecorder.isTypeSupported(m)) return m;
+    } catch (_) {}
+  }
+  return '';
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const s = String(reader.result || '');
+      const idx = s.indexOf(',');
+      resolve(idx >= 0 ? s.slice(idx + 1) : s);
+    };
+    reader.onerror = () => reject(new Error('تعذر قراءة التسجيل الصوتي'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function submitRecordedVoice(mode, blob, mimeType) {
+  const cleanMime = String(mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+  if (S.DEMO || !S.WA.server_online) {
+    const demoText = mode === 'train'
+      ? 'التوصيل متوفر يوميًا داخل نواكشوط خلال ساعتين، وإذا سألك الزبون عن موضوع خارج المتجر أجب بلطف.'
+      : 'السلام عليكم، أريد معرفة أسعاركم وهل عندكم توصيل؟';
+    if (mode === 'train') {
+      const tr = getWaTraining();
+      tr.instructions = [tr.instructions, demoText].filter(Boolean).join('\n');
+      await persistWaTraining(tr);
+      S.WA.train_chat = Array.isArray(S.WA.train_chat) ? S.WA.train_chat : [];
+      S.WA.train_chat.push({ role: 'user', content: `🎙️ فويس أوفر: «${demoText}»` });
+      S.WA.train_chat.push({ role: 'assistant', content: 'سمعت فويس أوفر وفهمت كل شيء ✓ حفظته في ذاكرتي وسأرد به طبيعيًا على زبائنك!' });
+      toast('سمع الوكيل الفويس أوفر وحفظ التدريب (معاينة) ✓');
+    } else {
+      const res = localCatalogSimulate(demoText);
+      S.WA.messages = [
+        { direction: 'out', body: res.reply, png_data_url: res.png_data_url || null, customer_name: 'زبون واتساب', created_at: new Date().toISOString() },
+        { direction: 'in', body: `🎙️ فويس أوفر: «${demoText}»`, customer_name: 'زبون واتساب', created_at: new Date().toISOString() },
+        ...(S.WA.messages || [])
+      ];
+      toast('سمع الوكيل الرسالة الصوتية وردّ عليها (معاينة) ✓');
+    }
+    window.render();
+    return;
+  }
+
+  const audioBase64 = await blobToBase64(blob);
+  if (!audioBase64) return toast('التسجيل فارغ، حاول التحدث لفترة أطول قليلًا.');
+
+  if (mode === 'train') {
+    S.WA.train_wait = true;
+    window.render();
+    try {
+      const { data: { session } } = await S.db.auth.getSession();
+      const resp = await fetch(apiUrl('/api/whatsapp/train-voice'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+        body: JSON.stringify({
+          workspace_id: S.WS,
+          audio_base64: audioBase64,
+          mime_type: cleanMime,
+          history: (S.WA.train_chat || []).slice(-6)
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || 'تعذر سماع التسجيل الصوتي');
+      if (data.training) cacheTrainingLocal(data.training);
+      S.WA.train_chat = Array.isArray(S.WA.train_chat) ? S.WA.train_chat : [];
+      S.WA.train_chat.push({ role: 'user', content: `🎙️ فويس أوفر: «${data.transcript || '...'}»` });
+      S.WA.train_chat.push({ role: 'assistant', content: data.reply || 'سمعتك وحفظت ذلك ✓' });
+      if (!isPro()) consumeProTrial('وكيل واتساب');
+      toast('سمع الوكيل الفويس أوفر وحفظ توجيهاتك ✓');
+    } catch (err) {
+      toast(err.message || 'تعذر معالجة الفويس أوفر');
+    } finally {
+      S.WA.train_wait = false;
+      window.render();
+    }
+  } else {
+    toast('جارٍ سماع الفويس أوفر وتجهيز الرد…');
+    try {
+      const { data: { session } } = await S.db.auth.getSession();
+      const resp = await fetch(apiUrl('/api/whatsapp/simulate-voice'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+        body: JSON.stringify({
+          workspace_id: S.WS,
+          audio_base64: audioBase64,
+          mime_type: cleanMime
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || 'تعذر سماع التسجيل الصوتي');
+      S.WA.messages = [
+        { direction: 'out', body: data.reply, customer_name: 'تجربة صوتية', created_at: new Date().toISOString() },
+        { direction: 'in', body: `🎙️ فويس أوفر: «${data.transcript || '...'}»`, customer_name: 'زبون (صوت)', created_at: new Date().toISOString() },
+        ...(S.WA.messages || [])
+      ];
+      if (!isPro()) consumeProTrial('وكيل واتساب');
+      toast('سمع الوكيل الفويس أوفر وردّ عليه ✓');
+      window.render();
+    } catch (err) {
+      toast(err.message || 'تعذر معالجة الفويس أوفر');
+    }
+  }
+}
+
+export async function toggleWaVoiceRec(mode = 'train') {
+  if (!isPro() && !hasProTrial()) {
+    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
+  }
+
+  // Stop existing recording and submit
+  if (WA_REC.active) {
+    const rec = WA_REC.recorder;
+    WA_REC.active = false;
+    try {
+      if (rec && rec.state !== 'inactive') rec.stop();
+    } catch (_) {}
+    window.render();
+    return;
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    if (S.DEMO) {
+      return submitRecordedVoice(mode, new Blob(), 'audio/webm');
+    }
+    return toast('متصفحك لا يدعم التسجيل الصوتي المباشر، يمكنك الكتابة أو التحديث لمتصفح أحدث.');
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const preferredMime = pickRecorderMime();
+    const recorder = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+    WA_REC.active = true;
+    WA_REC.mode = mode;
+    WA_REC.recorder = recorder;
+    WA_REC.stream = stream;
+    WA_REC.chunks = [];
+
+    recorder.ondataavailable = ev => {
+      if (ev.data && ev.data.size > 0) WA_REC.chunks.push(ev.data);
+    };
+    recorder.onstop = async () => {
+      try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      const finalMime = recorder.mimeType || preferredMime || 'audio/webm';
+      const blob = new Blob(WA_REC.chunks, { type: finalMime });
+      WA_REC.chunks = [];
+      WA_REC.recorder = null;
+      WA_REC.stream = null;
+      WA_REC.active = false;
+      WA_REC.mode = null;
+      if (blob.size > 400) {
+        await submitRecordedVoice(mode, blob, finalMime);
+      } else {
+        toast('التسجيل قصير جدًا، اضغط المايك وتحدث بوضوح ثم اضغط إيقاف.');
+        window.render();
+      }
+    };
+
+    recorder.start();
+    window.render();
+    toast('🎙️ جارٍ التسجيل الآن… تكلّم بحرية ثم اضغط ⏹ للإرسال');
+  } catch (err) {
+    WA_REC.active = false;
+    WA_REC.mode = null;
+    if (S.DEMO) {
+      return submitRecordedVoice(mode, new Blob(), 'audio/webm');
+    }
+    toast('اسمح للتطبيق باستخدام الميكروفون من إعدادات المتصفح لتسجيل فويس أوفر.');
   }
 }
 
@@ -1227,6 +1433,9 @@ function localParseTraining(msg) {
 export async function sendWaTrain(e) {
   e.preventDefault();
   if (S.WA.train_wait) return;
+  if (!isPro() && !hasProTrial()) {
+    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
+  }
   const msg = e.target.tmsg.value.trim();
   if (!msg) return;
   e.target.tmsg.value = '';
@@ -1249,7 +1458,13 @@ export async function sendWaTrain(e) {
         const data = await resp.json();
         if (data.training) cacheTrainingLocal(data.training);
         S.WA.train_chat.push({ role: 'assistant', content: data.reply || 'فهمت وحفظت ذلك ✓' });
+        if (!isPro()) consumeProTrial('وكيل واتساب');
         toast('تعلّم الوكيل المعلومة الجديدة ✓');
+        return;
+      }
+      if (resp.status === 403) {
+        const errData = await resp.json().catch(() => ({}));
+        toast(errData.error || 'انتهت التجربة المجانية (يومان)');
         return;
       }
     }
@@ -1261,6 +1476,7 @@ export async function sendWaTrain(e) {
       tr.instructions = [tr.instructions, parsed.append_instruction].filter(Boolean).join('\n');
     }
     await persistWaTraining(tr);
+    if (!isPro()) consumeProTrial('وكيل واتساب');
     S.WA.train_chat.push({ role: 'assistant', content: parsed.reply });
     toast('تعلّم الوكيل المعلومة الجديدة ✓');
   } catch (err) {

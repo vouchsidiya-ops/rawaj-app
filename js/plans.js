@@ -1,49 +1,121 @@
 import { S, isPro } from './state.js';
 import { esc, ym, open_, toast } from './utils.js';
 
+export const TRIAL_DAYS = 2;
+export const TRIAL_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
+
 export const LIMITS = {
   invoicesPerMonth: 10,
   clients: 8,
   services: 6,
   itemsPerInvoice: 1,
   partialPaysPerInvoice: 1,
-  proTrialMax: 2
+  proTrialDays: TRIAL_DAYS,
+  proTrialMax: TRIAL_DAYS
 };
 
 let PENDING_TRIAL_CB = null;
 
-function trialKey() {
-  return `rawaj_pro_trial_${S.WS || 'default'}`;
+function trialStartKey() {
+  return `rawaj_pro_trial_start_${S.WS || 'default'}`;
+}
+
+export function getTrialStartIso() {
+  if (isPro()) return null;
+  if (S.BZ?._trial_revoked) return '1970-01-01T00:00:00.000Z';
+  const fromWs = typeof S.BZ?._trial_started_at === 'string' && S.BZ._trial_started_at ? S.BZ._trial_started_at : null;
+  const fromLocal = localStorage.getItem(trialStartKey());
+  // Use the earliest timestamp if both exist so clearing localStorage cannot extend an expired trial
+  if (fromWs && fromLocal) {
+    return new Date(fromWs) <= new Date(fromLocal) ? fromWs : fromLocal;
+  }
+  return fromWs || fromLocal || null;
+}
+
+export function getTrialStatus() {
+  if (isPro()) {
+    return { active: false, started: false, expired: false, remainingMs: Infinity, hoursLeft: Infinity, label: 'PRO' };
+  }
+  if (S.BZ?._trial_revoked) {
+    return { active: false, started: true, expired: true, remainingMs: 0, hoursLeft: 0, label: 'تم سحب التجربة' };
+  }
+  const startIso = getTrialStartIso();
+  if (!startIso) {
+    // Eligible to start 2-day free trial!
+    return {
+      active: true,
+      started: false,
+      expired: false,
+      remainingMs: TRIAL_MS,
+      hoursLeft: TRIAL_DAYS * 24,
+      label: 'تجربة مجانية لمدة يومين (48 ساعة)'
+    };
+  }
+  const startedMs = Date.parse(startIso);
+  if (!Number.isFinite(startedMs)) {
+    return { active: true, started: false, expired: false, remainingMs: TRIAL_MS, hoursLeft: 48, label: 'يومان (48 ساعة)' };
+  }
+  const remainingMs = Math.max(0, (startedMs + TRIAL_MS) - Date.now());
+  const expired = remainingMs <= 0;
+  const totalMins = Math.ceil(remainingMs / 60000);
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+
+  let label = 'انتهت التجربة (يومان)';
+  if (!expired) {
+    if (days >= 1 && remHours > 0) label = `متبقي ${days === 1 ? 'يوم' : `${days} أيام`} و${remHours} ساعة`;
+    else if (days >= 1) label = `متبقي ${days === 1 ? 'يوم كامل' : 'يومان (48 ساعة)'}`;
+    else if (hours >= 1) label = `متبقي ${hours} ساعة${mins ? ` و${mins} دقيقة` : ''}`;
+    else label = `متبقي ${Math.max(1, mins)} دقيقة`;
+  }
+
+  return { active: !expired, started: true, expired, remainingMs, hoursLeft: Math.ceil(remainingMs / 3600000), label };
 }
 
 export function proTrialUsed() {
   if (isPro()) return 0;
-  const localVal = Number(localStorage.getItem(trialKey()) || 0);
-  const waUsed = S.DEMO ? Number(S.WA.trial_used || 0) : Number(S.WA.monthly_used || 0);
-  return Math.min(LIMITS.proTrialMax, Math.max(localVal, waUsed));
+  const st = getTrialStatus();
+  if (st.expired) return TRIAL_DAYS;
+  if (!st.started) return 0;
+  const elapsedDays = Math.min(TRIAL_DAYS, Math.max(0, Math.floor((TRIAL_MS - st.remainingMs) / (24 * 60 * 60 * 1000))));
+  return elapsedDays;
 }
 
 export function proTrialLeft() {
   if (isPro()) return Infinity;
-  return Math.max(0, LIMITS.proTrialMax - proTrialUsed());
+  const st = getTrialStatus();
+  return st.expired ? 0 : Math.max(1, Math.ceil(st.remainingMs / (24 * 60 * 60 * 1000)));
+}
+
+export function proTrialLabel() {
+  return getTrialStatus().label;
 }
 
 export function hasProTrial() {
-  return !isPro() && proTrialLeft() > 0;
+  return !isPro() && getTrialStatus().active;
 }
 
-export function consumeProTrial(featureLabel = 'ميزة PRO') {
+async function persistTrialStart(iso) {
+  localStorage.setItem(trialStartKey(), iso);
+  if (!S.BZ || typeof S.BZ !== 'object') S.BZ = {};
+  S.BZ._trial_started_at = iso;
+  if (S.DEMO || !S.db || !S.WS) return;
+  try {
+    await S.db.from('workspaces').update({ transfer_accounts: S.BZ }).eq('id', S.WS);
+  } catch (_) {}
+}
+
+export function consumeProTrial(featureLabel = 'مزايا PRO') {
   if (isPro()) return true;
-  const cur = proTrialUsed();
-  if (cur >= LIMITS.proTrialMax) return false;
-  const next = cur + 1;
-  localStorage.setItem(trialKey(), String(next));
-  if (S.DEMO) S.WA.trial_used = next;
-  const left = Math.max(0, LIMITS.proTrialMax - next);
-  toast(left > 0
-    ? `تم استخدام التجربة المجانية (${next}/${LIMITS.proTrialMax}) لـ ${featureLabel} — متبقي ${left}`
-    : `استخدمت التجربة المجانية الأخيرة (${next}/${LIMITS.proTrialMax}) لباقة PRO`
-  );
+  const st = getTrialStatus();
+  if (st.expired) return false;
+  if (!st.started) {
+    const nowIso = new Date().toISOString();
+    persistTrialStart(nowIso);
+    toast(`🎁 بدأت تجربتك المجانية لـ ${featureLabel} لمدة يومين (48 ساعة) — وتُسحب تلقائيًا بعدها`);
+  }
   return true;
 }
 
@@ -64,15 +136,15 @@ export function monthlyInvoiceCount() {
 }
 
 export function canAddInvoice() {
-  return isPro() || monthlyInvoiceCount() < LIMITS.invoicesPerMonth;
+  return isPro() || hasProTrial() || monthlyInvoiceCount() < LIMITS.invoicesPerMonth;
 }
 
 export function canAddClient() {
-  return isPro() || S.C.length < LIMITS.clients;
+  return isPro() || hasProTrial() || S.C.length < LIMITS.clients;
 }
 
 export function canAddService() {
-  return isPro() || S.P.length < LIMITS.services;
+  return isPro() || hasProTrial() || S.P.length < LIMITS.services;
 }
 
 export function proTag() {
@@ -88,10 +160,9 @@ export function upgradeWaLink(feature = '') {
 
 export function showUpgrade(featureTitle = 'الباقة الاحترافية بلا قيود', reasonText = '', onTrialAllow = null) {
   const link = upgradeWaLink(featureTitle);
-  const left = proTrialLeft();
-  const canTryNow = !isPro() && left > 0 && typeof onTrialAllow === 'function';
+  const st = getTrialStatus();
+  const canTryNow = !isPro() && st.active && typeof onTrialAllow === 'function';
   PENDING_TRIAL_CB = canTryNow ? onTrialAllow : null;
-  const used = proTrialUsed();
 
   open_(`
     <div class="upgrade-hero">
@@ -99,15 +170,15 @@ export function showUpgrade(featureTitle = 'الباقة الاحترافية ب
       <div>
         <span class="pro-pill lg">الباقة الاحترافية · PRO</span>
         <h2 style="margin:6px 0 4px;color:#fff">${esc(featureTitle)}</h2>
-        <p style="margin:0;color:#d2e5e9;font-size:13.5px">${esc(reasonText || 'افتح جميع أدوات التجار الاحترافية بدون أي قيود شهرية.')}</p>
+        <p style="margin:0;color:#d2e5e9;font-size:13.5px">${esc(reasonText || 'افتح جميع أدوات التجار الاحترافية بدون أي قيود.')}</p>
       </div>
     </div>
 
     ${!isPro() ? `
-      <div class="trial-pill-bar ${left > 0 ? '' : 'ended'}">
-        ${left > 0
-          ? `🎁 <strong>تجربة مجانية لـ PRO متاحة:</strong> متبقي لك <strong>${left} من ${LIMITS.proTrialMax}</strong> محاولات مجانية!`
-          : `انتهت تجربتاك المجانيتان لباقة PRO (<strong>${used}/${LIMITS.proTrialMax}</strong>) — ارتقِ الآن لفتح كل الميزات بلا قيود.`
+      <div class="trial-pill-bar ${st.active ? '' : 'ended'}">
+        ${st.active
+          ? `🎁 <strong>تجربة مجانية لمدة يومين (48 ساعة):</strong> ${esc(st.label)} — وبعد انتهاء اليومين تُسحب التجربة تلقائيًا.`
+          : `انتهت التجربة المجانية (يومان) وتم سحب صلاحيات PRO تلقائيًا — اشترك الآن للمتابعة بلا قيود.`
         }
       </div>
     ` : ''}
@@ -117,15 +188,15 @@ export function showUpgrade(featureTitle = 'الباقة الاحترافية ب
       <div class="perk"><strong>🗂️</strong><span><strong>مساعد الفواتير بالذكاء الاصطناعي</strong> لترتيب الفواتير والإجابة عن كل أسئلتك</span></div>
       <div class="perk"><strong>⚡</strong><span>كاشير البيع السريع + فواتير متعددة البنود + خصومات</span></div>
       <div class="perk"><strong>📊</strong><span>تقارير الأرباح والمصروفات وتصدير Excel ونسخ احتياطي</span></div>
-      <div class="perk"><strong>🖼</strong><span>بطاقة فاتورة مصورة PNG + بطاقة دفع بنكيلي وسداد + إيصال واتساب</span></div>
-      <div class="perk"><strong>🤖</strong><span><strong>وكيل واتساب الذكي (QR + Meta)</strong> للرد والطلبات (40 رسالة/شهر)</span></div>
+      <div class="perk"><strong>🖼</strong><span>بطاقة فاتورة صورة PNG وPDF + بطاقة دفع بنكيلي وسداد</span></div>
+      <div class="perk"><strong>🤖</strong><span><strong>وكيل واتساب الذكي (صوت + نص + فواتير صورة وPDF)</strong> حتى 40 رسالة/شهر</span></div>
     </div>
 
     ${S.SET.pro_price ? `<div class="upgrade-price"><span>الاشتراك الشهري</span><strong>${esc(S.SET.pro_price)}</strong></div>` : ''}
 
     <div class="row-start mt-2" style="flex-direction:column;align-items:stretch">
       ${canTryNow
-        ? `<button class="acc" onclick="runProTrialAction()">🎁 جرّبها مجانًا الآن (${used + 1} / ${LIMITS.proTrialMax})</button>`
+        ? `<button class="acc" onclick="runProTrialAction()">🎁 ${st.started ? `تابع التجربة المجانية (${esc(st.label)})` : 'ابدأ التجربة المجانية الآن (لمدة يومين)'}</button>`
         : ''
       }
       ${S.DEMO
@@ -142,6 +213,8 @@ export function showUpgrade(featureTitle = 'الباقة الاحترافية ب
 
 export function requirePro(featureTitle, reasonText, onTrialAllow = null) {
   if (isPro()) return true;
+  const st = getTrialStatus();
+  if (st.active && st.started && !onTrialAllow) return true;
   showUpgrade(featureTitle, reasonText, onTrialAllow);
   return false;
 }
@@ -151,8 +224,7 @@ export function planUsageCard() {
   const invC = monthlyInvoiceCount();
   const cliC = S.C.length;
   const svcC = S.P.length;
-  const tUsed = proTrialUsed();
-  const tLeft = proTrialLeft();
+  const st = getTrialStatus();
   const pct = (cur, max) => Math.min(100, Math.round((cur / max) * 100));
   const cls = (cur, max) => cur >= max ? 'overdue' : cur >= max - 2 ? 'warn' : '';
 
@@ -162,20 +234,20 @@ export function planUsageCard() {
         <div class="row-start">
           <div class="tile-3d sm"><img src="assets/ico-pro.jpg" alt=""></div>
           <div>
-            <strong style="font-size:15.5px">باقتك الحالية: الأساسية (محدودة)</strong>
-            <div class="mut">ارتقِ للاحترافية لإزالة كل القيود وفتح أدوات النمو</div>
+            <strong style="font-size:15.5px">باقتك الحالية: الأساسية</strong>
+            <div class="mut">ارتقِ للاحترافية لإزالة كل القيود والاستمرار بعد التجربة</div>
           </div>
         </div>
         <button class="sm acc" onclick="plans()">ترقية لـ PRO</button>
       </div>
 
-      <div class="trial-pill-bar ${tLeft > 0 ? '' : 'ended'} mt-2">
+      <div class="trial-pill-bar ${st.active ? '' : 'ended'} mt-2">
         <div class="row" style="gap:8px">
-          <span>${tLeft > 0
-            ? `🎁 <strong>تجربة PRO المجانية:</strong> متبقي <strong>${tLeft} من ${LIMITS.proTrialMax}</strong> (يمكنك ربط وكيل واتساب وتجربته لمرتين!)`
-            : `انتهت تجربتك المجانية لـ PRO (<strong>${tUsed}/${LIMITS.proTrialMax}</strong>) — ارتقِ للاستمرار بلا قيود`
+          <span>${st.active
+            ? `🎁 <strong>تجربة مجانية لـ PRO (يومان):</strong> ${esc(st.label)} — وتُسحب تلقائيًا بعد انتهاء اليومين`
+            : `انتهت التجربة المجانية (يومان) وتم سحب ميزات PRO — ارتقِ الآن للاستمرار`
           }</span>
-          ${tLeft > 0
+          ${st.active
             ? `<button type="button" class="sm acc" onclick="go(8)">جرّب وكيل واتساب</button>`
             : `<button type="button" class="sm p" onclick="plans()">ترقية</button>`
           }
@@ -203,17 +275,17 @@ export function planUsageCard() {
 export function plansComparisonHTML(inModal = true) {
   const link = upgradeWaLink('الاشتراك في الباقة الاحترافية');
   const rows = [
-    ['عدد الفواتير شهريًا', `${LIMITS.invoicesPerMonth} فواتير فقط`, 'غير محدود (∞)'],
-    ['عدد العملاء', `${LIMITS.clients} عملاء فقط`, 'غير محدود (∞)'],
-    ['الخدمات والمنتجات', `${LIMITS.services} خدمات فقط`, 'غير محدود (∞)'],
+    ['عدد الفواتير شهريًا', `${LIMITS.invoicesPerMonth} فواتير`, 'غير محدود (∞)'],
+    ['عدد العملاء', `${LIMITS.clients} عملاء`, 'غير محدود (∞)'],
+    ['الخدمات والمنتجات', `${LIMITS.services} خدمات`, 'غير محدود (∞)'],
     ['بنود الفاتورة الواحدة والخصومات', 'بند واحد فقط', 'متعددة + خصم وكميات'],
     ['الأقساط والدفعات الجزئية', 'دفعة جزئية واحدة', 'أقساط متعددة بلا حدود'],
-    ['الكاشير السريع (بيع فوري)', 'تجربة مجانية (مرتان)', 'مفعّل بلا حدود ⚡'],
-    ['مساعد الفواتير بالذكاء الاصطناعي', 'تجربة مجانية (مرتان)', 'مفعّل (40 رسالة/شهر)'],
-    ['بطاقة الفاتورة PNG وإيصال واتساب', 'نصي فقط', 'صور PNG + إيصالات رسمية'],
+    ['الكاشير السريع (بيع فوري)', 'تجربة مجانية (يومان)', 'مفعّل بلا حدود ⚡'],
+    ['مساعد الفواتير بالذكاء الاصطناعي', 'تجربة مجانية (يومان)', 'مفعّل (40 رسالة/شهر)'],
+    ['بطاقة الفاتورة PNG وPDF وإيصال واتساب', 'تجربة مجانية (يومان)', 'صور PNG + PDF + إيصالات'],
     ['بطاقة الدفع الرقمية (بنكيلي/سداد)', 'نصي فقط', 'بطاقة مصورة قابلة للمشاركة'],
     ['تقارير الأرباح والمصروفات وExcel', 'ملخص محدود', 'كاملة + تصدير + نسخ احتياطي'],
-    ['وكيل واتساب الذكي (QR + Meta)', 'تجربة مجانية (مرتان فقط)', 'مفعّل (40 رسالة/شهر)']
+    ['وكيل واتساب الذكي (صوت + نص + صور/PDF)', 'تجربة مجانية لمدة يومين ثم تُسحب', 'مفعّل دائمًا (40 رسالة/شهر)']
   ];
 
   return `
@@ -223,13 +295,13 @@ export function plansComparisonHTML(inModal = true) {
           <strong style="font-size:18px">الباقة الأساسية</strong>
           ${!isPro() && inModal ? '<span class="tag unpaid">باقتك الحالية</span>' : '<span class="tag draft">للانطلاق</span>'}
         </div>
-        <p class="mut" style="margin:6px 0 10px">مناسبة للتجربة والبداية مع تجربتين مجانيتين لمزايا PRO.</p>
+        <p class="mut" style="margin:6px 0 10px">تأتي مع تجربة مجانية كاملة لـ PRO لمدة يومين، وبعدها تُسحب التجربة تلقائيًا.</p>
         <ul class="plan-list">
           <li>حتى ${LIMITS.invoicesPerMonth} فواتير شهريًا (بند واحد للفاتورة)</li>
           <li>حتى ${LIMITS.clients} عملاء و ${LIMITS.services} خدمات</li>
-          <li><strong>🎁 تجربة مجانية لـ PRO لمرتين فقط</strong> (تشمل وكيل واتساب ومساعد الفواتير)</li>
-          <li class="locked">بدون تقارير الأرباح والمصروفات وExcel</li>
-          <li class="locked">محدودة بعد انتهاء التجربتين المجانيتين</li>
+          <li><strong>🎁 تجربة مجانية لـ PRO لمدة يومين (48 ساعة)</strong> ثم تُسحب تلقائيًا</li>
+          <li class="locked">بدون تقارير الأرباح والمصروفات وExcel بعد التجربة</li>
+          <li class="locked">تتوقف ميزات PRO والوكيل بعد انتهاء اليومين</li>
         </ul>
       </div>
 
@@ -249,9 +321,9 @@ export function plansComparisonHTML(inModal = true) {
           <li><strong>فواتير وعملاء وخدمات غير محدودة (∞)</strong></li>
           <li>فواتير متعددة البنود + كميات + خصومات + أقساط بلا حدود</li>
           <li><strong>مساعد الفواتير الذكي</strong> يرتّب فواتيرك ويجيب عن كل أسئلتك</li>
-          <li><strong>وكيل واتساب الذكي (QR + Meta API)</strong> حتى 40 رسالة شهريًا</li>
+          <li><strong>وكيل واتساب الذكي (Meta الرسمي + QR)</strong> يسمع الفويس أوفر ويرسل الفواتير صورة وPDF</li>
           <li><strong>كاشير البيع السريع</strong> لإصدار إيصال فوري خلال 5 ثوانٍ</li>
-          <li>مشاركة الفاتورة وبطاقة الدفع (بنكيلي/سداد) كصور فاخرة PNG</li>
+          <li>مشاركة الفاتورة وبطاقة الدفع (بنكيلي/سداد) كصور فاخرة PNG وPDF</li>
           <li>تقارير الأرباح والمصروفات وتصدير Excel ونسخ احتياطي</li>
         </ul>
         <div class="row-start mt-2" style="flex-direction:column;align-items:stretch">
@@ -285,10 +357,13 @@ export function toggleDemoPlan(plan) {
   if (!S.DEMO) return;
   S.PLAN = plan || (S.PLAN === 'pro' ? 'basic' : 'pro');
   if (S.PLAN === 'basic') {
-    localStorage.removeItem(trialKey());
-    S.WA.trial_used = 0;
+    localStorage.removeItem(trialStartKey());
+    if (S.BZ) {
+      delete S.BZ._trial_started_at;
+      delete S.BZ._trial_revoked;
+    }
     S.WA.monthly_used = 0;
-    S.WA.monthly_limit = LIMITS.proTrialMax;
+    S.WA.monthly_limit = 40;
     S.WA.qr_connected = false;
     S.WA.qr_data_url = null;
     S.WA.qr_pairing_code = null;
@@ -298,5 +373,5 @@ export function toggleDemoPlan(plan) {
   }
   window.updateDemoBanner?.();
   window.render();
-  toast(S.PLAN === 'pro' ? 'تم التبديل إلى الباقة الاحترافية (بلا قيود)' : 'تم التبديل إلى الباقة الأساسية (مع تجربتين مجانيتين لـ PRO!)');
+  toast(S.PLAN === 'pro' ? 'تم التبديل إلى الباقة الاحترافية (بلا قيود)' : 'تم التبديل إلى الباقة الأساسية (مع تجربة مجانية لمدة يومين!)');
 }

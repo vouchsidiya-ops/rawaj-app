@@ -7,18 +7,51 @@ import { validateOrderItems, deterministicCatalogReply, parseTrainingFallback, n
 import { generateSampleQrDataUrl, WhatsAppQRManager, decideOnClose } from '../lib/whatsapp-qr.js';
 import { renderInvoicePng, renderInvoicePdf } from '../lib/invoice-render.js';
 import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext } from '../lib/invoice-ai.js';
-import { createApp, getPlanQuotaLimit, BASIC_TRIAL_LIMIT, MONTHLY_WA_LIMIT } from '../server.js';
+import { createApp, getPlanQuotaLimit, TRIAL_DAYS, TRIAL_MS, evaluateTrial, MONTHLY_WA_LIMIT } from '../server.js';
 
 const SECRET = 'rawaj-test-encryption-key-32-chars-min';
 const META_SECRET = 'meta-app-secret-for-unit-tests';
 const VERIFY_TOKEN = 'rawaj-verify-token-test';
 
-test('Basic plan gets strictly 2 free PRO trial tries while Pro/Admin gets 40/month', () => {
-  assert.equal(BASIC_TRIAL_LIMIT, 2);
+test('Basic accounts get a 2-day (48h) auto-revoking free PRO trial; Pro/Admin never expire', () => {
+  assert.equal(TRIAL_DAYS, 2);
+  assert.equal(TRIAL_MS, 48 * 60 * 60 * 1000);
   assert.equal(MONTHLY_WA_LIMIT, 40);
-  assert.equal(getPlanQuotaLimit('basic', false), 2);
+  assert.equal(getPlanQuotaLimit('basic', false), 40);
   assert.equal(getPlanQuotaLimit('pro', false), 40);
   assert.equal(getPlanQuotaLimit('basic', true), 40);
+
+  const now = Date.parse('2026-12-28T18:00:00.000Z');
+  // Unstarted basic account → trial eligible & not expired
+  const fresh = evaluateTrial({ plan: 'basic', transfer_accounts: {} }, false, now);
+  assert.equal(fresh.isTrial, true);
+  assert.equal(fresh.expired, false);
+
+  // 12 hours elapsed → still active
+  const mid = evaluateTrial({
+    plan: 'basic',
+    transfer_accounts: { _trial_started_at: new Date(now - 12 * 3600 * 1000).toISOString() }
+  }, false, now);
+  assert.equal(mid.isTrial, true);
+  assert.equal(mid.expired, false);
+  assert.ok(mid.remainingMs > 30 * 3600 * 1000);
+
+  // 49 hours elapsed → automatically expired/revoked!
+  const over = evaluateTrial({
+    plan: 'basic',
+    transfer_accounts: { _trial_started_at: new Date(now - 49 * 3600 * 1000).toISOString() }
+  }, false, now);
+  assert.equal(over.isTrial, true);
+  assert.equal(over.expired, true);
+  assert.equal(over.remainingMs, 0);
+
+  // Explicitly revoked → expired
+  const rev = evaluateTrial({ plan: 'basic', transfer_accounts: { _trial_revoked: true } }, false, now);
+  assert.equal(rev.expired, true);
+
+  // Pro or Admin → never trial / never expired
+  assert.equal(evaluateTrial({ plan: 'pro', transfer_accounts: { _trial_revoked: true } }, false, now).expired, false);
+  assert.equal(evaluateTrial({ plan: 'basic', transfer_accounts: { _trial_revoked: true } }, true, now).expired, false);
 });
 
 test('AES-256-GCM token encryption roundtrip and tamper rejection', () => {
@@ -203,6 +236,8 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(hj.ok, true);
     assert.equal(hj.cors, true);
     assert.equal(hj.whatsapp_qr_supported, true);
+    assert.equal(typeof hj.whatsapp_voice_supported, 'boolean');
+    assert.equal(hj.trial_days, 2);
 
     const opt = await fetch(`${base}/api/whatsapp/qr/start`, {
       method: 'OPTIONS',
@@ -239,11 +274,21 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     });
     assert.equal(badPost.status, 401);
 
-    for (const ep of ['/api/whatsapp/config', '/api/whatsapp/qr/start', '/api/whatsapp/qr/disconnect', '/api/whatsapp/training', '/api/whatsapp/train', '/api/whatsapp/send-invoice', '/api/invoice-agent']) {
+    for (const ep of [
+      '/api/whatsapp/config',
+      '/api/whatsapp/qr/start',
+      '/api/whatsapp/qr/disconnect',
+      '/api/whatsapp/training',
+      '/api/whatsapp/train',
+      '/api/whatsapp/train-voice',
+      '/api/whatsapp/simulate-voice',
+      '/api/whatsapp/send-invoice',
+      '/api/invoice-agent'
+    ]) {
       const r = await fetch(`${base}${ep}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ workspace_id: 'ws-1', message: 'test' })
+        body: JSON.stringify({ workspace_id: 'ws-1', message: 'test', audio_base64: 'AAAA' })
       });
       assert.equal(r.status, 401, `Expected 401 for unauthenticated POST ${ep}`);
     }

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } from './lib/crypto.js';
-import { generateWhatsAppReply, trainWhatsAppAgent, normalizeTraining } from './lib/whatsapp-ai.js';
+import { generateWhatsAppReply, trainWhatsAppAgent, normalizeTraining, transcribeVoiceNote } from './lib/whatsapp-ai.js';
 import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
 import { generateInvoiceReply } from './lib/invoice-ai.js';
 import { renderInvoicePng, renderInvoicePdf } from './lib/invoice-render.js';
@@ -12,35 +12,80 @@ import { renderInvoicePng, renderInvoicePdf } from './lib/invoice-render.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TRAIN_DIR = process.env.WA_TRAIN_DIR || '/tmp/rawaj-wa-training';
 export const MONTHLY_WA_LIMIT = 40;
-export const BASIC_TRIAL_LIMIT = 2;
+export const TRIAL_DAYS = 2;
+export const TRIAL_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
+export const BASIC_TRIAL_LIMIT = TRIAL_DAYS;
 const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v22.0';
 
 export function getPlanQuotaLimit(plan, isAdmin = false) {
-  return (isAdmin || plan === 'pro') ? MONTHLY_WA_LIMIT : BASIC_TRIAL_LIMIT;
+  return (isAdmin || plan === 'pro') ? MONTHLY_WA_LIMIT : MONTHLY_WA_LIMIT;
+}
+
+/**
+ * Evaluate the 2-day (48-hour) free PRO trial for Basic accounts.
+ * Once 48 hours pass (or if revoked), expired=true and PRO access is automatically revoked.
+ */
+export function evaluateTrial(ws, isAdmin = false, nowMs = Date.now()) {
+  if (isAdmin || ws?.plan === 'pro') {
+    return { isTrial: false, active: true, started: false, expired: false, remainingMs: Infinity };
+  }
+  const ta = ws?.transfer_accounts || {};
+  if (ta._trial_revoked) {
+    return { isTrial: true, active: false, started: true, expired: true, remainingMs: 0 };
+  }
+  const startIso = typeof ta._trial_started_at === 'string' && ta._trial_started_at ? ta._trial_started_at : null;
+  if (!startIso) {
+    return { isTrial: true, active: true, started: false, expired: false, remainingMs: TRIAL_MS };
+  }
+  const startMs = Date.parse(startIso);
+  if (!Number.isFinite(startMs)) {
+    return { isTrial: true, active: true, started: false, expired: false, remainingMs: TRIAL_MS };
+  }
+  const remainingMs = Math.max(0, (startMs + TRIAL_MS) - nowMs);
+  return {
+    isTrial: true,
+    active: remainingMs > 0,
+    started: true,
+    expired: remainingMs <= 0,
+    remainingMs
+  };
+}
+
+async function ensureTrialStarted(ws, db) {
+  if (!ws || ws.plan === 'pro') return;
+  const ta = ws.transfer_accounts || {};
+  if (ta._trial_started_at || ta._trial_revoked) return;
+  const nowIso = new Date().toISOString();
+  const nextTa = { ...ta, _trial_started_at: nowIso };
+  ws.transfer_accounts = nextTa;
+  if (db) {
+    try {
+      await db.from('workspaces').update({ transfer_accounts: nextTa }).eq('id', ws.id);
+    } catch {}
+  }
 }
 
 async function checkWaAllowance(sb, ws, isAdmin = false) {
-  const isProOrAdmin = isAdmin || ws.plan === 'pro';
-  const limit = getPlanQuotaLimit(ws.plan, isAdmin);
+  const trial = evaluateTrial(ws, isAdmin);
+  if (trial.isTrial && trial.expired) {
+    return { allowed: false, used: 0, limit: 0, isTrial: true, expired: true };
+  }
+  const limit = MONTHLY_WA_LIMIT;
   try {
-    let q = sb
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const { count, error } = await sb
       .from('whatsapp_messages')
       .select('id', { count: 'exact', head: true })
       .eq('workspace_id', ws.id)
-      .eq('direction', 'out');
-
-    if (isProOrAdmin) {
-      const monthStart = new Date();
-      monthStart.setUTCDate(1);
-      monthStart.setUTCHours(0, 0, 0, 0);
-      q = q.gte('created_at', monthStart.toISOString());
-    }
-    const { count, error } = await q;
-    if (error) return { allowed: true, used: 0, limit, isTrial: !isProOrAdmin };
+      .eq('direction', 'out')
+      .gte('created_at', monthStart.toISOString());
+    if (error) return { allowed: true, used: 0, limit, isTrial: trial.isTrial, expired: false };
     const used = count || 0;
-    return { allowed: used < limit, used, limit, isTrial: !isProOrAdmin };
+    return { allowed: used < limit, used, limit, isTrial: trial.isTrial, expired: false };
   } catch {
-    return { allowed: true, used: 0, limit, isTrial: !isProOrAdmin };
+    return { allowed: true, used: 0, limit, isTrial: trial.isTrial, expired: false };
   }
 }
 
@@ -367,7 +412,7 @@ export function createApp() {
     };
   }
 
-  const qrManager = new WhatsAppQRManager(async ({ workspaceId, customerPhone, customerName, body }) => {
+  const qrManager = new WhatsAppQRManager(async ({ workspaceId, customerPhone, customerName, body, audioBuffer, audioMimeType }) => {
     const sb = tryGetServiceSupabase();
     let cfg = null;
     let ws = null;
@@ -394,6 +439,13 @@ export function createApp() {
     }
     if (!ws || ws.active === false) return null;
 
+    // Enforce 2-day free trial automatically even without service_role!
+    const trialCheck = evaluateTrial(ws, false);
+    if (trialCheck.isTrial && trialCheck.expired) {
+      qrManager.disconnect(ws.id).catch(() => {});
+      return null;
+    }
+
     const training = await loadWorkspaceTraining(workspaceId, ws, cfg);
 
     if (sb) {
@@ -411,6 +463,26 @@ export function createApp() {
         if (Array.isArray(svcRes.data) && svcRes.data.length) services = svcRes.data;
       } catch {}
     }
+
+    // If customer sent a WhatsApp Voice Note, listen and transcribe it with Gemini multimodal!
+    let effectiveBody = String(body || '').trim();
+    if (!effectiveBody && audioBuffer) {
+      try {
+        const trAudio = await transcribeVoiceNote({
+          apiKey: process.env.AI_API_KEY || '',
+          audioBuffer,
+          mimeType: audioMimeType || 'audio/ogg'
+        });
+        effectiveBody = trAudio.text ? `[رسالة صوتية]: ${trAudio.text}` : '';
+      } catch (audioErr) {
+        console.error('[wa-qr-voice-transcribe]', audioErr?.message || audioErr);
+        return 'استلمت رسالتك الصوتية، لكن تعذّر سماعها بوضوح هذه اللحظة. يمكنك إعادة إرسالها أو كتابة طلبك وسأجيبك فورًا.';
+      }
+      if (!effectiveBody) {
+        return 'لم أسمع كلامًا واضحًا في الرسالة الصوتية، هل يمكنك إعادتها أو كتابة سؤالك؟';
+      }
+    }
+    body = effectiveBody;
 
     // Load conversation history (DB + in-memory fallback so the agent NEVER forgets previous turns)
     let history = getChatMemory(ws.id, customerPhone);
@@ -634,9 +706,9 @@ export function createApp() {
     next();
   });
 
-  // Preserve raw body for Meta HMAC-SHA256 webhook signature verification
+  // Preserve raw body for Meta HMAC-SHA256 webhook signature verification (10mb supports voice notes)
   app.use(express.json({
-    limit: '1mb',
+    limit: '10mb',
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     }
@@ -650,14 +722,16 @@ export function createApp() {
       service: 'rawaj-app',
       cors: true,
       whatsapp_qr_supported: true,
+      whatsapp_voice_supported: Boolean(process.env.AI_API_KEY),
       whatsapp_webhook_configured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.META_APP_SECRET),
       ai_configured: Boolean(process.env.AI_API_KEY),
       service_role_configured: Boolean(srk && !srk.startsWith('sb_publishable_')),
-      invoice_agent_ready: Boolean(process.env.AI_API_KEY)
+      invoice_agent_ready: Boolean(process.env.AI_API_KEY),
+      trial_days: TRIAL_DAYS
     });
   });
 
-  // Invoice Assistant agent endpoint (Pro 40/mo, Basic 2-use free trial)
+  // Invoice Assistant agent endpoint (Pro 40/mo, Basic 2-day auto-revoking free trial)
   app.post('/api/invoice-agent', async (req, res) => {
     try {
       const { workspace_id, messages, context } = req.body || {};
@@ -666,19 +740,12 @@ export function createApp() {
       const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
       const { ws, db } = await loadWorkspace(tryGetServiceSupabase(), workspace_id, userSb);
       if (ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
-      if (!isAdmin && ws.plan !== 'pro') {
-        const { data: chats } = await db
-          .from('ai_chats')
-          .select('messages')
-          .eq('workspace_id', workspace_id)
-          .limit(20);
-        const usedAgent = (chats || []).reduce((n, row) => {
-          const arr = Array.isArray(row.messages) ? row.messages : [];
-          return n + arr.filter(x => x?.role === 'user').length;
-        }, 0);
-        if (usedAgent >= BASIC_TRIAL_LIMIT) {
-          return res.status(403).json({ error: 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO للمتابعة بلا قيود.' });
+      const trial = evaluateTrial(ws, isAdmin);
+      if (trial.isTrial) {
+        if (trial.expired) {
+          return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.' });
         }
+        await ensureTrialStarted(ws, db);
       }
 
       const out = await generateInvoiceReply({
@@ -692,7 +759,7 @@ export function createApp() {
     }
   });
 
-  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 40/mo, Basic 2-use free trial)
+  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 40/mo, Basic 2-day free trial)
   app.post('/api/whatsapp/qr/start', async (req, res) => {
     try {
       const { workspace_id, pairing_phone, force } = req.body || {};
@@ -706,11 +773,12 @@ export function createApp() {
       const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
-          error: allowance.isTrial
-            ? 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO لربط دائم + 40 رسالة شهريًا.'
+          error: allowance.expired
+            ? 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.'
             : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
+      if (allowance.isTrial) await ensureTrialStarted(ws, db);
 
       let cfg = null;
       try {
@@ -866,11 +934,37 @@ export function createApp() {
             .order('name');
 
           const accessToken = decryptToken(cfg.access_token_enc, process.env.WHATSAPP_ENCRYPTION_KEY);
+          const training = await loadWorkspaceTraining(ws.id, ws, cfg);
 
           for (const msg of messages) {
-            if (msg?.type !== 'text' || !msg?.text?.body) continue;
-            const customerPhone = String(msg.from || '');
-            const customerText = String(msg.text.body).trim();
+            const customerPhone = String(msg?.from || '');
+            let customerText = '';
+            if (msg?.type === 'text' && msg?.text?.body) {
+              customerText = String(msg.text.body).trim();
+            } else if (msg?.type === 'audio' && msg?.audio?.id) {
+              try {
+                const metaRes = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(msg.audio.id)}`, {
+                  headers: { Authorization: `Bearer ${accessToken}` }
+                });
+                const metaInfo = await metaRes.json().catch(() => ({}));
+                if (metaInfo?.url) {
+                  const audioRes = await fetch(metaInfo.url, { headers: { Authorization: `Bearer ${accessToken}` } });
+                  if (audioRes.ok) {
+                    const ab = Buffer.from(await audioRes.arrayBuffer());
+                    const trAudio = await transcribeVoiceNote({
+                      apiKey: process.env.AI_API_KEY || '',
+                      audioBuffer: ab,
+                      mimeType: msg.audio.mime_type || 'audio/ogg'
+                    });
+                    if (trAudio.text) customerText = `[رسالة صوتية]: ${trAudio.text}`;
+                  }
+                }
+              } catch (aErr) {
+                console.error('[meta-audio-transcribe]', aErr?.message || aErr);
+              }
+            }
+            if (!customerText) continue;
+
             const contact = contacts.find(c => String(c.wa_id) === customerPhone);
             const customerName = contact?.profile?.name || '';
 
@@ -902,7 +996,8 @@ export function createApp() {
               transferAccounts: ws.transfer_accounts || {},
               history,
               userMessage: customerText,
-              autoIssue: Boolean(cfg.auto_issue)
+              autoIssue: Boolean(cfg.auto_issue),
+              training
             });
 
             let createdInvoice = null;
@@ -963,11 +1058,12 @@ export function createApp() {
       const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
-          error: allowance.isTrial
-            ? 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO للمتابعة.'
+          error: allowance.expired || allowance.isTrial
+            ? 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.'
             : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
+      if (allowance.isTrial) await ensureTrialStarted(ws, db);
 
       const cleanPhoneId = String(phone_number_id || '').trim();
       if (cleanPhoneId && !/^\d{6,30}$/.test(cleanPhoneId)) {
@@ -1005,7 +1101,7 @@ export function createApp() {
     }
   });
 
-  // 4. Authenticated Merchant: Test/Simulate WhatsApp Agent against real catalog (Pro or Basic 2-use trial)
+  // 4. Authenticated Merchant: Test/Simulate WhatsApp Agent against real catalog (Pro or Basic 2-day trial)
   app.post('/api/whatsapp/simulate', async (req, res) => {
     try {
       const { workspace_id, message, customer_name, customer_phone, create_order } = req.body || {};
@@ -1021,11 +1117,12 @@ export function createApp() {
       const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
-          error: allowance.isTrial
-            ? 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO للمتابعة بلا قيود.'
+          error: allowance.expired || allowance.isTrial
+            ? 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.'
             : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
+      if (allowance.isTrial) await ensureTrialStarted(ws, db);
 
       let cfg = null;
       try {
@@ -1213,14 +1310,19 @@ export function createApp() {
     }
   });
 
-  // 4c. Authenticated Merchant: Interactive chat to train the WhatsApp Agent in natural Arabic
+  // 4c. Authenticated Merchant: Interactive freeform chat (text) to train the WhatsApp Agent
   app.post('/api/whatsapp/train', async (req, res) => {
     try {
       const { workspace_id, message, history } = req.body || {};
       if (!workspace_id || !message) return res.status(400).json({ error: 'اكتب الرسالة أولًا' });
-      const { userSb } = await authenticateMember(req, workspace_id);
+      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
       const serviceSb = tryGetServiceSupabase();
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
+      const trial = evaluateTrial(ws, isAdmin);
+      if (trial.isTrial && trial.expired) {
+        return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.' });
+      }
+      if (trial.isTrial) await ensureTrialStarted(ws, db);
 
       let cfg = null;
       try {
@@ -1240,7 +1342,7 @@ export function createApp() {
         shopName: ws.name,
         services: services || [],
         existingTraining: current,
-        merchantMessage: String(message).slice(0, 800),
+        merchantMessage: String(message).slice(0, 1000),
         trainerHistory: Array.isArray(history) ? history : []
       });
 
@@ -1278,6 +1380,160 @@ export function createApp() {
     }
   });
 
+  // 4c-voice. Authenticated Merchant: Send a Voice Note to train the WhatsApp Agent naturally!
+  app.post('/api/whatsapp/train-voice', async (req, res) => {
+    try {
+      const { workspace_id, audio_base64, mime_type, history } = req.body || {};
+      if (!workspace_id || !audio_base64) return res.status(400).json({ error: 'التسجيل الصوتي مطلوب' });
+      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
+      const serviceSb = tryGetServiceSupabase();
+      const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
+      const trial = evaluateTrial(ws, isAdmin);
+      if (trial.isTrial && trial.expired) {
+        return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.' });
+      }
+      if (trial.isTrial) await ensureTrialStarted(ws, db);
+
+      const audioBuffer = Buffer.from(String(audio_base64), 'base64');
+      if (!audioBuffer.length || audioBuffer.length > 7 * 1024 * 1024) {
+        return res.status(400).json({ error: 'حجم التسجيل الصوتي غير مناسب (الحد الأقصى 7MB)' });
+      }
+
+      const { text: transcript } = await transcribeVoiceNote({
+        apiKey: process.env.AI_API_KEY || '',
+        audioBuffer,
+        mimeType: mime_type || 'audio/webm'
+      });
+      if (!transcript) {
+        return res.status(400).json({ error: 'لم أسمع صوتًا واضحًا في التسجيل، حاول التحدث بصوت أوضح.' });
+      }
+
+      let cfg = null;
+      try {
+        const r = await db.from('whatsapp_configs').select('training_data').eq('workspace_id', workspace_id).maybeSingle();
+        cfg = r.data || null;
+      } catch {}
+      const current = await loadWorkspaceTraining(workspace_id, ws, cfg);
+
+      const { data: services } = await db
+        .from('services_or_pages')
+        .select('id, name, default_price, category')
+        .eq('workspace_id', workspace_id)
+        .order('name');
+
+      const out = await trainWhatsAppAgent({
+        apiKey: process.env.AI_API_KEY || '',
+        shopName: ws.name,
+        services: services || [],
+        existingTraining: current,
+        merchantMessage: transcript,
+        trainerHistory: Array.isArray(history) ? history : []
+      });
+
+      const nextRules = [...current.rules];
+      for (const r of out.added_rules || []) {
+        nextRules.push({
+          id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          q: r.q,
+          a: r.a
+        });
+      }
+      const nextInstructions = out.append_instruction
+        ? [current.instructions, out.append_instruction].filter(Boolean).join('\n')
+        : current.instructions;
+
+      const saved = await saveWorkspaceTraining({
+        workspaceId: workspace_id,
+        ws,
+        db,
+        serviceSb,
+        training: {
+          instructions: nextInstructions,
+          rules: nextRules,
+          invoice_media: current.invoice_media
+        }
+      });
+
+      return res.json({
+        transcript,
+        reply: out.reply,
+        added_rules: out.added_rules || [],
+        training: saved
+      });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر سماع التسجيل الصوتي' });
+    }
+  });
+
+  // 4c-simvoice. Authenticated Merchant: Test customer Voice Note in Simulator!
+  app.post('/api/whatsapp/simulate-voice', async (req, res) => {
+    try {
+      const { workspace_id, audio_base64, mime_type } = req.body || {};
+      if (!workspace_id || !audio_base64) return res.status(400).json({ error: 'التسجيل الصوتي مطلوب' });
+      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
+      const serviceSb = tryGetServiceSupabase();
+      const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
+      const allowance = await checkWaAllowance(db, ws, isAdmin);
+      if (!allowance.allowed) {
+        return res.status(403).json({
+          error: allowance.expired
+            ? 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.'
+            : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
+        });
+      }
+      if (allowance.isTrial) await ensureTrialStarted(ws, db);
+
+      const audioBuffer = Buffer.from(String(audio_base64), 'base64');
+      const { text: transcript } = await transcribeVoiceNote({
+        apiKey: process.env.AI_API_KEY || '',
+        audioBuffer,
+        mimeType: mime_type || 'audio/webm'
+      });
+      if (!transcript) {
+        return res.status(400).json({ error: 'لم أسمع صوتًا واضحًا في التسجيل.' });
+      }
+
+      let cfg = null;
+      try {
+        const r = await db.from('whatsapp_configs').select('auto_issue, greeting, training_data').eq('workspace_id', workspace_id).maybeSingle();
+        cfg = r.data || null;
+      } catch {}
+      const { data: services } = await db
+        .from('services_or_pages')
+        .select('id, name, default_price, category')
+        .eq('workspace_id', workspace_id)
+        .order('name');
+      const training = await loadWorkspaceTraining(workspace_id, ws, cfg);
+      const simPhone = '22246000000';
+      const simHistory = getChatMemory(workspace_id, simPhone);
+      const simOrders = getOrderCache(workspace_id, simPhone);
+
+      const aiRes = await generateWhatsAppReply({
+        apiKey: process.env.AI_API_KEY || '',
+        shopName: ws.name,
+        greeting: cfg?.greeting || '',
+        services: services || [],
+        transferAccounts: ws.transfer_accounts || {},
+        history: simHistory,
+        userMessage: `[رسالة صوتية]: ${transcript}`,
+        autoIssue: Boolean(cfg?.auto_issue),
+        training,
+        customerInvoices: simOrders.map(x => ({ number: x.number, total: x.total, is_draft: x.is_draft, items: x.items, due_date: x.due_date }))
+      });
+
+      pushChatMemory(workspace_id, simPhone, 'in', `[رسالة صوتية]: ${transcript}`);
+      pushChatMemory(workspace_id, simPhone, 'out', aiRes.reply);
+
+      return res.json({
+        transcript,
+        reply: aiRes.reply,
+        items: aiRes.verifiedItems
+      });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر سماع التسجيل الصوتي' });
+    }
+  });
+
   // 4d. Authenticated Merchant: Render and/or Send an Invoice as PNG Image or PDF via linked WhatsApp
   app.post('/api/whatsapp/send-invoice', async (req, res) => {
     try {
@@ -1296,9 +1552,14 @@ export function createApp() {
       } = req.body || {};
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
 
-      const { userSb } = await authenticateMember(req, workspace_id);
+      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
       const serviceSb = tryGetServiceSupabase();
-      const { ws } = await loadWorkspace(serviceSb, workspace_id, userSb);
+      const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
+      const trial = evaluateTrial(ws, isAdmin);
+      if (trial.isTrial && trial.expired) {
+        return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.' });
+      }
+      if (trial.isTrial) await ensureTrialStarted(ws, db);
 
       const invoiceData = {
         shopName: ws.name || 'رَواج',

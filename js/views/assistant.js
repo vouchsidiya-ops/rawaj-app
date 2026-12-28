@@ -1,6 +1,6 @@
 import { S, isPro, run, get, rem, paid, st, pn, clientName, clientWa, due as clientDue } from '../state.js';
 import { esc, f, M, day, wa, open_, ok, fail, toast, sum, apiUrl, formatChatHTML } from '../utils.js';
-import { LIMITS, proTrialLeft, hasProTrial, consumeProTrial } from '../plans.js';
+import { LIMITS, proTrialLeft, proTrialLabel, hasProTrial, consumeProTrial } from '../plans.js';
 
 const CHIPS = [
   'رتّب لي الفواتير حسب الأولوية والديون',
@@ -240,10 +240,10 @@ export function assistantView() {
   const h = `
     <section class="app-hero" style="margin-bottom:14px">
       <div>
-        <span class="pro-pill lg">${isPro() ? 'الباقة الاحترافية · PRO' : isTrial ? `🎁 تجربة مجانية لـ PRO · متبقي ${proTrialLeft()} من ${LIMITS.proTrialMax}` : 'انتهت التجربة المجانية (2/2) · PRO'}</span>
+        <span class="pro-pill lg">${isPro() ? 'الباقة الاحترافية · PRO' : isTrial ? `🎁 تجربة مجانية (يومان) · ${esc(proTrialLabel())}` : 'انتهت التجربة المجانية (يومان) · PRO'}</span>
         <h2 style="margin-top:8px">${AI_NAME} بالذكاء الاصطناعي</h2>
         <p>ينظّم ويرتّب فواتيرك داخل التطبيق، يكشف المتأخرات والديون، ويجيب عن أي سؤال يخص فواتيرك وعملائك فورًا.</p>
-        ${blocked ? '<button class="acc" onclick="showUpgrade(\'مساعد الفواتير بالذكاء الاصطناعي\',\'انتهت تجربتاك المجانيتان (2/2). ارتقِ إلى الباقة الاحترافية لـ 40 رسالة شهريًا.\')">افتح مساعد الفواتير في PRO</button>' : ''}
+        ${blocked ? '<button class="acc" onclick="showUpgrade(\'مساعد الفواتير بالذكاء الاصطناعي\',\'انتهت التجربة المجانية لمدة يومين وتم سحب ميزات PRO تلقائيًا. اشترك في PRO للمتابعة.\')">افتح مساعد الفواتير في PRO</button>' : ''}
       </div>
       <div class="hero-art-stage" style="display:flex;justify-content:center">
         <div class="tile-3d" style="width:128px;height:128px;border-radius:30px;padding:10px">
@@ -262,7 +262,7 @@ export function assistantView() {
         <div class="card"><strong>🚀 40 رسالة شهريًا</strong><p class="mut" style="margin:6px 0 0">للباقة الاحترافية، مع كل ميزات رَواج.</p></div>
       </div>
       <div class="card mt-2" style="text-align:center">
-        <strong>جاهز لتنظيم فواتيرك بالذكاء الاصطناعي؟</strong>
+        <strong>انتهت تجربتك المجانية (يومان) وتم سحب ميزات PRO</strong>
         <p class="mut">ارتقِ إلى الباقة الاحترافية وافتح مساعد الفواتير + وكيل واتساب بلا قيود.</p>
         <button class="acc" onclick="plans()">عرض تفاصيل الترقية لـ PRO</button>
       </div>
@@ -274,7 +274,7 @@ export function assistantView() {
     ${isTrial ? `
       <div class="trial-pill-bar mb-1">
         <div class="row" style="gap:8px">
-          <span>🎁 <strong>تجربة مجانية لـ PRO:</strong> متبقي لك <strong>${proTrialLeft()} من ${LIMITS.proTrialMax}</strong> محاولة مجانية!</span>
+          <span>🎁 <strong>تجربة مجانية لـ PRO (يومان):</strong> ${esc(proTrialLabel())} — وتُسحب تلقائيًا بعد انتهاء اليومين</span>
           <button type="button" class="sm acc" onclick="plans()">ترقية لـ PRO</button>
         </div>
       </div>` : ''}
@@ -392,7 +392,7 @@ async function sendPrompt(q) {
   if (S.WAIT) return;
   if (!isPro() && proTrialLeft() <= 0) {
     window.render();
-    return open_('<p class="overdue">انتهت تجربتاك المجانيتان لباقة PRO (2/2). ارتقِ إلى PRO للمتابعة بلا قيود.</p><p class="mt-2"><button class="acc" onclick="dlg.close();plans()">عرض باقة PRO</button></p>');
+    return open_('<p class="overdue">انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. اشترك في PRO للمتابعة بلا قيود.</p><p class="mt-2"><button class="acc" onclick="dlg.close();plans()">عرض باقة PRO</button></p>');
   }
   if (isPro() && !S.DEMO && await monthMsgCount() >= 40) {
     return open_('<p class="overdue">وصلت إلى حد 40 رسالة للمساعد هذا الشهر. جرّب الشهر القادم.</p>');
