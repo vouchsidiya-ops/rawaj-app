@@ -1,4 +1,4 @@
-import { S, isPro, clientName, clientWa, paid, rem, st, pn, payLines, get, run } from '../state.js';
+import { S, isPro, clientName, clientWa, paid, rem, st, pn, payLines, get, run, deductStockForItems } from '../state.js';
 import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, sum, toast } from '../utils.js';
 import { LIMITS, monthlyInvoiceCount, canAddInvoice, requirePro, showUpgrade, proTag } from '../plans.js';
 
@@ -570,24 +570,27 @@ export function addInv(e) {
       const initialPayments = initPay > 0
         ? [{ id: 'pay-' + Date.now(), a: initPay, m: initMethod, d: day(0), r: initRef }]
         : [];
+      const newItems = lines.map((l, idx) => ({
+        id: 'i-' + Date.now() + '-' + idx,
+        service_id: S.P[l.svcIdx].id,
+        description: l.desc,
+        qty: l.qty || 1,
+        unit_price: l.price
+      }));
       S.V.push({
         id: 'v-' + Date.now(),
         n: nextNum(),
         c: clientIdx,
         p: lines[0].svcIdx,
         desc: lines[0].desc,
-        items: lines.map((l, idx) => ({
-          id: 'i-' + Date.now() + '-' + idx,
-          service_id: S.P[l.svcIdx].id,
-          description: l.desc,
-          unit_price: l.price
-        })),
+        items: newItems,
         t: total,
         due: dueDate,
         created_at: day(0),
         draft: mode === 'draft',
         pay: initialPayments
       });
+      if (mode !== 'draft') await deductStockForItems(newItems);
       S.tab = 1;
       S.flt = 'all';
       return;
@@ -622,6 +625,7 @@ export function addInv(e) {
 
     if (mode !== 'draft') {
       ok(await S.db.from('invoices').update({ is_draft: false }).eq('id', inv.id));
+      await deductStockForItems(lines.map(l => ({ service_id: S.P[l.svcIdx].id, description: l.desc, qty: l.qty || 1 })));
     }
 
     if (initPay > 0) {

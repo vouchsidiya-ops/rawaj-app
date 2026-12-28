@@ -2268,6 +2268,112 @@ dialog::backdrop {
   50% { box-shadow: 0 0 0 9px rgba(217, 45, 32, 0); }
 }
 
+/* Products, Inventory & AI Vision Photo Cards */
+#invMainTabs {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+#invMainTabs button {
+  padding: 9px 4px;
+  font-size: 12.5px;
+}
+
+.prod-thumb {
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1.5px solid var(--line);
+  background: var(--surface-2);
+  flex-shrink: 0;
+}
+
+.prod-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.prod-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 8px;
+}
+
+.prod-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.prod-metric span {
+  font-size: 11px;
+  color: var(--mut);
+}
+
+.prod-metric strong {
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.prod-photo-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1.5px dashed var(--line);
+  margin-bottom: 10px;
+}
+
+.prod-photo-picker img {
+  width: 96px;
+  height: 96px;
+  border-radius: 14px;
+  object-fit: cover;
+  border: 1.5px solid var(--line);
+}
+
+.inv-ai-thumb {
+  width: 110px;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 12px;
+  display: block;
+  margin-bottom: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+}
+
+.inv-pending-photo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1.5px solid color-mix(in srgb, var(--pri) 30%, var(--line));
+}
+
+.inv-pending-photo img {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.install-banner-card {
+  border-color: color-mix(in srgb, var(--pri) 32%, var(--line));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pri) 6%, var(--surface)), var(--surface));
+}
+
 /* Print */
 @media print {
   .sidebar, .topbar, .mobile-nav, .noprint, .demo-banner {

@@ -1,4 +1,4 @@
-import { S, isPro, payLines, run, getGoal, setGoalVal } from '../state.js';
+import { S, isPro, payLines, run, getGoal, setGoalVal, deductStockForItems } from '../state.js';
 import { esc, f, M, day, open_, ok, opts, pal, font, logoURL, toast } from '../utils.js';
 import { requirePro, proTag } from '../plans.js';
 
@@ -133,6 +133,8 @@ export function posCheckout(e) {
       unit_price: it.qty * it.price
     }));
 
+    const cartSnapshot = S.posCart.map(it => ({ service_id: it.id, description: it.name, qty: it.qty }));
+
     if (S.DEMO) {
       createdNum = nextNum();
       S.V.push({
@@ -148,6 +150,7 @@ export function posCheckout(e) {
         draft: false,
         pay: [{ a: payAmt, m: method, d: day(0), r: 'POS' }]
       });
+      await deductStockForItems(cartSnapshot);
       S.posCart = [];
       return;
     }
@@ -179,6 +182,7 @@ export function posCheckout(e) {
       reference: 'POS',
       paid_at: day(0)
     }));
+    await deductStockForItems(cartSnapshot);
     S.posCart = [];
   }, 'تم إتمام البيع وإصدار الإيصال ⚡').then(() => {
     if (createdNum && window.show) setTimeout(() => window.show(createdNum), 180);

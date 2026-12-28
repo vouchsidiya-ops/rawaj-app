@@ -171,13 +171,13 @@ export function dash() {
         <span class="tile-3d"><img src="assets/ico-invoice.jpg" alt=""></span>
         <span>فاتورة جديدة</span>
       </button>
+      <button class="quick-pill" onclick="go(2)">
+        <span class="tile-3d"><img src="assets/ico-services.jpg" alt=""></span>
+        <span>المنتجات والمخزون</span>
+      </button>
       <button class="quick-pill" onclick="quickPOS()">
         <span class="tile-3d"><img src="assets/ico-pos.jpg" alt=""></span>
         <span>كاشير سريع ${proTag()}</span>
-      </button>
-      <button class="quick-pill" onclick="quickPartialPicker()">
-        <span class="tile-3d"><img src="assets/ico-partial.jpg" alt=""></span>
-        <span>دفع جزئي</span>
       </button>
       <button class="quick-pill" onclick="paymentCardModal()">
         <span class="tile-3d"><img src="assets/ico-paycard.jpg" alt=""></span>

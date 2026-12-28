@@ -7,6 +7,7 @@ import { validateOrderItems, deterministicCatalogReply, parseTrainingFallback, n
 import { generateSampleQrDataUrl, WhatsAppQRManager, decideOnClose } from '../lib/whatsapp-qr.js';
 import { renderInvoicePng, renderInvoicePdf } from '../lib/invoice-render.js';
 import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext } from '../lib/invoice-ai.js';
+import { extractInventoryResponse, compactInventoryContext, sanitizeInventoryMessages } from '../lib/inventory-ai.js';
 import { createApp, getPlanQuotaLimit, TRIAL_DAYS, TRIAL_MS, evaluateTrial, MONTHLY_WA_LIMIT } from '../server.js';
 
 const SECRET = 'rawaj-test-encryption-key-32-chars-min';
@@ -306,7 +307,7 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     const fav = await fetch(`${base}/favicon.ico`);
     assert.equal(fav.status, 200);
 
-    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/lib/invoice-ai.js', '/lib/invoice-render.js', '/supabase/whatsapp_agent.sql', '/Dockerfile', '/render.yaml']) {
+    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/lib/invoice-ai.js', '/lib/inventory-ai.js', '/lib/invoice-render.js', '/supabase/whatsapp_agent.sql', '/Dockerfile', '/render.yaml']) {
       const r = await fetch(`${base}${priv}`);
       assert.equal(r.status, 404, `Expected 404 for private path ${priv}`);
     }
@@ -334,7 +335,8 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
       '/api/whatsapp/train-voice',
       '/api/whatsapp/simulate-voice',
       '/api/whatsapp/send-invoice',
-      '/api/invoice-agent'
+      '/api/invoice-agent',
+      '/api/inventory-agent'
     ]) {
       const r = await fetch(`${base}${ep}`, {
         method: 'POST',
@@ -351,4 +353,36 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('Inventory Vision AI parser validates add/restock actions and computes exact capital & expected profit', () => {
+  const ctx = compactInventoryContext({
+    business: 'متجر النور',
+    products: [
+      { name: 'عطر عود', cat: 'عطور', qty: 10, cost: 3000, price: 5000, minQty: 3, soldQty: 4 },
+      { name: 'محفظة جلد', cat: 'إكسسوارات', qty: 5, cost: 2000, price: 3500, minQty: 2, soldQty: 2 }
+    ]
+  });
+  assert.equal(ctx.summary.total_units, 15);
+  assert.equal(ctx.summary.total_cost_capital, 40000);
+  assert.equal(ctx.summary.total_retail_value, 67500);
+  assert.equal(ctx.summary.expected_profit, 27500);
+
+  const parsed = extractInventoryResponse('```json\n{"text":"جهّزت المنتج لك","actions":[{"type":"add_product","name":"ساعة كلاسيكية","cat":"هدايا","qty":20,"cost":1500,"price":2200},{"type":"restock_product","name":"عطر عود","add_qty":10,"cost":3000},{"type":"bogus_action","name":"x"}]}\n```');
+  assert.equal(parsed.text, 'جهّزت المنتج لك');
+  assert.equal(parsed.actions.length, 2);
+  assert.equal(parsed.actions[0].type, 'add_product');
+  assert.equal(parsed.actions[0].qty, 20);
+  assert.equal(parsed.actions[0].cost, 1500);
+  assert.equal(parsed.actions[0].price, 2200);
+  assert.equal(parsed.actions[1].type, 'restock_product');
+  assert.equal(parsed.actions[1].add_qty, 10);
+
+  const cleanMsgs = sanitizeInventoryMessages([
+    { role: 'assistant', content: 'أهلاً' },
+    { role: 'user', content: 'سؤال 1' },
+    { role: 'user', content: 'سؤال 2' }
+  ]);
+  assert.equal(cleanMsgs.length, 1);
+  assert.equal(cleanMsgs[0].role, 'user');
 });

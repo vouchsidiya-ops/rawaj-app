@@ -7,6 +7,7 @@ import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } f
 import { generateWhatsAppReply, trainWhatsAppAgent, normalizeTraining, transcribeVoiceNote } from './lib/whatsapp-ai.js';
 import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
 import { generateInvoiceReply } from './lib/invoice-ai.js';
+import { generateInventoryReply } from './lib/inventory-ai.js';
 import { renderInvoicePng, renderInvoicePdf } from './lib/invoice-render.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -731,6 +732,7 @@ export function createApp() {
       ai_configured: Boolean(process.env.AI_API_KEY),
       service_role_configured: Boolean(srk && !srk.startsWith('sb_publishable_')),
       invoice_agent_ready: Boolean(process.env.AI_API_KEY),
+      inventory_agent_ready: Boolean(process.env.AI_API_KEY),
       trial_days: TRIAL_DAYS
     });
   });
@@ -760,6 +762,38 @@ export function createApp() {
       return res.json(out);
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'تعذر الاتصال بمساعد الفواتير' });
+    }
+  });
+
+  // Inventory & Product Vision AI Assistant (photo + cost/selling price/qty extraction & inventory Q&A)
+  app.post('/api/inventory-agent', async (req, res) => {
+    try {
+      const { workspace_id, message, messages, image_base64, image_mime, context } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+
+      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
+      const { ws, db } = await loadWorkspace(tryGetServiceSupabase(), workspace_id, userSb);
+      if (ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
+      const trial = evaluateTrial(ws, isAdmin);
+      if (trial.isTrial) {
+        if (trial.expired) {
+          return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.' });
+        }
+        await ensureTrialStarted(ws, db);
+      }
+
+      const cleanImg = typeof image_base64 === 'string' && image_base64.length < 7 * 1024 * 1024 ? image_base64 : '';
+      const out = await generateInventoryReply({
+        apiKey: process.env.AI_API_KEY || '',
+        messages: Array.isArray(messages) ? messages : [],
+        message: String(message || '').slice(0, 1000),
+        imageBase64: cleanImg,
+        imageMime: String(image_mime || 'image/jpeg'),
+        context
+      });
+      return res.json(out);
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر الاتصال بوكيل المنتجات' });
     }
   });
 

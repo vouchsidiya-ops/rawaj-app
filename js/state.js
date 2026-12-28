@@ -16,13 +16,19 @@ export const S = {
   clientSearch: '',
   clientSort: 'due_desc',
   svcFilter: 'all',
+  svcTab: 'products',
+  prodSearch: '',
+  prodFilter: 'all',
   accSearch: '',
+  accFilter: 'all',
   reportMonth: day(0).slice(0, 7),
   A: [],      // admin accounts
   C: [],      // clients: [name, whatsapp, business, notes, id]
-  P: [],      // services_or_pages
-  V: [],      // invoices (with items[] and pay[])
+  P: [],      // products / services_or_pages (with cost, qty, minQty, photo, soldQty)
+  V: [],      // customer invoices (with items[] and pay[])
   EX: [],     // expenses
+  STOCK_INVS: [], // goods / stock purchase invoices (separate from customer invoices)
+  INV_AI: { chat: [], wait: false, pendingImg: null, pendingMime: 'image/jpeg' },
   BZ: {},     // transfer_accounts
   BR: null,   // brand
   CHAT: [],
@@ -112,6 +118,11 @@ export function resetApp() {
   S.P = [];
   S.V = [];
   S.EX = [];
+  S.STOCK_INVS = [];
+  S.INV_AI = { chat: [], wait: false, pendingImg: null, pendingMime: 'image/jpeg' };
+  S.svcTab = 'products';
+  S.prodSearch = '';
+  S.prodFilter = 'all';
   S.BZ = {};
   S.posCart = [];
   S.WA = {
@@ -142,6 +153,73 @@ export function resetApp() {
   S.flt = 'all';
 }
 
+function invStoreKey() {
+  return `rawaj_inventory_${S.WS || 'demo'}`;
+}
+
+function readInvStore(bz) {
+  const fromWs = bz && typeof bz._inventory === 'object' && bz._inventory ? bz._inventory : null;
+  let fromLocal = null;
+  try { fromLocal = JSON.parse(localStorage.getItem(invStoreKey()) || 'null'); } catch (_) {}
+  const src = fromWs || fromLocal || {};
+  return {
+    items: src.items && typeof src.items === 'object' ? src.items : {},
+    stock_invoices: Array.isArray(src.stock_invoices) ? src.stock_invoices : []
+  };
+}
+
+export async function persistInventoryMeta() {
+  const items = {};
+  for (const p of S.P) {
+    if (!p?.id) continue;
+    items[p.id] = {
+      cost: Math.max(0, Number(p.cost) || 0),
+      qty: Math.max(0, Math.round(Number(p.qty) || 0)),
+      minQty: Math.max(0, Math.round(Number(p.minQty ?? 3) || 0)),
+      soldQty: Math.max(0, Math.round(Number(p.soldQty) || 0)),
+      photo: typeof p.photo === 'string' ? p.photo : ''
+    };
+  }
+  const payload = {
+    items,
+    stock_invoices: (S.STOCK_INVS || []).slice(-40)
+  };
+  if (!S.BZ || typeof S.BZ !== 'object') S.BZ = {};
+  S.BZ._inventory = payload;
+  try { localStorage.setItem(invStoreKey(), JSON.stringify(payload)); } catch (_) {}
+  if (S.DEMO || !S.db || !S.WS) return;
+  try {
+    await S.db.from('workspaces').update({ transfer_accounts: S.BZ }).eq('id', S.WS);
+  } catch (_) {}
+}
+
+export async function deductStockForItems(items) {
+  if (!Array.isArray(items) || !items.length) return;
+  let changed = false;
+  for (const it of items) {
+    const prod = S.P.find(p =>
+      (it.service_id && p.id === it.service_id) ||
+      (it.description && p.name && String(it.description).startsWith(p.name))
+    );
+    if (!prod) continue;
+    let q = Number(it.qty || 0);
+    if (!(q > 0)) {
+      const m = String(it.description || '').match(/×(\d+)/);
+      q = m ? Number(m[1]) : 1;
+    }
+    q = Math.max(1, Math.round(q));
+    if (Number(prod.qty || 0) > 0) {
+      prod.qty = Math.max(0, Number(prod.qty || 0) - q);
+      changed = true;
+    }
+    prod.soldQty = Math.max(0, Number(prod.soldQty || 0)) + q;
+    changed = true;
+  }
+  if (changed) {
+    await persistInventoryMeta();
+  }
+}
+
 let LOGO_HTML = null;
 
 export function brand(reset) {
@@ -163,7 +241,7 @@ export function brand(reset) {
     }
   }
   const svcLbl = document.getElementById('navSvcLabel');
-  if (svcLbl) svcLbl.textContent = S.ADM ? 'الصفحات' : 'الخدمات والمنتجات';
+  if (svcLbl) svcLbl.textContent = S.ADM ? 'الصفحات' : 'المنتجات والمخزون';
   const accBtn = document.getElementById('sideAccBtn');
   if (accBtn) accBtn.hidden = !S.ADM;
 
@@ -225,30 +303,47 @@ export async function load() {
     window.render();
     return;
   }
-  const [c, p, v, it, pay] = await Promise.all(
-    [
+  const [c, p, v, it, pay, ex, wsRows] = await Promise.all([
+    ...([
       ['clients', 'created_at'],
       ['services_or_pages', 'name'],
       ['invoice_summary', 'number'],
       ['invoice_items', 'id'],
-      ['payments', 'paid_at']
-    ].map(async ([t, o]) => ok(await S.db.from(t).select('*').order(o)))
-  );
+      ['payments', 'paid_at'],
+      ['expenses', 'spent_on']
+    ].map(async ([t, o]) => ok(await S.db.from(t).select('*').order(o)))),
+    (async () => ok(await S.db.from('workspaces').select('name,transfer_accounts,brand').eq('id', S.WS)))()
+  ]);
+
+  const wsRow = wsRows?.[0];
+  S.BR = wsRow?.brand || null;
+  S.BIZ = (S.BR?.name && isPro()) ? S.BR.name : (S.ADM ? 'رَواج' : wsRow?.name || S.BIZ);
+  S.BZ = wsRow?.transfer_accounts || {};
+  const invStore = readInvStore(S.BZ);
+  S.STOCK_INVS = invStore.stock_invoices;
 
   S.C = c.map(x => [x.name, x.whatsapp || '', x.business || '', x.notes || '', x.id]);
   const ci = id => c.findIndex(x => x.id == id);
 
-  S.P = p.map(x => ({
-    id: x.id,
-    name: x.name,
-    url: x.url || '',
-    cat: x.category || '',
-    price: +x.default_price,
-    cycle: x.cycle,
-    status: x.status,
-    client: x.client_id ? ci(x.client_id) : '',
-    end: x.period_end || ''
-  }));
+  S.P = p.map(x => {
+    const meta = invStore.items[x.id] || {};
+    return {
+      id: x.id,
+      name: x.name,
+      url: x.url || '',
+      cat: x.category || '',
+      price: +x.default_price,
+      cost: Math.max(0, Number(meta.cost) || 0),
+      qty: Math.max(0, Math.round(Number(meta.qty) || 0)),
+      minQty: Math.max(0, Math.round(Number(meta.minQty ?? 3) || 0)),
+      soldQty: Math.max(0, Math.round(Number(meta.soldQty) || 0)),
+      photo: typeof meta.photo === 'string' ? meta.photo : '',
+      cycle: x.cycle,
+      status: x.status,
+      client: x.client_id ? ci(x.client_id) : '',
+      end: x.period_end || ''
+    };
+  });
 
   S.V = v.map(x => {
     const items = it.filter(y => y.invoice_id == x.id);
@@ -275,11 +370,7 @@ export async function load() {
     };
   });
 
-  S.EX = ok(await S.db.from('expenses').select('*').order('spent_on'));
-  const wsRow = ok(await S.db.from('workspaces').select('name,transfer_accounts,brand').eq('id', S.WS))[0];
-  S.BR = wsRow?.brand || null;
-  S.BIZ = (S.BR?.name && isPro()) ? S.BR.name : (S.ADM ? 'رَواج' : wsRow?.name || S.BIZ);
-  S.BZ = wsRow?.transfer_accounts || {};
+  S.EX = ex;
   brand();
   window.render();
 }
@@ -289,7 +380,7 @@ export function enterDemo(startPlan = 'pro') {
   S.DEMO = true;
   S.PLAN = startPlan;
   S.WS = 'demo-ws';
-  S.BIZ = 'استوديو الشنقيطي';
+  S.BIZ = 'متجر الشنقيطي';
   S.BZ = {
     phone: '22246123456',
     address: 'تفرغ زينة، نواكشوط',
@@ -298,8 +389,8 @@ export function enterDemo(startPlan = 'pro') {
     masrvi: '46123456'
   };
   S.BR = {
-    name: 'استوديو الشنقيطي',
-    slogan: 'إبداع بصري وتسويق رقمي',
+    name: 'متجر الشنقيطي',
+    slogan: 'جودة وأناقة بأسعار واضحة',
     logo_svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b3a46"/><path d="M28 68 L50 26 L72 68 Z" fill="none" stroke="#f5a623" stroke-width="8" stroke-linejoin="round"/><circle cx="50" cy="56" r="7" fill="#f7f4ee"/></svg>`,
     colors: [
       { name: 'أزرق بترولي', hex: '#0b3a46' },
@@ -309,16 +400,6 @@ export function enterDemo(startPlan = 'pro') {
     heading_font: 'Cairo',
     body_font: 'Tajawal'
   };
-  S.IDN = {
-    ...S.BR,
-    story: 'هوية عصرية تجمع بين الأصالة الموريتانية والبساطة الهندسية الحديثة لتعكس الثقة والاحترافية.',
-    logo_idea: 'مثلث هندسي متوازن يرمز للنمو والطموح مع نقطة ضوء مركزية.',
-    voice: 'واثق، ودود، واضح ومباشر.',
-    posts: [
-      'نحول أفكارك إلى هوية بصرية لا تُنسى. تواصل معنا اليوم!',
-      'عرض خاص لأصحاب المشاريع الناشئة: باقة الهوية المتكاملة بخصم 20%.'
-    ]
-  };
   S.C = [
     ['أحمد ولد محمد', '22245112233', 'متجر واحة العطور', 'عميل VIP - يفضل الدفع عبر بنكيلي', 'c1'],
     ['فاطمة بنت سالم', '22236445566', 'مخبز النخيل', 'تجديد شهري كل 5 في الشهر', 'c2'],
@@ -327,11 +408,25 @@ export function enterDemo(startPlan = 'pro') {
     ['سيدي ولد عبد الله', '22248332211', 'مطعم الأصالة', 'دفع منتظم عبر سداد', 'c5']
   ];
   S.P = [
-    { id: 'p1', name: 'تصميم هوية بصرية متكاملة', url: '', cat: 'تصميم', price: 15000, cycle: 'campaign', status: 'available', client: '', end: '' },
-    { id: 'p2', name: 'إدارة حسابات التواصل (شهري)', url: '', cat: 'تسويق', price: 8000, cycle: 'monthly', status: 'available', client: '', end: '' },
-    { id: 'p3', name: 'إعلان ممول وحملة إطلاق', url: '', cat: 'إعلانات', price: 4500, cycle: 'weekly', status: 'available', client: '', end: '' },
-    { id: 'p4', name: 'تصوير منتجات احترافي', url: '', cat: 'إنتاج', price: 6000, cycle: 'campaign', status: 'available', client: '', end: '' },
-    { id: 'p5', name: 'طباعة كروت وبانرات محل', url: '', cat: 'طباعة', price: 3500, cycle: 'campaign', status: 'available', client: '', end: '' }
+    { id: 'p1', name: 'عطر عود فاخر 100مل', url: '', cat: 'عطور', price: 15000, cost: 9500, qty: 18, minQty: 5, soldQty: 6, photo: 'assets/ico-services.jpg', cycle: 'campaign', status: 'available', client: '', end: '' },
+    { id: 'p2', name: 'محفظة جلدية رجالية', url: '', cat: 'إكسسوارات', price: 8000, cost: 4800, qty: 12, minQty: 4, soldQty: 5, photo: 'assets/ico-wallet.jpg', cycle: 'monthly', status: 'available', client: '', end: '' },
+    { id: 'p3', name: 'ساعة مكتب نحاسية أنيقة', url: '', cat: 'هدايا', price: 4500, cost: 2800, qty: 2, minQty: 4, soldQty: 8, photo: 'assets/ico-clock.jpg', cycle: 'weekly', status: 'available', client: '', end: '' },
+    { id: 'p4', name: 'طقم هدايا فاخر (بوكس)', url: '', cat: 'هدايا', price: 6000, cost: 3600, qty: 10, minQty: 3, soldQty: 4, photo: 'assets/ico-pro.jpg', cycle: 'campaign', status: 'available', client: '', end: '' },
+    { id: 'p5', name: 'دفتر ملاحظات جلدي وقلم', url: '', cat: 'مكتبية', price: 3500, cost: 1900, qty: 0, minQty: 3, soldQty: 9, photo: 'assets/ico-invoice.jpg', cycle: 'campaign', status: 'available', client: '', end: '' }
+  ];
+  S.STOCK_INVS = [
+    {
+      number: 'STK-101',
+      date: day(-5),
+      supplier: 'مؤسسة التوريد المركزية - نواكشوط',
+      notes: 'دفعة بضاعة بداية الشهر',
+      items: [
+        { name: 'عطر عود فاخر 100مل', qty: 20, cost: 9500, price: 15000 },
+        { name: 'محفظة جلدية رجالية', qty: 15, cost: 4800, price: 8000 }
+      ],
+      totalCost: 262000,
+      totalRetail: 420000
+    }
   ];
   S.V = [
     {

@@ -4,7 +4,7 @@ import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTri
 import { dash } from './views/dashboard.js';
 import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
 import { clients, waTemplates, statement, record, clientForm, delClient, saveClient } from './views/clients.js';
-import { pages, itemForm, delService, saveItem, pageForm, savePage } from './views/services.js';
+import { pages, setSvcTab, itemForm, delService, saveItem, pageForm, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
 import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
@@ -13,10 +13,73 @@ import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQr
 
 const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView];
 let AUTH_MODE = 'login';
+let DEFERRED_INSTALL_PROMPT = null;
+
+function isPwaInstalled() {
+  return window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone === true;
+}
+
+function syncInstallBtn() {
+  const btn = document.getElementById('installAppBtn');
+  if (!btn) return;
+  btn.hidden = isPwaInstalled() || !DEFERRED_INSTALL_PROMPT;
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  DEFERRED_INSTALL_PROMPT = e;
+  syncInstallBtn();
+});
+
+window.addEventListener('appinstalled', () => {
+  DEFERRED_INSTALL_PROMPT = null;
+  syncInstallBtn();
+  toast('تم تثبيت تطبيق رَواج على هاتفك بنجاح ✓');
+});
+
+export async function installApp() {
+  if (isPwaInstalled()) {
+    return toast('تطبيق رَواج مثبّت بالفعل على هاتفك ✓');
+  }
+  if (DEFERRED_INSTALL_PROMPT) {
+    try {
+      DEFERRED_INSTALL_PROMPT.prompt();
+      const choice = await DEFERRED_INSTALL_PROMPT.userChoice;
+      if (choice?.outcome === 'accepted') {
+        toast('جارٍ تثبيت تطبيق رَواج على هاتفك…');
+      }
+      DEFERRED_INSTALL_PROMPT = null;
+      syncInstallBtn();
+      return;
+    } catch (_) {}
+  }
+
+  const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  open_(`
+    <h2>📲 تنزيل تطبيق رَواج على هاتفك</h2>
+    <p class="mut">يعمل رَواج كتطبيق حقيقي سريع على شاشتك الرئيسية بدون الحاجة لمتجر التطبيقات:</p>
+    ${isIOS ? `
+      <ol class="qr-steps" style="margin:10px 0">
+        <li>اضغط زر <strong>المشاركة ⬆️</strong> في أسفل متصفح سفاري (Safari)</li>
+        <li>مرّر للأسفل واختر <strong>إضافة إلى الصفحة الرئيسية (Add to Home Screen)</strong></li>
+        <li>اضغط <strong>إضافة</strong> — وسيظهر تطبيق <strong>رَواج</strong> على شاشتك فورًا!</li>
+      </ol>
+    ` : `
+      <ol class="qr-steps" style="margin:10px 0">
+        <li>افتح الموقع في متصفح <strong>Chrome</strong> على هاتفك الأندرويد</li>
+        <li>اضغط قائمة النقاط الثلاث <strong>⋮</strong> أعلى المتصفح</li>
+        <li>اختر <strong>تثبيت التطبيق (Install app)</strong> أو <strong>إضافة إلى الشاشة الرئيسية</strong></li>
+      </ol>
+      <p class="mut" style="font-size:12.5px">ملاحظة: على هواتف أندرويد يظهر زر التثبيت المباشر فورًا من المتصفح خلال ثوانٍ.</p>
+    `}
+    <button class="p mt-1" style="width:100%" onclick="dlg.close()">فهمت ✓</button>
+  `);
+}
 
 export function render() {
   const view = document.getElementById('view');
   view.innerHTML = VIEWS[S.tab]();
+  syncInstallBtn();
 
   const onMobile = [2, 4, 7, 8].includes(S.tab) ? 6 : S.tab;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', +b.dataset.t === onMobile));
@@ -39,6 +102,7 @@ export function setAuthMode(mode) {
 
 export function login() {
   brand(true);
+  syncInstallBtn();
   document.getElementById('nav').hidden = true;
   document.getElementById('sidebar').hidden = true;
   document.getElementById('quickInvBtn').hidden = true;
@@ -52,11 +116,11 @@ export function login() {
         <section class="app-hero landing-hero">
           <div>
             <span class="pro-pill lg">منصة التجار رقم #1 في موريتانيا</span>
-            <h2 style="margin-top:10px;font-size:clamp(24px,4.5vw,32px)">أدر متجرك وفواتيرك وتحصيلك باحترافية الشركات الكبرى</h2>
-            <p>فواتير فورية، كاشير سريع، متابعة الديون والدفع الجزئي، بطاقة بنكيلي وسداد الرقمية، ومساعد ذكاء اصطناعي يرتّب فواتيرك ووكيل واتساب ذكي — كلها من جوالك.</p>
-            <div class="row-start">
+            <h2 style="margin-top:10px;font-size:clamp(24px,4.5vw,32px)">أدر متجرك ومخزونك وفواتيرك وتحصيلك من جوالك</h2>
+            <p>فواتير فورية، مخزون المنتجات مع تصوير البضاعة وحساب الأرباح، كاشير سريع، بطاقة بنكيلي وسداد، ومساعد ذكاء اصطناعي ووكيل واتساب ذكي.</p>
+            <div class="row-start" style="flex-wrap:wrap">
               <button type="button" class="acc" onclick="setAuthMode('signup');document.getElementById('authCard')?.scrollIntoView({behavior:'smooth'})">أنشئ حسابك المجاني الآن</button>
-              <button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="enterDemo('pro')">جرّب المعاينة PRO</button>
+              <button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="installApp()">📲 نزّل التطبيق على هاتفك</button>
             </div>
           </div>
           <div class="hero-art-stage">
@@ -120,12 +184,25 @@ export function login() {
         </div>
       </div>
 
+      <div class="card mt-2 install-banner-card">
+        <div class="row">
+          <div class="row-start">
+            <div class="tile-3d sm"><img src="assets/ico-pos.jpg" alt=""></div>
+            <div>
+              <strong>📲 ثبّت تطبيق رَواج مباشرة على هاتفك الأندرويد</strong>
+              <div class="mut">يفتح بسرعة مثل التطبيقات الأصلية ويعمل من الشاشة الرئيسية بضغطة واحدة</div>
+            </div>
+          </div>
+          <button type="button" class="p sm" onclick="installApp()">تنزيل التطبيق الآن</button>
+        </div>
+      </div>
+
       <h2 style="text-align:center;font-size:22px;margin-top:28px">لماذا يتمناه كل تاجر في هاتفه؟</h2>
       <div class="grid landing-feats">
         <div class="card feat-card">
-          <div class="tile-3d"><img src="assets/ico-pos.jpg" alt=""></div>
-          <strong>كاشير وفواتير في 5 ثوانٍ</strong>
-          <p class="mut">أصدر فواتير متعددة البنود مع خصومات وكميات، أو بِع فورًا من شاشة الكاشير السريع.</p>
+          <div class="tile-3d"><img src="assets/ico-services.jpg" alt=""></div>
+          <strong>المخزون والمنتجات + وكيل التصوير 📸</strong>
+          <p class="mut">صوّر بضاعتك بالكاميرا، احسب السعر الصافي وسعر البيع وربحك التلقائي، واصدر فاتورة البضاعة.</p>
         </div>
         <div class="card feat-card">
           <div class="tile-3d"><img src="assets/ico-partial.jpg" alt=""></div>
@@ -139,8 +216,8 @@ export function login() {
         </div>
         <div class="card feat-card">
           <div class="tile-3d"><img src="assets/ico-chart.jpg" alt=""></div>
-          <strong>أرباحك + مساعد الفواتير AI</strong>
-          <p class="mut">اعرف صافي ربحك ومصروفاتك وصدّر Excel، ودَع مساعد الذكاء الاصطناعي يرتّب فواتيرك ويجيب عن كل أسئلتك.</p>
+          <strong>أرباحك + مساعد الفواتير والواتساب AI</strong>
+          <p class="mut">اعرف صافي ربحك ومصروفاتك وصدّر Excel، ودَع الذكاء الاصطناعي يرتّب فواتيرك ويرد على زبائنك.</p>
         </div>
       </div>
 
@@ -438,12 +515,12 @@ async function enter() {
 }
 
 Object.assign(window, {
-  S, render, go, login, setAuthMode, auth, signup, forgotPassForm, sendResetEmail, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
+  S, render, go, login, setAuthMode, installApp, auth, signup, forgotPassForm, sendResetEmail, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
   showUpgrade, requirePro, toggleDemoPlan, runProTrialAction,
   setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
   addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
   clients, waTemplates, statement, record, clientForm, delClient, saveClient,
-  itemForm, delService, saveItem, pageForm, savePage,
+  setSvcTab, itemForm, delService, saveItem, pageForm, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction,
   siteLinkModal, exportBackup, plans, bizForm, saveBiz,
