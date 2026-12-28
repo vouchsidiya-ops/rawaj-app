@@ -1277,6 +1277,21 @@ dialog::backdrop {
   text-align: start;
 }
 
+.trial-pill-bar {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--acc) 18%, var(--surface)), color-mix(in srgb, var(--acc) 8%, var(--surface)));
+  border: 1.5px solid color-mix(in srgb, var(--acc) 45%, var(--line));
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+
+.trial-pill-bar.ended {
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--bad) 35%, var(--line));
+}
+
 .studio-form {
   margin-top: 6px;
 }

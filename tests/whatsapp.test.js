@@ -5,11 +5,19 @@ import { encryptToken, decryptToken, verifyMetaSignature } from '../lib/crypto.j
 import { validateOrderItems, deterministicCatalogReply } from '../lib/whatsapp-ai.js';
 import { generateSampleQrDataUrl, WhatsAppQRManager } from '../lib/whatsapp-qr.js';
 import { extractBrandResponse, sanitizeMessages } from '../lib/brand-ai.js';
-import { createApp } from '../server.js';
+import { createApp, getPlanQuotaLimit, BASIC_TRIAL_LIMIT, MONTHLY_WA_LIMIT } from '../server.js';
 
 const SECRET = 'rawaj-test-encryption-key-32-chars-min';
 const META_SECRET = 'meta-app-secret-for-unit-tests';
 const VERIFY_TOKEN = 'rawaj-verify-token-test';
+
+test('Basic plan gets strictly 2 free PRO trial tries while Pro/Admin gets 40/month', () => {
+  assert.equal(BASIC_TRIAL_LIMIT, 2);
+  assert.equal(MONTHLY_WA_LIMIT, 40);
+  assert.equal(getPlanQuotaLimit('basic', false), 2);
+  assert.equal(getPlanQuotaLimit('pro', false), 40);
+  assert.equal(getPlanQuotaLimit('basic', true), 40);
+});
 
 test('AES-256-GCM token encryption roundtrip and tamper rejection', () => {
   const token = 'EAAJ_TEST_META_WHATSAPP_TOKEN_1234567890';

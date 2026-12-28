@@ -1,5 +1,6 @@
 import { S, isPro, load } from '../state.js';
 import { esc, font, hex, useFonts, logoURL, lum, pal, open_, fail, ok, toast, apiUrl, formatChatHTML } from '../utils.js';
+import { LIMITS, proTrialUsed, proTrialLeft, hasProTrial, consumeProTrial } from '../plans.js';
 
 const CHIPS = [
   'اكتب منشورًا لعرض جديد',
@@ -140,20 +141,21 @@ export function copyStudioMsg(idx) {
 }
 
 export function studio() {
+  const isTrial = !isPro() && hasProTrial();
   const h = `
     <section class="app-hero" style="margin-bottom:14px">
       <div>
-        <span class="pro-pill lg">حصري للباقة الاحترافية · PRO</span>
+        <span class="pro-pill lg">${isPro() ? 'حصري للباقة الاحترافية · PRO' : isTrial ? `🎁 تجربة مجانية لـ PRO · متبقي ${proTrialLeft()} من ${LIMITS.proTrialMax}` : 'انتهت التجربة المجانية (2/2) · PRO'}</span>
         <h2 style="margin-top:8px">وكيل الهوية البصرية بالذكاء الاصطناعي</h2>
         <p>يصمم لك الاسم والشعار والألوان والخطوط ومنشورات التسويق ويعتمدها على فواتيرك فورًا.</p>
-        ${!isPro() ? '<button class="acc" onclick="showUpgrade(\'وكيل الهوية البصرية بالذكاء الاصطناعي\',\'اصنع شعار متجرك وألوانه وخطوطه ومنشوراته التسويقية في دقائق واعتمدها تلقائيًا على كل فواتيرك في الباقة الاحترافية.\')">افتح وكيل الذكاء الاصطناعي</button>' : ''}
+        ${!isPro() && !isTrial ? '<button class="acc" onclick="showUpgrade(\'وكيل الهوية البصرية بالذكاء الاصطناعي\',\'انتهت تجربتاك المجانيتان (2/2). ارتقِ إلى الباقة الاحترافية لـ 40 رسالة شهريًا واعتماد شعارك تلقائيًا على كل فواتيرك.\')">افتح وكيل الذكاء الاصطناعي في PRO</button>' : ''}
       </div>
       <div class="hero-art-stage">
         <img class="app-hero-img" src="assets/brand-art.jpg" alt="استوديو الهوية البصرية">
       </div>
     </section>
   `;
-  if (!isPro()) {
+  if (!isPro() && !isTrial) {
     return h + `
       <div class="grid">
         <div class="card">
@@ -188,6 +190,14 @@ export function studio() {
 
   return `
     ${h}
+    ${isTrial ? `
+      <div class="trial-pill-bar mb-1">
+        <div class="row" style="gap:8px">
+          <span>🎁 <strong>تجربة مجانية لـ PRO:</strong> متبقي لك <strong>${proTrialLeft()} من ${LIMITS.proTrialMax}</strong> محاولة مجانية!</span>
+          <button type="button" class="sm acc" onclick="plans()">ترقية لـ PRO</button>
+        </div>
+      </div>
+    ` : ''}
     ${S.IDN ? board(S.IDN) : ''}
     ${S.CHAT.length
       ? S.CHAT.map((m, i) => {
@@ -301,6 +311,10 @@ async function invokeFastBrandAgent(payloadMessages) {
 
 async function sendBrandPrompt(q) {
   if (S.WAIT) return;
+  if (!isPro() && proTrialLeft() <= 0) {
+    window.render();
+    return open_('<p class="overdue">انتهت تجربتاك المجانيتان لباقة PRO (2/2). ارتقِ إلى PRO للمتابعة بلا قيود.</p><p class="mt-2"><button class="acc" onclick="dlg.close();plans()">عرض باقة PRO</button></p>');
+  }
   if (S.DEMO) {
     S.LAST_Q = '';
     S.CHAT.push({ role: 'user', content: q });
@@ -308,11 +322,12 @@ async function sendBrandPrompt(q) {
       role: 'assistant',
       content: '**منشور مقترح لمتجرك:**\n> **عرض خاص ومحدود! ✨**\n> اطلب الآن من استوديو الشنقيطي واستفد من تصميم احترافي وتسليم سريع.\n> 📲 تواصل معنا مباشرة عبر واتساب لتأكيد طلبك.\n\n*(أنت في وضع المعاينة التجريبية — سجّل الدخول بحسابك الاحترافي لتوليد شعارات مخصصة!)*'
     });
+    if (!isPro()) consumeProTrial('وكيل الهوية');
     window.render();
     return;
   }
 
-  if (await brandMsgCount() >= 40) {
+  if (isPro() && await brandMsgCount() >= 40) {
     return open_('<p class="overdue">وصلت إلى حد 40 رسالة للوكيل هذا الشهر. جرّب الشهر القادم.</p>');
   }
 
@@ -366,6 +381,7 @@ async function sendBrandPrompt(q) {
       content: (r.data?.text || '') + (compactIdentity ? '\n' + compactIdentity : '') || '…',
       show: displayBody
     });
+    if (!isPro()) consumeProTrial('وكيل الهوية');
     await saveChat(mine);
   } catch (x) {
     mine.pop();

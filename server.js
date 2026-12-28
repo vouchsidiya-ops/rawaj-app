@@ -8,8 +8,33 @@ import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
 import { generateBrandReply } from './lib/brand-ai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MONTHLY_WA_LIMIT = 40;
+export const MONTHLY_WA_LIMIT = 40;
+export const BASIC_TRIAL_LIMIT = 2;
 const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v22.0';
+
+export function getPlanQuotaLimit(plan, isAdmin = false) {
+  return (isAdmin || plan === 'pro') ? MONTHLY_WA_LIMIT : BASIC_TRIAL_LIMIT;
+}
+
+async function checkWaAllowance(sb, ws, isAdmin = false) {
+  const isProOrAdmin = isAdmin || ws.plan === 'pro';
+  const limit = getPlanQuotaLimit(ws.plan, isAdmin);
+  let q = sb
+    .from('whatsapp_messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('workspace_id', ws.id)
+    .eq('direction', 'out');
+
+  if (isProOrAdmin) {
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    q = q.gte('created_at', monthStart.toISOString());
+  }
+  const { count } = await q;
+  const used = count || 0;
+  return { allowed: used < limit, used, limit, isTrial: !isProOrAdmin };
+}
 
 function getServiceSupabase() {
   const url = process.env.SUPABASE_URL || 'https://gjqexlwpmqvdsdjjahzy.supabase.co';
@@ -195,19 +220,16 @@ export function createApp() {
       .eq('id', workspaceId)
       .single();
 
-    if (!ws || ws.plan !== 'pro' || ws.active === false) return null;
+    if (!ws || ws.active === false) return null;
 
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    monthStart.setUTCHours(0, 0, 0, 0);
-    const { count: usedCount } = await sb
-      .from('whatsapp_messages')
-      .select('id', { count: 'exact', head: true })
-      .eq('workspace_id', ws.id)
-      .eq('direction', 'out')
-      .gte('created_at', monthStart.toISOString());
-
-    if ((usedCount || 0) >= MONTHLY_WA_LIMIT) return null;
+    const allowance = await checkWaAllowance(sb, ws, false);
+    if (!allowance.allowed) {
+      // If Basic free trial (2 replies) finished, disconnect companion session automatically
+      if (allowance.isTrial) {
+        qrManager.disconnect(ws.id).catch(() => {});
+      }
+      return null;
+    }
 
     const { data: services } = await sb
       .from('services_or_pages')
@@ -316,7 +338,7 @@ export function createApp() {
     });
   });
 
-  // Fast direct Brand Identity Agent endpoint (zero Pro-model congestion, multi-model instant failover)
+  // Fast direct Brand Identity Agent endpoint (Pro 40/mo, Basic 2-use free trial)
   app.post('/api/brand-agent', async (req, res) => {
     try {
       const { workspace_id, messages } = req.body || {};
@@ -327,7 +349,18 @@ export function createApp() {
       const { data: ws } = await sb.from('workspaces').select('id, plan, active').eq('id', workspace_id).single();
       if (!ws || ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
       if (!isAdmin && ws.plan !== 'pro') {
-        return res.status(403).json({ error: 'وكيل الهوية حصري للباقة الاحترافية (PRO)' });
+        const { data: chats } = await sb
+          .from('ai_chats')
+          .select('messages')
+          .eq('workspace_id', workspace_id)
+          .limit(20);
+        const usedBrand = (chats || []).reduce((n, row) => {
+          const arr = Array.isArray(row.messages) ? row.messages : [];
+          return n + arr.filter(x => x?.role === 'user').length;
+        }, 0);
+        if (usedBrand >= BASIC_TRIAL_LIMIT) {
+          return res.status(403).json({ error: 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO للمتابعة بلا قيود.' });
+        }
       }
 
       const out = await generateBrandReply({
@@ -340,7 +373,7 @@ export function createApp() {
     }
   });
 
-  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro only, JWT authenticated)
+  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 40/mo, Basic 2-use free trial)
   app.post('/api/whatsapp/qr/start', async (req, res) => {
     try {
       const { workspace_id, pairing_phone } = req.body || {};
@@ -348,9 +381,16 @@ export function createApp() {
 
       const { isAdmin } = await authenticateMember(req, workspace_id);
       const sb = getServiceSupabase();
-      const { data: ws } = await sb.from('workspaces').select('id, plan').eq('id', workspace_id).single();
-      if (!ws || (!isAdmin && ws.plan !== 'pro')) {
-        return res.status(403).json({ error: 'الربط برمز QR حصري للباقة الاحترافية (PRO)' });
+      const { data: ws } = await sb.from('workspaces').select('id, plan, active').eq('id', workspace_id).single();
+      if (!ws || ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
+
+      const allowance = await checkWaAllowance(sb, ws, isAdmin);
+      if (!allowance.allowed) {
+        return res.status(403).json({
+          error: allowance.isTrial
+            ? 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO لربط دائم + 40 رسالة شهريًا.'
+            : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
+        });
       }
 
       const { data: cfg } = await sb
@@ -467,27 +507,17 @@ export function createApp() {
 
           if (!cfg || !cfg.admin_enabled || !cfg.shop_enabled || !cfg.access_token_enc) continue;
 
-          // Verify Pro plan & active workspace strictly server-side
+          // Verify active workspace & Pro (40/mo) or Basic 2-use free trial strictly server-side
           const { data: ws } = await sb
             .from('workspaces')
             .select('id, name, plan, active, transfer_accounts')
             .eq('id', cfg.workspace_id)
             .single();
 
-          if (!ws || ws.plan !== 'pro' || ws.active === false) continue;
+          if (!ws || ws.active === false) continue;
 
-          // Enforce 40 outbound agent replies per shop per month
-          const monthStart = new Date();
-          monthStart.setUTCDate(1);
-          monthStart.setUTCHours(0, 0, 0, 0);
-          const { count: usedCount } = await sb
-            .from('whatsapp_messages')
-            .select('id', { count: 'exact', head: true })
-            .eq('workspace_id', ws.id)
-            .eq('direction', 'out')
-            .gte('created_at', monthStart.toISOString());
-
-          if ((usedCount || 0) >= MONTHLY_WA_LIMIT) continue;
+          const allowance = await checkWaAllowance(sb, ws, false);
+          if (!allowance.allowed) continue;
 
           // Load ONLY this shop's real services & prices
           const { data: services } = await sb
@@ -580,7 +610,7 @@ export function createApp() {
     }
   });
 
-  // 3. Authenticated Pro Merchant: Save encrypted Meta WhatsApp credentials & preferences
+  // 3. Authenticated Merchant: Save encrypted Meta WhatsApp credentials & preferences (Pro or Basic 2-use trial)
   app.post('/api/whatsapp/config', async (req, res) => {
     try {
       const { workspace_id, phone_number_id, display_phone, access_token, shop_enabled, auto_issue, greeting } = req.body || {};
@@ -589,10 +619,16 @@ export function createApp() {
       const { isAdmin } = await authenticateMember(req, workspace_id);
       const sb = getServiceSupabase();
 
-      const { data: ws } = await sb.from('workspaces').select('id, plan').eq('id', workspace_id).single();
-      if (!ws) return res.status(404).json({ error: 'مساحة العمل غير موجودة' });
-      if (!isAdmin && ws.plan !== 'pro') {
-        return res.status(403).json({ error: 'وكيل واتساب حصري للباقة الاحترافية (PRO)' });
+      const { data: ws } = await sb.from('workspaces').select('id, plan, active').eq('id', workspace_id).single();
+      if (!ws || ws.active === false) return res.status(404).json({ error: 'مساحة العمل غير موجودة أو موقوفة' });
+
+      const allowance = await checkWaAllowance(sb, ws, isAdmin);
+      if (!allowance.allowed) {
+        return res.status(403).json({
+          error: allowance.isTrial
+            ? 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO للمتابعة.'
+            : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
+        });
       }
 
       const cleanPhoneId = String(phone_number_id || '').trim();
@@ -630,7 +666,7 @@ export function createApp() {
     }
   });
 
-  // 4. Authenticated Pro Merchant: Test/Simulate WhatsApp Agent against real catalog
+  // 4. Authenticated Merchant: Test/Simulate WhatsApp Agent against real catalog (Pro or Basic 2-use trial)
   app.post('/api/whatsapp/simulate', async (req, res) => {
     try {
       const { workspace_id, message, customer_name, customer_phone, create_order } = req.body || {};
@@ -641,11 +677,20 @@ export function createApp() {
 
       const { data: ws } = await sb
         .from('workspaces')
-        .select('id, name, plan, transfer_accounts')
+        .select('id, name, plan, active, transfer_accounts')
         .eq('id', workspace_id)
         .single();
-      if (!ws || (!isAdmin && ws.plan !== 'pro')) {
-        return res.status(403).json({ error: 'وكيل واتساب متاح للباقة الاحترافية فقط' });
+      if (!ws || ws.active === false) {
+        return res.status(403).json({ error: 'الحساب موقوف' });
+      }
+
+      const allowance = await checkWaAllowance(sb, ws, isAdmin);
+      if (!allowance.allowed) {
+        return res.status(403).json({
+          error: allowance.isTrial
+            ? 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO للمتابعة بلا قيود.'
+            : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
+        });
       }
 
       const { data: cfg } = await sb
@@ -683,10 +728,25 @@ export function createApp() {
         });
       }
 
+      if (allowance.isTrial) {
+        try {
+          await sb.from('whatsapp_messages').insert({
+            workspace_id,
+            customer_phone: customer_phone || '22227690914',
+            customer_name: customer_name || 'تجربة مجانية',
+            direction: 'out',
+            body: aiRes.reply,
+            invoice_id: invoice?.id || null
+          });
+        } catch {}
+      }
+
       return res.json({
         reply: aiRes.reply,
         items: aiRes.verifiedItems,
-        invoice
+        invoice,
+        trial_used: allowance.isTrial ? allowance.used + 1 : undefined,
+        trial_limit: allowance.isTrial ? allowance.limit : undefined
       });
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'تعذرت المحاكاة' });

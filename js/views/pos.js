@@ -3,10 +3,11 @@ import { esc, f, M, day, open_, ok, opts, pal, font, logoURL, toast } from '../u
 import { requirePro, proTag } from '../plans.js';
 
 /* --- 1. Quick POS (Instant Sale / الكاشير السريع) [PRO] --- */
-export function quickPOS() {
-  if (!requirePro(
+export function quickPOS(trialAllowed = false) {
+  if (!trialAllowed && !requirePro(
     'كاشير البيع السريع (نقطة البيع الفورية)',
-    'أتمّ عمليات البيع وأصدر فاتورة وإيصالًا فوريًا خلال 5 ثوانٍ مع دعم بنكيلي وسداد ومصرفي — حصريًا في الباقة الاحترافية.'
+    'أتمّ عمليات البيع وأصدر فاتورة وإيصالًا فوريًا خلال 5 ثوانٍ مع دعم بنكيلي وسداد ومصرفي — حصريًا في الباقة الاحترافية.',
+    () => quickPOS(true)
   )) return;
 
   if (!S.C.length || !S.P.length) {

@@ -75,7 +75,7 @@ create policy "wa_messages_member_select"
     or public.is_admin()
   );
 
--- 4. Merchant safe RPC: read own workspace WhatsApp status, quota (out of 40), and recent log
+-- 4. Merchant safe RPC: read own workspace WhatsApp status, quota (40/month for Pro, 2 trial uses for Basic), and recent log
 create or replace function public.get_whatsapp_status(w uuid)
 returns jsonb
 language plpgsql
@@ -84,7 +84,10 @@ set search_path = public
 as $$
 declare
   cfg record;
+  ws_plan text;
+  is_trial boolean;
   used_cnt int;
+  quota_lim int;
   recent_msgs jsonb;
 begin
   if not public.is_admin() and not exists (
@@ -94,16 +97,28 @@ begin
     raise exception 'غير مصرح بالوصول لهذه المساحة';
   end if;
 
+  select plan into ws_plan from public.workspaces where id = w;
+  is_trial := (not public.is_admin() and coalesce(ws_plan, 'basic') <> 'pro');
+  quota_lim := case when is_trial then 2 else 40 end;
+
   select workspace_id, phone_number_id, display_phone, has_token, admin_enabled, shop_enabled, auto_issue, connection_mode, qr_connected, greeting, updated_at
   into cfg
   from public.whatsapp_configs
   where workspace_id = w;
 
-  select count(*)::int into used_cnt
-  from public.whatsapp_messages
-  where workspace_id = w
-    and direction = 'out'
-    and created_at >= date_trunc('month', now());
+  if is_trial then
+    -- Basic trial: strictly 2 total replies lifetime
+    select count(*)::int into used_cnt
+    from public.whatsapp_messages
+    where workspace_id = w
+      and direction = 'out';
+  else
+    select count(*)::int into used_cnt
+    from public.whatsapp_messages
+    where workspace_id = w
+      and direction = 'out'
+      and created_at >= date_trunc('month', now());
+  end if;
 
   select coalesce(jsonb_agg(m), '[]'::jsonb) into recent_msgs
   from (
@@ -125,14 +140,15 @@ begin
     'connection_mode', coalesce(cfg.connection_mode, 'qr'),
     'qr_connected', coalesce(cfg.qr_connected, false),
     'greeting', coalesce(cfg.greeting, ''),
+    'is_trial', is_trial,
     'monthly_used', used_cnt,
-    'monthly_limit', 40,
+    'monthly_limit', quota_lim,
     'messages', recent_msgs
   );
 end;
 $$;
 
--- 5. Merchant RPC: update non-secret preferences (shop_enabled, auto_issue, greeting)
+-- 5. Merchant RPC: update non-secret preferences (allowed for Pro or Basic during 2-use trial)
 create or replace function public.update_whatsapp_prefs(
   w uuid,
   p_shop_enabled boolean,
@@ -146,6 +162,7 @@ set search_path = public
 as $$
 declare
   ws_plan text;
+  trial_cnt int;
 begin
   if not public.is_admin() and not exists (
     select 1 from public.workspace_members wm
@@ -155,8 +172,13 @@ begin
   end if;
 
   select plan into ws_plan from public.workspaces where id = w;
-  if not public.is_admin() and ws_plan <> 'pro' then
-    raise exception 'وكيل واتساب متاح للباقة الاحترافية فقط';
+  if not public.is_admin() and coalesce(ws_plan, 'basic') <> 'pro' then
+    select count(*)::int into trial_cnt
+    from public.whatsapp_messages
+    where workspace_id = w and direction = 'out';
+    if trial_cnt >= 2 then
+      raise exception 'انتهت التجربة المجانية لباقة PRO (مرتان فقط). ارتقِ إلى PRO للمتابعة.';
+    end if;
   end if;
 
   insert into public.whatsapp_configs (workspace_id, shop_enabled, auto_issue, greeting, updated_at)

@@ -376,6 +376,9 @@ export function enterDemo(startPlan = 'pro') {
     { role: 'user', content: 'أريد هوية لاستوديو تصميم وتسويق في نواكشوط باسم استوديو الشنقيطي' },
     { role: 'assistant', content: 'جهّزت لك هوية «استوديو الشنقيطي» بألوان البترولي والذهبي مع خط Cairo وTajawal. يمكنك معاينتها أدناه أو طلب أي تعديل.' }
   ];
+  if (startPlan === 'basic') {
+    localStorage.removeItem('rawaj_pro_trial_demo-ws');
+  }
   S.WA = {
     loaded: true,
     configured: true,
@@ -395,8 +398,9 @@ export function enterDemo(startPlan = 'pro') {
     shop_enabled: true,
     auto_issue: false,
     greeting: 'مرحبًا بك في استوديو الشنقيطي! التوصيل والتسليم متاح داخل نواكشوط.',
-    monthly_used: 4,
-    monthly_limit: 40,
+    trial_used: 0,
+    monthly_used: startPlan === 'basic' ? 0 : 4,
+    monthly_limit: startPlan === 'basic' ? 2 : 40,
     messages: [
       { direction: 'out', body: 'أهلًا بك في استوديو الشنقيطي! خدمة تصوير المنتجات الاحترافي سعرها 6,000 أوقية. هل ترغب بتأكيد الطلب؟', customer_name: 'سيدي', created_at: new Date().toISOString() },
       { direction: 'in', body: 'السلام عليكم، بكم تصوير المنتجات؟', customer_name: 'سيدي', created_at: new Date().toISOString() }

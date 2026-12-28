@@ -1,6 +1,6 @@
 import { S, isPro, clientName, load } from '../state.js';
 import { esc, f, day, toast, apiUrl, getApiBase, setApiBase, formatChatHTML, waNum } from '../utils.js';
-import { showUpgrade } from '../plans.js';
+import { LIMITS, showUpgrade, proTrialUsed, proTrialLeft, consumeProTrial, upgradeWaLink } from '../plans.js';
 
 const SIM_CHIPS = [
   'السلام عليكم، ما هي خدماتكم وأسعاركم؟',
@@ -146,7 +146,7 @@ export function pendingWaAlertHTML() {
 
 export async function loadWhatsApp() {
   if (S.DEMO) return;
-  if (!isPro() || !S.db || !S.WS) return;
+  if (!S.db || !S.WS) return;
 
   await checkServerHealth();
 
@@ -159,7 +159,7 @@ export async function loadWhatsApp() {
     S.WA.loaded = true;
   }
 
-  if (S.WA.server_online) {
+  if (S.WA.server_online && (isPro() || proTrialLeft() > 0)) {
     try {
       const { data: { session } } = await S.db.auth.getSession();
       const resp = await fetch(apiUrl(`/api/whatsapp/qr/status?workspace_id=${encodeURIComponent(S.WS)}`), {
@@ -186,6 +186,9 @@ export function setWaConnMode(mode) {
 
 export async function startWaQr() {
   if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من الإدارة');
+  if (!isPro() && proTrialLeft() <= 0) {
+    return showUpgrade('انتهت التجربة المجانية لوكيل واتساب (2/2)', 'جربت وكيل واتساب مرتين مجانًا. ارتقِ إلى PRO الآن لربط دائم + 40 رسالة شهريًا!');
+  }
 
   if (S.DEMO) {
     S.WA.connection_mode = 'qr';
@@ -240,6 +243,9 @@ export async function startWaQr() {
 export async function startWaPairing(e) {
   e.preventDefault();
   if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من الإدارة');
+  if (!isPro() && proTrialLeft() <= 0) {
+    return showUpgrade('انتهت التجربة المجانية لوكيل واتساب (2/2)', 'جربت وكيل واتساب مرتين مجانًا. ارتقِ إلى PRO الآن لربط دائم + 40 رسالة شهريًا!');
+  }
   const phone = e.target.pair_phone.value.trim();
   if (!phone) return;
 
@@ -319,6 +325,9 @@ function beginQrPoll() {
 
 export function demoCompleteQr() {
   if (!S.DEMO && S.WA.server_online) return;
+  if (!isPro() && proTrialLeft() <= 0) {
+    return showUpgrade('انتهت التجربة المجانية (2/2)', 'ارتقِ لباقة PRO لربط واتساب بشكل دائم + 40 رسالة شهريًا.');
+  }
   S.WA.qr_status = 'connected';
   S.WA.qr_connected = true;
   S.WA.qr_data_url = null;
@@ -364,14 +373,23 @@ export async function disconnectWaQr() {
 }
 
 export function whatsappView() {
-  if (!isPro()) {
+  const isTrialMode = !isPro();
+  const trialUsed = isTrialMode ? proTrialUsed() : 0;
+  const trialLeft = isTrialMode ? proTrialLeft() : Infinity;
+  const trialExpired = isTrialMode && trialLeft <= 0;
+
+  if (trialExpired) {
+    const upgLink = upgradeWaLink('فتح وكيل واتساب الذكي (40 رسالة/شهر) بعد انتهاء التجربة المجانية');
     return `
       <section class="app-hero" style="margin-bottom:14px">
         <div>
-          <span class="pro-pill lg">حصري للباقة الاحترافية · PRO</span>
-          <h2 style="margin-top:8px">وكيل واتساب الذكي لمتجرك</h2>
-          <p>اربط واتساب محلك خلال 5 ثوانٍ بمسح <strong>رمز QR (جهاز مصاحب)</strong> أو عبر <strong>Meta API</strong>، ودع الوكيل يرد بالعربية ويحجز الطلبات ويحوّلها لفواتير في رَواج!</p>
-          <button class="acc" onclick="showUpgrade('وكيل واتساب الذكي (QR + Meta API)','اربط واتساب محلك كجهاز مصاحب بمسح رمز QR أو عبر Meta Cloud API، ودع الوكيل يرد بالعربية بأسعارك الحقيقية فقط وينشئ الفواتير تلقائيًا أو بموافقتك (40 رسالة/شهر).')">افتح وكيل واتساب في PRO</button>
+          <span class="pro-pill lg">انتهت تجربتك المجانية (2 / 2)</span>
+          <h2 style="margin-top:8px">أعجبك وكيل واتساب الذكي؟</h2>
+          <p>لقد استهلكت محاولتيك المجانيتين (<strong>2 من 2</strong>) لتجربة باقة PRO. ارتقِ الآن لربط واتساب محلك بشكل دائم بـ <strong>رمز QR</strong> أو <strong>Meta API</strong> مع 40 رسالة ذكية شهريًا!</p>
+          <div class="row-start">
+            <a class="btn acc" target="_blank" rel="noopener" href="${esc(upgLink)}">اشترك في PRO الآن عبر واتساب</a>
+            ${S.DEMO ? '<button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="toggleDemoPlan(\'pro\')">تفعيل PRO في المعاينة</button>' : ''}
+          </div>
         </div>
         <div class="hero-art-stage" style="display:flex;justify-content:center">
           <div class="tile-3d" style="width:136px;height:136px;border-radius:32px;padding:10px">
@@ -382,20 +400,12 @@ export function whatsappView() {
 
       <div class="grid">
         <div class="card">
-          <strong>📱 ربط فوري برمز QR (جهاز مصاحب)</strong>
-          <p class="mut" style="margin:6px 0 0">مثل واتساب ويب: امسح الرمز أو أدخل كود الربط من 8 خانات بدون أي تعقيد.</p>
+          <strong>📱 ربط دائم برمز QR (جهاز مصاحب)</strong>
+          <p class="mut" style="margin:6px 0 0">امسح الرمز أو أدخل كود 8 أرقام بدون قيود التجربة.</p>
         </div>
         <div class="card">
-          <strong>💬 ردود عربية بأسعارك الحقيقية</strong>
-          <p class="mut" style="margin:6px 0 0">يقرأ خدماتك وأسعارك مباشرة من قاعدة البيانات ولا يخترع أي سعر أبدًا.</p>
-        </div>
-        <div class="card">
-          <strong>🧾 فواتير بموافقتك أو تلقائيًا</strong>
-          <p class="mut" style="margin:6px 0 0">تختار بنفسك: هل يسألك لموافقة كل طلب (مسودة) أم يعتمد الفاتورة فورًا.</p>
-        </div>
-        <div class="card">
-          <strong>📊 40 رسالة ذكية كل شهر</strong>
-          <p class="mut" style="margin:6px 0 0">مع سجل كامل لمحادثات الزبائن وتحكم فوري بالتشغيل والإيقاف.</p>
+          <strong>💬 40 رسالة ذكية كل شهر</strong>
+          <p class="mut" style="margin:6px 0 0">يرد بالعربية بأسعارك الحقيقية وينشئ الفواتير تلقائيًا أو بموافقتك.</p>
         </div>
       </div>
     `;
@@ -403,8 +413,8 @@ export function whatsappView() {
 
   const waCfg = S.WA;
   const connMode = waCfg.connection_mode || 'qr';
-  const used = Number(waCfg.monthly_used || 0);
-  const limit = Number(waCfg.monthly_limit || 40);
+  const used = isTrialMode ? trialUsed : Number(waCfg.monthly_used || 0);
+  const limit = isTrialMode ? LIMITS.proTrialMax : Number(waCfg.monthly_limit || 40);
   const pct = Math.min(100, Math.round((used / limit) * 100));
   const liveOrigin = getApiBase() || location.origin;
   const webhookUrl = `${liveOrigin}/api/whatsapp/webhook`;
@@ -413,9 +423,11 @@ export function whatsappView() {
 
   const statusBadge = !waCfg.admin_enabled
     ? '<span class="tag overdue">موقوف من إدارة رَواج</span>'
-    : waCfg.shop_enabled && (isConnected || S.DEMO)
-      ? '<span class="tag paid">شغّال ويرد على الزبائن ✓</span>'
-      : '<span class="tag draft">غير مربوط / متوقف</span>';
+    : isTrialMode
+      ? `<span class="pro-pill">تجربة مجانية: ${used}/${limit}</span>`
+      : waCfg.shop_enabled && (isConnected || S.DEMO)
+        ? '<span class="tag paid">شغّال ويرد على الزبائن ✓</span>'
+        : '<span class="tag draft">غير مربوط / متوقف</span>';
 
   return `
     <div class="page-head-3d">
@@ -429,18 +441,27 @@ export function whatsappView() {
       ${statusBadge}
     </div>
 
+    ${isTrialMode ? `
+      <div class="trial-pill-bar mt-2">
+        <div class="row" style="gap:8px">
+          <span>🎁 <strong>تجربة مجانية لباقة PRO (مرتان فقط):</strong> يمكنك ربط واتساب وتجربة الوكيل — متبقي لك <strong>${trialLeft} من ${LIMITS.proTrialMax}</strong>!</span>
+          <button type="button" class="sm acc" onclick="plans()">ترقية لـ PRO</button>
+        </div>
+      </div>
+    ` : ''}
+
     ${pendingWaAlertHTML()}
 
     <div class="card mt-2">
       <div class="row">
-        <strong>الاستهلاك الشهري للوكيل</strong>
-        <strong class="${used >= limit ? 'overdue' : 'paid'}">${used} / ${limit} رسالة</strong>
+        <strong>${isTrialMode ? 'رصيد التجربة المجانية للوكيل' : 'الاستهلاك الشهري للوكيل'}</strong>
+        <strong class="${used >= limit ? 'overdue' : 'paid'}">${used} / ${limit} ${isTrialMode ? 'تجربة' : 'رسالة'}</strong>
       </div>
       <div class="bar-wrap" style="margin-bottom:4px">
         <div class="bar"><i style="width:${pct}%;${used >= limit ? 'background:var(--bad)' : ''}"></i></div>
         <span class="bar-pct">${pct}%</span>
       </div>
-      <div class="mut">يتجدد الحد تلقائيًا بداية كل شهر ميلادي (${limit} رسالة/شهر للباقة الاحترافية).</div>
+      <div class="mut">${isTrialMode ? 'بعد انتهاء التجربتين المجانيتين (2/2)، يمكنك الاشتراك في PRO للحصول على 40 رسالة كل شهر.' : `يتجدد الحد تلقائيًا بداية كل شهر ميلادي (${limit} رسالة/شهر للباقة الاحترافية).`}</div>
     </div>
 
     <div class="card mt-2">
@@ -657,6 +678,9 @@ export async function toggleWaShop() {
 
 export async function saveWaConfig(e) {
   e.preventDefault();
+  if (!isPro() && proTrialLeft() <= 0) {
+    return showUpgrade('انتهت التجربة المجانية لوكيل واتساب (2/2)', 'ارتقِ لباقة PRO لربط دائم و40 رسالة شهريًا.');
+  }
   const x = Object.fromEntries(new FormData(e.target));
   if (S.DEMO) {
     S.WA.connection_mode = 'cloud_api';
@@ -801,7 +825,13 @@ export async function runWaSim(e) {
   const msg = e.target.msg.value.trim();
   if (!msg) return;
   if (!S.WA.admin_enabled) return toast('الوكيل موقوف لهذا الحساب من الإدارة');
-  if ((S.WA.monthly_used || 0) >= (S.WA.monthly_limit || 40)) {
+
+  if (!isPro()) {
+    if (proTrialLeft() <= 0) {
+      window.render();
+      return showUpgrade('انتهت التجربة المجانية لوكيل واتساب (2/2)', 'استهلكت تجربتيك المجانيتين (2/2). ارتقِ الآن لـ PRO واحصل على 40 رسالة كل شهر!');
+    }
+  } else if ((S.WA.monthly_used || 0) >= (S.WA.monthly_limit || 40)) {
     return toast('وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.');
   }
 
@@ -814,7 +844,11 @@ export async function runWaSim(e) {
       { direction: 'in', body: msg, customer_name: 'زبون واتساب', created_at: new Date().toISOString() },
       ...(S.WA.messages || [])
     ];
-    S.WA.monthly_used = (S.WA.monthly_used || 0) + 1;
+    if (!isPro()) {
+      consumeProTrial('وكيل واتساب');
+    } else {
+      S.WA.monthly_used = (S.WA.monthly_used || 0) + 1;
+    }
     window.render();
     if (res.invoice) {
       toast(res.invoice.draft ? `أُنشئت مسودة ${res.invoice.n} بانتظار موافقتك!` : `أُصدرت الفاتورة ${res.invoice.n} تلقائيًا ✓`);
@@ -843,12 +877,19 @@ export async function runWaSim(e) {
           { direction: 'in', body: msg, customer_name: 'تجربة', created_at: new Date().toISOString() },
           ...(S.WA.messages || [])
         ];
+        if (!isPro()) consumeProTrial('وكيل واتساب');
         if (data.invoice) {
           await load();
           toast(data.invoice.is_draft ? `أُنشئت مسودة ${data.invoice.number} بانتظار موافقتك` : `أُصدرت ${data.invoice.number} تلقائيًا ✓`);
         } else {
           window.render();
         }
+        return;
+      }
+      if (resp.status === 403) {
+        const errData = await resp.json().catch(() => ({}));
+        toast(errData.error || 'انتهت التجربة المجانية (2/2)');
+        window.render();
         return;
       }
     }
@@ -867,6 +908,7 @@ export async function runWaSim(e) {
       { direction: 'in', body: msg, customer_name: 'تجربة', created_at: new Date().toISOString() },
       ...(S.WA.messages || [])
     ];
+    if (!isPro()) consumeProTrial('وكيل واتساب');
     if (created) {
       await load();
       toast(created.is_draft ? `أُنشئت مسودة حقيقية ${created.number} بانتظار موافقتك ✓` : `أُصدرت الفاتورة ${created.number} تلقائيًا ✓`);

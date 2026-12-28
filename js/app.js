@@ -1,6 +1,6 @@
 import { S, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from './state.js';
 import { fail, ok, day, cycleTheme, toast, SITE_URL } from './utils.js';
-import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan } from './plans.js';
+import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction } from './plans.js';
 import { dash } from './views/dashboard.js';
 import { list, setInvFilter, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
 import { clients, waTemplates, statement, record, clientForm, delClient, saveClient } from './views/clients.js';
@@ -214,7 +214,7 @@ async function enter() {
 
 Object.assign(window, {
   S, render, go, login, auth, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
-  showUpgrade, requirePro, toggleDemoPlan,
+  showUpgrade, requirePro, toggleDemoPlan, runProTrialAction,
   setInvFilter, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
   addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
   clients, waTemplates, statement, record, clientForm, delClient, saveClient,
