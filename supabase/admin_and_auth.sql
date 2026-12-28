@@ -156,3 +156,97 @@ end;
 $$;
 
 grant execute on function public.admin_workspaces_meta() to authenticated;
+
+-- 5. Safe cascade delete for a client (and all their invoices, items & payments)
+create or replace function public.delete_client_cascade(p_client_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_ws uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'يجب تسجيل الدخول أولًا';
+  end if;
+
+  select workspace_id into v_ws
+  from public.clients
+  where id = p_client_id;
+
+  if v_ws is null then
+    return;
+  end if;
+
+  if not public.is_admin() and not exists (
+    select 1 from public.workspace_members wm
+    where wm.workspace_id = v_ws and wm.user_id = auth.uid()
+  ) then
+    raise exception 'غير مصرح بحذف هذا العميل';
+  end if;
+
+  update public.services_or_pages set client_id = null where client_id = p_client_id;
+
+  begin
+    update public.whatsapp_messages
+    set invoice_id = null
+    where invoice_id in (select id from public.invoices where client_id = p_client_id);
+  exception when undefined_table then null;
+  end;
+
+  delete from public.payments
+  where invoice_id in (select id from public.invoices where client_id = p_client_id);
+
+  delete from public.invoice_items
+  where invoice_id in (select id from public.invoices where client_id = p_client_id);
+
+  delete from public.invoices where client_id = p_client_id;
+  delete from public.clients where id = p_client_id;
+end;
+$$;
+
+grant execute on function public.delete_client_cascade(uuid) to authenticated;
+
+-- 6. Safe cascade delete for any invoice (draft, unpaid, partial, paid, or overdue)
+create or replace function public.delete_invoice_cascade(p_invoice_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_ws uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'يجب تسجيل الدخول أولًا';
+  end if;
+
+  select workspace_id into v_ws
+  from public.invoices
+  where id = p_invoice_id;
+
+  if v_ws is null then
+    return;
+  end if;
+
+  if not public.is_admin() and not exists (
+    select 1 from public.workspace_members wm
+    where wm.workspace_id = v_ws and wm.user_id = auth.uid()
+  ) then
+    raise exception 'غير مصرح بحذف هذه الفاتورة';
+  end if;
+
+  begin
+    update public.whatsapp_messages set invoice_id = null where invoice_id = p_invoice_id;
+  exception when undefined_table then null;
+  end;
+
+  delete from public.payments where invoice_id = p_invoice_id;
+  delete from public.invoice_items where invoice_id = p_invoice_id;
+  delete from public.invoices where id = p_invoice_id;
+end;
+$$;
+
+grant execute on function public.delete_invoice_cascade(uuid) to authenticated;
+

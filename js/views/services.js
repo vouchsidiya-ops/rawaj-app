@@ -183,6 +183,7 @@ function productsListView(stats) {
                   <strong style="min-width:24px;text-align:center">${qty}</strong>
                   <button type="button" class="sm p" aria-label="زيادة الكمية" onclick="stepProdQty(${i},1)">+</button>
                   <button type="button" class="sm" onclick="itemForm(${i})">تعديل</button>
+                  <button type="button" class="sm danger" onclick="delService(${i},this)">حذف</button>
                 </div>
               </div>
             </div>
@@ -282,7 +283,10 @@ function stockProfitView(stats) {
                   <strong>${esc(inv.number)} · ${esc(inv.supplier || 'توريد مخزون')}</strong>
                   <div class="mut">${esc(inv.date)} · ${(inv.items || []).length} أصناف · التكلفة ${f(inv.totalCost || 0)} · الربح المتوقع <span class="paid">${f(expProf)}</span></div>
                 </div>
-                <button type="button" class="sm" onclick="showStockInvoice(${realIdx})">فتح الفاتورة</button>
+                <div class="row-start" style="gap:6px">
+                  <button type="button" class="sm" onclick="showStockInvoice(${realIdx})">فتح الفاتورة</button>
+                  <button type="button" class="sm danger" onclick="delStockInvoice(${realIdx},this)">حذف</button>
+                </div>
               </div>
             `;
           }).join('')
@@ -895,7 +899,7 @@ export function itemForm(i) {
 export function delService(i, btn) {
   if (!btn.dataset.ok) {
     btn.dataset.ok = '1';
-    btn.textContent = 'تأكيد حذف المنتج نهائيًا';
+    btn.textContent = 'تأكيد الحذف؟';
     return;
   }
   const id = S.P[i]?.id;
@@ -905,10 +909,28 @@ export function delService(i, btn) {
       await persistInventoryMeta();
       return;
     }
-    if (id) ok(await S.db.from('services_or_pages').delete().eq('id', id));
+    if (id) {
+      try {
+        await S.db.from('invoice_items').update({ service_id: null }).eq('service_id', id);
+      } catch (_) {}
+      ok(await S.db.from('services_or_pages').delete().eq('id', id));
+    }
     S.P.splice(i, 1);
     await persistInventoryMeta();
-  }, 'تم حذف المنتج');
+  }, 'تم حذف المنتج ✓');
+}
+
+export function delStockInvoice(idx, btn) {
+  if (!Array.isArray(S.STOCK_INVS) || !S.STOCK_INVS[idx]) return;
+  if (btn && !btn.dataset.ok) {
+    btn.dataset.ok = '1';
+    btn.textContent = 'تأكيد الحذف؟';
+    return;
+  }
+  run(async () => {
+    S.STOCK_INVS.splice(idx, 1);
+    await persistInventoryMeta();
+  }, 'تم حذف فاتورة البضاعة ✓');
 }
 
 export function saveItem(e, i) {

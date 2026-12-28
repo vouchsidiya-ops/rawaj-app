@@ -78,6 +78,7 @@ export function clients() {
                 <button class="sm" onclick="statement(${i})">كشف حساب</button>
                 <button class="sm" onclick="waTemplates(${i})">رسائل واتساب ${proTag()}</button>
                 <button class="sm" onclick="clientForm(${i})">تعديل</button>
+                <button class="sm danger" onclick="confirmDelClient(${i})">حذف</button>
               </div>
             </div>
           `;
@@ -197,7 +198,6 @@ export function clientForm(i) {
     );
   }
   const c = S.C[i] || ['', '', '', ''];
-  const invCount = isNew ? 0 : S.V.filter(v => v.c == i).length;
   open_(`
     <h2>${S.C[i] ? 'تعديل العميل' : 'عميل جديد'}</h2>
     <form onsubmit="saveClient(event,${i ?? -1})">
@@ -207,24 +207,99 @@ export function clientForm(i) {
       <label>ملاحظات <input name="o" value="${esc(c[3])}"></label>
       <button class="p mt-1" style="width:100%">حفظ العميل</button>
     </form>
-    ${!isNew && invCount === 0 ? `<button type="button" class="danger sm mt-2" style="width:100%" onclick="delClient(${i},this)">حذف العميل</button>` : ''}
+    ${!isNew ? `<button type="button" class="danger sm mt-2" style="width:100%" onclick="confirmDelClient(${i})">حذف العميل</button>` : ''}
+  `);
+}
+
+export function confirmDelClient(i) {
+  const c = S.C[i];
+  if (!c) return;
+  const invs = S.V.filter(v => v.c == i);
+  const invCount = invs.length;
+  const remDebt = due(i);
+  open_(`
+    <h2>حذف العميل «${esc(c[0])}»؟</h2>
+    ${invCount > 0 ? `
+      <div class="card mt-1" style="background:var(--bad-bg);border-color:color-mix(in srgb,var(--bad) 30%,var(--line));padding:12px 14px">
+        <strong class="overdue">تنبيه: هذا العميل لديه ${invCount} ${invCount === 1 ? 'فاتورة' : 'فواتير'} مسجّلة${remDebt > 0 ? ` (متبقي ${f(remDebt)})` : ''}.</strong>
+        <p class="mut" style="margin:6px 0 0;font-size:13px">عند تأكيد الحذف، سيتم حذف العميل مع جميع فواتيره ودفعاته نهائيًا ولا يمكن التراجع.</p>
+      </div>
+    ` : `
+      <p class="mut">سيتم حذف العميل <strong>${esc(c[0])}</strong> نهائيًا من قائمة العملاء.</p>
+    `}
+    <div class="grid mt-2">
+      <button type="button" class="danger" onclick="doDelClient(${i})">نعم، احذف نهائيًا</button>
+      <button type="button" onclick="dlg.close()">إلغاء</button>
+    </div>
   `);
 }
 
 export function delClient(i, btn) {
-  if (!btn.dataset.ok) {
-    btn.dataset.ok = '1';
-    btn.textContent = 'تأكيد حذف العميل نهائيًا';
-    return;
-  }
-  const id = S.C[i]?.[4];
+  if (!btn) return confirmDelClient(i);
+  confirmDelClient(i);
+}
+
+export function doDelClient(i) {
+  const c = S.C[i];
+  if (!c) return;
+  const id = c[4];
   run(async () => {
     if (S.DEMO) {
+      S.V = S.V.filter(v => v.c != i).map(v => ({ ...v, c: v.c > i ? v.c - 1 : v.c }));
+      S.P = S.P.map(p => ({
+        ...p,
+        client: p.client === '' || p.client === null || p.client === undefined
+          ? ''
+          : (Number(p.client) === i ? '' : Number(p.client) > i ? Number(p.client) - 1 : p.client)
+      }));
       S.C.splice(i, 1);
       return;
     }
-    if (id) ok(await S.db.from('clients').delete().eq('id', id));
-  }, 'تم حذف العميل');
+    if (!id) return;
+
+    // 1. Preferred atomic RPC (handles all foreign keys & non-draft invoices safely)
+    try {
+      const rpcRes = await S.db.rpc('delete_client_cascade', { p_client_id: id });
+      if (!rpcRes.error) return;
+    } catch (_) {}
+
+    // 2. Fallback: direct ordered cleanup for workspaces before SQL RPC is applied
+    try {
+      await S.db.from('services_or_pages').update({ client_id: null }).eq('client_id', id);
+    } catch (_) {}
+
+    let invIds = S.V.filter(v => v.c == i && v.id).map(v => v.id);
+    try {
+      const { data: dbInvs } = await S.db.from('invoices').select('id').eq('client_id', id);
+      if (Array.isArray(dbInvs) && dbInvs.length) {
+        invIds = Array.from(new Set([...invIds, ...dbInvs.map(x => x.id)]));
+      }
+    } catch (_) {}
+
+    if (invIds.length) {
+      try { await S.db.from('payments').delete().in('invoice_id', invIds); } catch (_) {}
+      try { await S.db.from('invoice_items').delete().in('invoice_id', invIds); } catch (_) {}
+      const dInv1 = await S.db.from('invoices').delete().in('id', invIds).select('id');
+      if (dInv1.error || (dInv1.data?.length || 0) < invIds.length) {
+        try {
+          await S.db.from('invoices').update({ is_draft: true }).in('id', invIds);
+          await S.db.from('invoices').delete().in('id', invIds);
+        } catch (_) {}
+      }
+    }
+
+    const delRes = await S.db.from('clients').delete().eq('id', id).select('id');
+    if (delRes.error) {
+      const msg = String(delRes.error.message || '');
+      if (/foreign key|23503|violates|policy/i.test(msg)) {
+        throw new Error('تعذر حذف العميل لأن لديه فواتير معتمدة محمية في قاعدة البيانات. شغّل ملف supabase/admin_and_auth.sql مرة واحدة في Supabase SQL Editor لتفعيل الحذف الكامل للعملاء وفواتيرهم.');
+      }
+      throw delRes.error;
+    }
+    if (Array.isArray(delRes.data) && delRes.data.length === 0) {
+      throw new Error('قاعدة البيانات منعت حذف هذا العميل (صلاحيات الحذف). شغّل ملف supabase/admin_and_auth.sql مرة واحدة في Supabase SQL Editor لتفعيل الحذف الفوري.');
+    }
+  }, 'تم حذف العميل نهائيًا ✓');
 }
 
 export function saveClient(e, i) {

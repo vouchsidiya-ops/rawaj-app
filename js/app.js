@@ -2,9 +2,9 @@ import { S, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from 
 import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, esc } from './utils.js';
 import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction } from './plans.js';
 import { dash } from './views/dashboard.js';
-import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
-import { clients, waTemplates, statement, record, clientForm, delClient, saveClient } from './views/clients.js';
-import { pages, setSvcTab, itemForm, delService, saveItem, pageForm, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction } from './views/services.js';
+import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
+import { clients, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient } from './views/clients.js';
+import { pages, setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
 import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
@@ -37,24 +37,43 @@ window.addEventListener('appinstalled', () => {
   toast('تم تثبيت تطبيق رَواج على هاتفك بنجاح ✓');
 });
 
+export async function triggerNativeInstall() {
+  if (!DEFERRED_INSTALL_PROMPT) return;
+  try {
+    document.getElementById('dlg')?.close();
+    DEFERRED_INSTALL_PROMPT.prompt();
+    const choice = await DEFERRED_INSTALL_PROMPT.userChoice;
+    if (choice?.outcome === 'accepted') {
+      toast('جارٍ تثبيت تطبيق رَواج على هاتفك…');
+    }
+    DEFERRED_INSTALL_PROMPT = null;
+    syncInstallBtn();
+  } catch (_) {}
+}
+
+export async function copyInstallLink() {
+  const url = SITE_URL;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('تم نسخ رابط رَواج — افتحه في متصفح Chrome لتثبيت مباشر ✓');
+  } catch (_) {
+    toast(url);
+  }
+}
+
 export async function installApp() {
   if (isPwaInstalled()) {
     return toast('تطبيق رَواج مثبّت بالفعل على هاتفك ✓');
   }
-  if (DEFERRED_INSTALL_PROMPT) {
-    try {
-      DEFERRED_INSTALL_PROMPT.prompt();
-      const choice = await DEFERRED_INSTALL_PROMPT.userChoice;
-      if (choice?.outcome === 'accepted') {
-        toast('جارٍ تثبيت تطبيق رَواج على هاتفك…');
-      }
-      DEFERRED_INSTALL_PROMPT = null;
-      syncInstallBtn();
-      return;
-    } catch (_) {}
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isSamsung = /SamsungBrowser/i.test(ua);
+
+  // On Google Chrome / Edge Android, trigger the native instant installer directly
+  if (DEFERRED_INSTALL_PROMPT && !isSamsung) {
+    return triggerNativeInstall();
   }
 
-  const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
   open_(`
     <h2>📲 تنزيل تطبيق رَواج على هاتفك</h2>
     <p class="mut">يعمل رَواج كتطبيق حقيقي سريع على شاشتك الرئيسية بدون الحاجة لمتجر التطبيقات:</p>
@@ -65,14 +84,29 @@ export async function installApp() {
         <li>اضغط <strong>إضافة</strong> — وسيظهر تطبيق <strong>رَواج</strong> على شاشتك فورًا!</li>
       </ol>
     ` : `
+      ${isSamsung ? `
+        <div class="qr-risk-box" style="margin:10px 0">
+          <strong>⚠️ ملاحظة هامة لمتصفح سامسونج (Samsung Internet)</strong>
+          <p>متصفح سامسونج أحيانًا يُظهر رسالة <em>«تم إنشاء هذا التطبيق لإصدار قديم من Android»</em> أثناء التثبيت — هذا تنبيه من متصفح سامسونج نفسه وليس من تطبيق رَواج.</p>
+          <p style="margin-top:6px"><strong>الحل الأسرع:</strong> افتح الرابط في متصفح <strong>Google Chrome</strong> للتثبيت الفوري بدون أي تحذير، أو اضغط في رسالة سامسونج على <strong>«مزيد من التفاصيل ← التثبيت على أي حال»</strong>.</p>
+        </div>
+      ` : ''}
       <ol class="qr-steps" style="margin:10px 0">
-        <li>افتح الموقع في متصفح <strong>Chrome</strong> على هاتفك الأندرويد</li>
+        <li>افتح الموقع في متصفح <strong>Google Chrome</strong> على هاتفك الأندرويد (الأفضل والأسرع بدون أي تحذيرات)</li>
         <li>اضغط قائمة النقاط الثلاث <strong>⋮</strong> أعلى المتصفح</li>
         <li>اختر <strong>تثبيت التطبيق (Install app)</strong> أو <strong>إضافة إلى الشاشة الرئيسية</strong></li>
       </ol>
-      <p class="mut" style="font-size:12.5px">ملاحظة: على هواتف أندرويد يظهر زر التثبيت المباشر فورًا من المتصفح خلال ثوانٍ.</p>
+      ${!isSamsung ? `
+        <div class="card" style="background:var(--surface-2);padding:10px 12px;font-size:12.5px;margin:8px 0">
+          💡 <strong>إذا كنت تستخدم متصفح سامسونج (Samsung Internet):</strong> قد يظهر تنبيه Google Play Protect بخصوص إصدار أندرويد قديم؛ نوصي بالتثبيت عبر <strong>Chrome</strong> أو الضغط على <strong>«مزيد من التفاصيل ← التثبيت على أي حال»</strong>.
+        </div>
+      ` : ''}
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+        <button type="button" class="p" style="width:100%" onclick="copyInstallLink()">نسخ الرابط لفتحه في Chrome</button>
+        ${DEFERRED_INSTALL_PROMPT ? `<button type="button" class="acc" style="width:100%" onclick="triggerNativeInstall()">التثبيت من هنا الآن</button>` : ''}
+      </div>
     `}
-    <button class="p mt-1" style="width:100%" onclick="dlg.close()">فهمت ✓</button>
+    ${isIOS ? `<button class="p mt-1" style="width:100%" onclick="dlg.close()">فهمت ✓</button>` : ''}
   `);
 }
 
@@ -515,12 +549,12 @@ async function enter() {
 }
 
 Object.assign(window, {
-  S, render, go, login, setAuthMode, installApp, auth, signup, forgotPassForm, sendResetEmail, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
+  S, render, go, login, setAuthMode, installApp, triggerNativeInstall, copyInstallLink, auth, signup, forgotPassForm, sendResetEmail, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
   showUpgrade, requirePro, toggleDemoPlan, runProTrialAction,
   setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
-  addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
-  clients, waTemplates, statement, record, clientForm, delClient, saveClient,
-  setSvcTab, itemForm, delService, saveItem, pageForm, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction,
+  addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
+  clients, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient,
+  setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction,
   siteLinkModal, exportBackup, plans, bizForm, saveBiz,

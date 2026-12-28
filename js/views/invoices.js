@@ -73,9 +73,11 @@ export function invCard(v) {
           : rAmt > 0
             ? `<button class="sm acc" onclick="payForm('${v.n}','partial')">دفع جزئي</button>
                <button class="sm p" onclick="payForm('${v.n}','full')">دفع كامل</button>
-               <button class="sm" onclick="show('${v.n}')">معاينة</button>`
+               <button class="sm" onclick="show('${v.n}')">معاينة</button>
+               <button class="sm danger" onclick="delInv('${v.n}')">حذف</button>`
             : `<button class="sm" onclick="show('${v.n}')">معاينة الإيصال</button>
-               <button class="sm p" onclick="sendReceiptWa('${v.n}')">إيصال واتساب ${proTag()}</button>`
+               <button class="sm p" onclick="sendReceiptWa('${v.n}')">إيصال واتساب ${proTag()}</button>
+               <button class="sm danger" onclick="delInv('${v.n}')">حذف</button>`
         }
       </div>
     </div>
@@ -680,8 +682,66 @@ export function doDelDraft(n) {
       S.V = S.V.filter(x => x.n !== n);
       return;
     }
+    try {
+      const rpcRes = await S.db.rpc('delete_invoice_cascade', { p_invoice_id: v.id });
+      if (!rpcRes.error) return;
+    } catch (_) {}
+    try { await S.db.from('payments').delete().eq('invoice_id', v.id); } catch (_) {}
+    try { await S.db.from('invoice_items').delete().eq('invoice_id', v.id); } catch (_) {}
     ok(await S.db.from('invoices').delete().eq('id', v.id));
   }, 'تم حذف المسودة');
+}
+
+export function delInv(n) {
+  const v = get(n);
+  if (!v) return;
+  if (v.draft) return delDraft(n);
+  const payCount = (v.pay || []).length;
+  open_(`
+    <h2>حذف الفاتورة ${esc(n)}؟</h2>
+    <div class="card mt-1" style="background:var(--bad-bg);border-color:color-mix(in srgb,var(--bad) 30%,var(--line));padding:12px 14px">
+      <strong class="overdue">العميل: ${esc(clientName(v.c))} · الإجمالي: ${f(v.t)}</strong>
+      <p class="mut" style="margin:6px 0 0;font-size:13px">سيتم حذف هذه الفاتورة${payCount > 0 ? ` وجميع دفعاتها المسجّلة (${payCount})` : ''} نهائيًا ولا يمكن التراجع.</p>
+    </div>
+    <div class="grid mt-2">
+      <button type="button" class="danger" onclick="doDelInv('${esc(n)}')">نعم، احذف الفاتورة</button>
+      <button type="button" onclick="dlg.close()">إلغاء</button>
+    </div>
+  `);
+}
+
+export function doDelInv(n) {
+  const v = get(n);
+  if (!v) return;
+  run(async () => {
+    if (S.DEMO) {
+      S.V = S.V.filter(x => x.n !== n);
+      return;
+    }
+    try {
+      const rpcRes = await S.db.rpc('delete_invoice_cascade', { p_invoice_id: v.id });
+      if (!rpcRes.error) return;
+    } catch (_) {}
+
+    try { await S.db.from('payments').delete().eq('invoice_id', v.id); } catch (_) {}
+    try { await S.db.from('invoice_items').delete().eq('invoice_id', v.id); } catch (_) {}
+    let delRes = await S.db.from('invoices').delete().eq('id', v.id).select('id');
+    if (delRes.error || (Array.isArray(delRes.data) && delRes.data.length === 0)) {
+      try {
+        await S.db.from('invoices').update({ is_draft: true }).eq('id', v.id);
+        delRes = await S.db.from('invoices').delete().eq('id', v.id).select('id');
+      } catch (_) {}
+    }
+    if (delRes.error) {
+      if (/foreign key|23503|policy|violates/i.test(String(delRes.error.message || ''))) {
+        throw new Error('تعذر حذف الفاتورة المعتمدة من قاعدة البيانات. شغّل ملف supabase/admin_and_auth.sql مرة واحدة في Supabase SQL Editor لتفعيل حذف الفواتير المعتمدة.');
+      }
+      throw delRes.error;
+    }
+    if (Array.isArray(delRes.data) && delRes.data.length === 0) {
+      throw new Error('قاعدة البيانات منعت حذف الفاتورة المعتمدة. شغّل ملف supabase/admin_and_auth.sql مرة واحدة في Supabase SQL Editor لتفعيل الحذف الفوري.');
+    }
+  }, 'تم حذف الفاتورة نهائيًا ✓');
 }
 
 export function issue(n) {
@@ -1003,6 +1063,7 @@ export function show(n) {
           <button type="button" class="sm acc" onclick="sendInvViaAgent('${n}','pdf')">إرسال PDF عبر الوكيل</button>
         </div>
       ` : ''}
+      ${!v.draft ? `<button type="button" class="sm danger mt-1" style="width:100%;margin-top:8px" onclick="delInv('${n}')">حذف الفاتورة نهائيًا</button>` : ''}
     </div>
   `);
 }
