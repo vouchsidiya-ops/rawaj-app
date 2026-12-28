@@ -581,7 +581,7 @@ export function whatsappView() {
           ? waCfg.messages.slice(0, 12).slice().reverse().map(m => `
               <div class="msg ${m.direction === 'in' ? 'me' : ''}">
                 <div style="font-size:11px;opacity:0.75;margin-bottom:2px">${m.direction === 'in' ? esc(m.customer_name || m.customer_phone || 'زبون') : 'وكيل واتساب 🤖'}</div>
-                ${m.direction === 'in' ? esc(m.body) : formatChatHTML(m.body)}
+                ${m.direction === 'in' ? `<div class="msg-txt">${esc(m.body)}</div>` : formatChatHTML(m.body)}
               </div>
             `).join('')
           : '<p class="mut" style="margin:6px 0 0">ستظهر هنا محادثات وكيل واتساب الأخيرة مع زبائنك.</p>'

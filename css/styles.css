@@ -1221,6 +1221,9 @@ dialog::backdrop {
   background: linear-gradient(145deg, #135667, #0b3a46);
   color: #f7f4ee;
   border-color: #0b3a46;
+}
+
+.msg-txt {
   white-space: pre-wrap;
 }
 

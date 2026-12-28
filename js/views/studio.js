@@ -195,7 +195,7 @@ export function studio() {
           const text = cleanDisplayMsg(m.show ?? m.content);
           return `
             <div class="msg ${isMe ? 'me' : ''}">
-              ${isMe ? esc(text) : formatChatHTML(text)}
+              ${isMe ? `<div class="msg-txt">${esc(text)}</div>` : formatChatHTML(text)}
               ${!isMe ? `<div class="msg-actions"><button type="button" class="msg-copy" onclick="copyStudioMsg(${i})">نسخ</button></div>` : ''}
             </div>
           `;
