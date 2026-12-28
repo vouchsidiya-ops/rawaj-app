@@ -55,7 +55,7 @@ function demoQrSvgDataUrl() {
 export async function checkServerHealth() {
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const timer = setTimeout(() => ctrl.abort(), 15000);
     const resp = await fetch(apiUrl('/health'), { cache: 'no-store', signal: ctrl.signal });
     clearTimeout(timer);
     if (resp.ok) {
@@ -74,6 +74,10 @@ export async function checkServerHealth() {
   return false;
 }
 
+function hasConfiguredBackend() {
+  return Boolean(getApiBase()) || !/\.github\.io$/i.test(location.hostname);
+}
+
 export async function saveApiServer(e) {
   e.preventDefault();
   const raw = (e.target.api_url?.value || '').trim();
@@ -88,7 +92,7 @@ export async function saveApiServer(e) {
     if (document.getElementById('dlg')?.open) document.getElementById('dlg').close();
     await loadWhatsApp();
   } else {
-    toast(raw ? 'تعذر الوصول للخادم — تأكد من الرابط وتفعيل CORS' : 'تم مسح رابط الخادم المخصص');
+    toast(raw ? 'تعذر الوصول للخادم — تأكد من الرابط وتفعيل CORS' : 'تمت العودة للخادم الافتراضي');
   }
   window.render();
 }
@@ -202,12 +206,9 @@ export async function startWaQr() {
     return;
   }
 
-  if (!S.WA.server_online) {
-    const okLive = await checkServerHealth();
-    if (!okLive) {
-      previewQrFlow();
-      return;
-    }
+  if (!hasConfiguredBackend()) {
+    previewQrFlow();
+    return;
   }
 
   S.WA.qr_status = 'connecting';
@@ -225,6 +226,7 @@ export async function startWaQr() {
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || 'تعذر إنشاء رمز QR من الخادم.');
+    S.WA.server_online = true;
     S.WA.qr_status = data.status;
     S.WA.qr_data_url = data.qrDataUrl || null;
     S.WA.qr_pairing_code = data.pairingCode || null;
@@ -235,7 +237,7 @@ export async function startWaQr() {
     window.render();
   } catch (err) {
     S.WA.qr_status = 'error';
-    S.WA.qr_error = err.message || 'تعذر إنشاء رمز QR';
+    S.WA.qr_error = err.message || 'الخادم يستيقظ الآن، اضغط «إنشاء رمز QR» مجددًا بعد لحظات.';
     window.render();
   }
 }
@@ -249,7 +251,7 @@ export async function startWaPairing(e) {
   const phone = e.target.pair_phone.value.trim();
   if (!phone) return;
 
-  if (S.DEMO || !S.WA.server_online) {
+  if (S.DEMO || !hasConfiguredBackend()) {
     S.WA.connection_mode = 'qr';
     S.WA.qr_status = 'qr';
     S.WA.qr_connected = false;
@@ -257,7 +259,7 @@ export async function startWaPairing(e) {
     S.WA.qr_pairing_code = 'RWJ4-92K8';
     S.WA.display_phone = phone;
     window.render();
-    toast(S.DEMO ? 'تم توليد كود الربط (معاينة)' : 'معاينة كود الربط — اربط خادم Cloud Run أو Render لتوليد كود واتساب حي');
+    toast(S.DEMO ? 'تم توليد كود الربط (معاينة)' : 'معاينة كود الربط');
     return;
   }
 
@@ -276,6 +278,7 @@ export async function startWaPairing(e) {
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || 'تعذر توليد كود الربط من الخادم.');
+    S.WA.server_online = true;
     S.WA.qr_status = data.status;
     S.WA.qr_data_url = data.qrDataUrl || null;
     S.WA.qr_pairing_code = data.pairingCode || null;
@@ -284,7 +287,7 @@ export async function startWaPairing(e) {
     window.render();
   } catch (err) {
     S.WA.qr_status = 'error';
-    S.WA.qr_error = err.message || 'تعذر توليد كود الربط';
+    S.WA.qr_error = err.message || 'تعذر توليد كود الربط، أعد المحاولة بعد لحظات.';
     window.render();
   }
 }
@@ -418,7 +421,7 @@ export function whatsappView() {
   const pct = Math.min(100, Math.round((used / limit) * 100));
   const liveOrigin = getApiBase() || location.origin;
   const webhookUrl = `${liveOrigin}/api/whatsapp/webhook`;
-  const isLiveServer = S.DEMO || waCfg.server_online;
+  const isLiveServer = S.DEMO || waCfg.server_online || hasConfiguredBackend();
   const isConnected = waCfg.qr_connected || waCfg.has_token;
 
   const statusBadge = !waCfg.admin_enabled
@@ -484,7 +487,7 @@ export function whatsappView() {
     <div class="card mt-2">
       <div class="row" style="margin-bottom:6px">
         <strong>طريقة ربط رقم واتساب محلك</strong>
-        ${!S.DEMO ? `<span class="tag ${waCfg.server_online ? 'paid' : 'draft'}">${waCfg.server_online ? 'خادم QR متصل ✓' : 'استضافة ثابتة'}</span>` : ''}
+        ${!S.DEMO ? `<span class="tag ${waCfg.server_online ? 'paid' : 'unpaid'}">${waCfg.server_online ? 'خادم QR متصل ✓' : 'خادم QR جاهز ⚡'}</span>` : ''}
       </div>
       <div class="seg-tabs" id="waConnTabs">
         <button type="button" class="${connMode === 'qr' ? 'on' : ''}" onclick="setWaConnMode('qr')">رمز QR (جهاز مصاحب)</button>
@@ -510,7 +513,7 @@ export function whatsappView() {
                 <strong>تفعيل رمز QR الحي يتطلب خادم Node.js (Cloud Run أو Render)</strong>
                 <p class="mut" style="margin:4px 0 8px">رابط GitHub Pages ثابت فقط؛ بمجرد نشر خادم رَواج الحي ولصق رابطه هنا يعمل رمز QR الحي فورًا!</p>
                 <form onsubmit="saveApiServer(event)" class="row" style="gap:6px;flex-wrap:nowrap">
-                  <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app-xxxx.a.run.app" style="flex:1;min-width:0;min-height:40px">
+                  <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app.onrender.com" style="flex:1;min-width:0;min-height:40px">
                   <button class="p sm">ربط الخادم</button>
                 </form>
               </div>
@@ -523,24 +526,24 @@ export function whatsappView() {
             </ol>
 
             ${waCfg.qr_status === 'connecting' ? `
-              <p class="mut" style="margin:14px 0">جارٍ تجهيز رمز QR من واتساب… انتظر ثوانٍ.</p>
+              <p class="mut" style="margin:14px 0">جارٍ تجهيز رمز QR الحقيقي من واتساب… انتظر لحظات (قد يستغرق بضع ثوانٍ عند أول تشغيل).</p>
             ` : waCfg.qr_data_url ? `
               <div class="qr-frame">
                 <img src="${waCfg.qr_data_url}" alt="رمز QR لربط واتساب كجهاز مصاحب">
               </div>
-              <p class="mut" style="margin:8px 0">${isLiveServer && !S.DEMO ? 'امسح هذا الرمز الآن بكاميرا واتساب (يتحدث تلقائيًا عند الربط).' : 'معاينة شكل رمز QR — اربط خادم Cloud Run أو Render أعلاه لمسح رمز حي.'}</p>
+              <p class="mut" style="margin:8px 0">${isLiveServer && !S.DEMO ? 'امسح هذا الرمز الحقيقي الآن بكاميرا واتساب (يتحدث تلقائيًا عند الربط).' : 'معاينة شكل رمز QR.'}</p>
               <div class="row-start" style="justify-content:center">
                 <button type="button" class="sm" onclick="startWaQr()">تحديث الرمز</button>
-                ${(S.DEMO || !waCfg.server_online) ? '<button type="button" class="sm acc" onclick="demoCompleteQr()">محاكاة مسح الرمز والربط ✓</button>' : ''}
+                ${S.DEMO ? '<button type="button" class="sm acc" onclick="demoCompleteQr()">محاكاة مسح الرمز والربط ✓</button>' : ''}
               </div>
             ` : waCfg.qr_pairing_code ? `
               <div class="pair-code-box">
                 <span class="mut">أدخل هذا الكود في واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف:</span>
                 <strong dir="ltr">${esc(waCfg.qr_pairing_code)}</strong>
               </div>
-              ${(S.DEMO || !waCfg.server_online) ? '<button type="button" class="sm acc mt-1" onclick="demoCompleteQr()">محاكاة تأكيد الربط ✓</button>' : ''}
+              ${S.DEMO ? '<button type="button" class="sm acc mt-1" onclick="demoCompleteQr()">محاكاة تأكيد الربط ✓</button>' : ''}
             ` : `
-              <button type="button" class="p" style="width:100%" onclick="startWaQr()">${isLiveServer ? 'إنشاء رمز QR للربط كجهاز مصاحب' : 'معاينة رمز QR (اربط الخادم أعلاه للربط الحي)'}</button>
+              <button type="button" class="p" style="width:100%" onclick="startWaQr()">إنشاء رمز QR للربط كجهاز مصاحب</button>
             `}
 
             ${waCfg.qr_error ? `<p class="overdue mt-1" style="margin-bottom:0">${esc(waCfg.qr_error)}</p>` : ''}

@@ -148,10 +148,13 @@ export const kv = (o, sel) =>
   Object.entries(o).map(([k, t]) => `<option value="${k}" ${k == sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
 
 export const SITE_URL = 'https://vouchsidiya-ops.github.io/rawaj-app/';
+export const DEFAULT_LIVE_API = 'https://rawaj-app.onrender.com';
 
 export function getApiBase() {
   const saved = (localStorage.getItem('rawaj_api_base') || '').trim().replace(/\/+$/, '');
-  return saved;
+  if (saved) return saved;
+  if (/\.github\.io$/i.test(location.hostname)) return DEFAULT_LIVE_API;
+  return '';
 }
 
 export function setApiBase(url) {
