@@ -56,7 +56,7 @@ export function showUpgrade(featureTitle = 'الباقة الاحترافية ب
       <div class="perk"><strong>⚡</strong><span>كاشير البيع السريع + فواتير متعددة البنود + خصومات</span></div>
       <div class="perk"><strong>📊</strong><span>تقارير الأرباح والمصروفات وتصدير Excel ونسخ احتياطي</span></div>
       <div class="perk"><strong>🖼</strong><span>بطاقة فاتورة مصورة PNG + بطاقة دفع بنكيلي وسداد + إيصال واتساب</span></div>
-      <div class="perk"><strong>🤖</strong><span>وكيل الذكاء الاصطناعي لتصميم الهوية وكتابة منشوراتك</span></div>
+      <div class="perk"><strong>🤖</strong><span>وكيل الذكاء الاصطناعي للهوية + <strong>وكيل واتساب للرد والطلبات (40 رسالة/شهر)</strong></span></div>
     </div>
 
     ${S.SET.pro_price ? `<div class="upgrade-price"><span>الاشتراك الشهري</span><strong>${esc(S.SET.pro_price)}</strong></div>` : ''}
@@ -132,7 +132,8 @@ export function plansComparisonHTML(inModal = true) {
     ['بطاقة الفاتورة PNG وإيصال واتساب', 'نصي فقط', 'صور PNG + إيصالات رسمية'],
     ['بطاقة الدفع الرقمية (بنكيلي/سداد)', 'نصي فقط', 'بطاقة مصورة قابلة للمشاركة'],
     ['تقارير الأرباح والمصروفات وExcel', 'ملخص محدود', 'كاملة + تصدير + نسخ احتياطي'],
-    ['وكيل الهوية بالذكاء الاصطناعي', 'غير متاح', 'مفعّل (40 رسالة/شهر)']
+    ['وكيل الهوية بالذكاء الاصطناعي', 'غير متاح', 'مفعّل (40 رسالة/شهر)'],
+    ['وكيل واتساب الذكي للطلبات والفواتير', 'غير متاح', 'مفعّل (40 رسالة/شهر)']
   ];
 
   return `

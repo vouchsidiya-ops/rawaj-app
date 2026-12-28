@@ -1,4 +1,4 @@
-const CACHE = 'rawaj-v22';
+const CACHE = 'rawaj-v23';
 const ASSETS = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ const ASSETS = [
   './js/views/studio.js',
   './js/views/settings.js',
   './js/views/pos.js',
+  './js/views/whatsapp.js',
   './assets/hero.jpg',
   './assets/brand-art.jpg',
   './assets/reports-art.jpg',
@@ -29,6 +30,7 @@ const ASSETS = [
   './assets/ico-pro.jpg',
   './assets/ico-pos.jpg',
   './assets/ico-paycard.jpg',
+  './assets/ico-whatsapp.jpg',
   './icon.png',
   './icon-192.png',
   './manifest.webmanifest'
@@ -49,6 +51,8 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
+  // Never intercept or cache Cloud Run API endpoints or health checks
+  if (url.pathname.startsWith('/api/') || url.pathname === '/health') return;
 
   if (/\.(png|jpg|jpeg|webp|svg|ico)$/i.test(url.pathname)) {
     e.respondWith(

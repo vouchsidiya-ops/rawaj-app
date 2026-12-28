@@ -31,7 +31,22 @@ export const S = {
   HIST: [],
   UP: null,
   pendingPay: null,
-  posCart: [] // Quick POS cart items
+  posCart: [], // Quick POS cart items
+  WA: {
+    loaded: false,
+    configured: false,
+    phone_number_id: '',
+    display_phone: '',
+    has_token: false,
+    admin_enabled: true,
+    shop_enabled: false,
+    auto_issue: false,
+    greeting: '',
+    monthly_used: 0,
+    monthly_limit: 40,
+    messages: []
+  },
+  WA_ADM: {}
 };
 
 export const isPro = () => S.ADM || S.PLAN === 'pro';
@@ -81,6 +96,8 @@ export function resetApp() {
   S.EX = [];
   S.BZ = {};
   S.posCart = [];
+  S.WA = { loaded: false, configured: false, phone_number_id: '', display_phone: '', has_token: false, admin_enabled: true, shop_enabled: false, auto_issue: false, greeting: '', monthly_used: 0, monthly_limit: 40, messages: [] };
+  S.WA_ADM = {};
   S.tab = 0;
   S.flt = 'all';
 }
@@ -323,6 +340,23 @@ export function enterDemo(startPlan = 'pro') {
     { role: 'user', content: 'أريد هوية لاستوديو تصميم وتسويق في نواكشوط باسم استوديو الشنقيطي' },
     { role: 'assistant', content: 'جهّزت لك هوية «استوديو الشنقيطي» بألوان البترولي والذهبي مع خط Cairo وTajawal. يمكنك معاينتها أدناه أو طلب أي تعديل.' }
   ];
+  S.WA = {
+    loaded: true,
+    configured: true,
+    phone_number_id: '109876543210987',
+    display_phone: '22246123456',
+    has_token: true,
+    admin_enabled: true,
+    shop_enabled: true,
+    auto_issue: false,
+    greeting: 'مرحبًا بك في استوديو الشنقيطي! التوصيل والتسليم متاح داخل نواكشوط.',
+    monthly_used: 4,
+    monthly_limit: 40,
+    messages: [
+      { direction: 'out', body: 'أهلًا بك في استوديو الشنقيطي! خدمة تصوير المنتجات الاحترافي سعرها 6,000 أوقية. هل ترغب بتأكيد الطلب؟', customer_name: 'سيدي', created_at: new Date().toISOString() },
+      { direction: 'in', body: 'السلام عليكم، بكم تصوير المنتجات؟', customer_name: 'سيدي', created_at: new Date().toISOString() }
+    ]
+  };
   document.getElementById('sidebar').hidden = false;
   document.getElementById('nav').hidden = false;
   document.getElementById('quickInvBtn').hidden = false;

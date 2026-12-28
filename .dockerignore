@@ -1,0 +1,8 @@
+.git
+node_modules
+tests
+supabase
+*.zip
+.env
+.env.*
+DEPLOY_CLOUD_RUN.md

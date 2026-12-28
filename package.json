@@ -1,0 +1,18 @@
+{
+  "name": "rawaj-app",
+  "version": "23.0.0",
+  "description": "منصة رَواج — الفواتير والتحصيل والهوية البصرية ووكيل واتساب للباقة الاحترافية",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/whatsapp.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.4",
+    "express": "^4.21.2"
+  }
+}

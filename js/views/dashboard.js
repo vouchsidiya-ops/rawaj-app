@@ -2,6 +2,7 @@ import { S, isPro, clientName, clientWa, rem, st, payLines, getGoal } from '../s
 import { esc, f, day, ym, wa, sum } from '../utils.js';
 import { planUsageCard, proTag } from '../plans.js';
 import { invCard } from './invoices.js';
+import { pendingWaAlertHTML } from './whatsapp.js';
 
 function daysOverdue(dueStr) {
   const diff = Math.floor((new Date(day(0)) - new Date(dueStr)) / 86400000);
@@ -172,6 +173,7 @@ export function dash() {
       </div>
     </div>
 
+    ${pendingWaAlertHTML()}
     ${planUsageCard()}
     ${goalCard(monthInc)}
     ${checklist()}

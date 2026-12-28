@@ -1,0 +1,517 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { createClient } from '@supabase/supabase-js';
+import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } from './lib/crypto.js';
+import { generateWhatsAppReply } from './lib/whatsapp-ai.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const MONTHLY_WA_LIMIT = 40;
+const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v22.0';
+
+function getServiceSupabase() {
+  const url = process.env.SUPABASE_URL || 'https://gjqexlwpmqvdsdjjahzy.supabase.co';
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) {
+    throw new Error('Missing SUPABASE_SERVICE_ROLE_KEY environment variable on server');
+  }
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+function getUserSupabase(jwt) {
+  const url = process.env.SUPABASE_URL || 'https://gjqexlwpmqvdsdjjahzy.supabase.co';
+  const anon = process.env.SUPABASE_ANON_KEY || 'sb_publishable_jqgPVq5yiQgBd_kesC1CkQ_Y8px5sVx';
+  return createClient(url, anon, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${jwt}` } }
+  });
+}
+
+function normalizePhone(raw) {
+  const d = String(raw || '').replace(/\D/g, '');
+  return d.length === 8 ? '222' + d : d;
+}
+
+function todayISO(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+async function sendMetaWhatsAppText({ phoneNumberId, accessToken, to, body }) {
+  const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'text',
+      text: { preview_url: false, body: String(body).slice(0, 4096) }
+    })
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data?.error?.message || `Meta WhatsApp API HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+async function createRawajOrderInvoice({ sb, workspaceId, customerPhone, customerName, verifiedItems, autoIssue }) {
+  const phone = normalizePhone(customerPhone);
+
+  // 1. Find or create client within this workspace ONLY
+  const { data: existingClients } = await sb
+    .from('clients')
+    .select('id, name, whatsapp')
+    .eq('workspace_id', workspaceId);
+
+  let client = (existingClients || []).find(c => normalizePhone(c.whatsapp) === phone);
+  if (!client) {
+    const { data: created, error: cErr } = await sb
+      .from('clients')
+      .insert({
+        workspace_id: workspaceId,
+        name: (customerName || 'عميل واتساب').slice(0, 80),
+        whatsapp: phone,
+        business: 'طلب عبر واتساب',
+        notes: 'أُنشئ تلقائيًا بواسطة وكيل واتساب'
+      })
+      .select('id, name, whatsapp')
+      .single();
+    if (cErr) throw cErr;
+    client = created;
+  }
+
+  // 2. Compute next RW-XXX invoice number for this workspace
+  const { data: invNums } = await sb
+    .from('invoices')
+    .select('number')
+    .eq('workspace_id', workspaceId)
+    .order('number', { ascending: false })
+    .limit(20);
+
+  const maxNum = (invNums || []).reduce((mx, row) => {
+    const n = Number(String(row.number || '').slice(3)) || 0;
+    return Math.max(mx, n);
+  }, 100);
+  const invNumber = `RW-${maxNum + 1}`;
+
+  // 3. Insert draft invoice first, then items, then optionally issue (100% DB-trigger safe)
+  const { data: inv, error: iErr } = await sb
+    .from('invoices')
+    .insert({
+      workspace_id: workspaceId,
+      client_id: client.id,
+      number: invNumber,
+      due_date: todayISO(3)
+    })
+    .select('id, number')
+    .single();
+  if (iErr) throw iErr;
+
+  const itemRows = verifiedItems.map(it => ({
+    workspace_id: workspaceId,
+    invoice_id: inv.id,
+    service_id: it.service_id,
+    description: `${it.description} [واتساب]`,
+    unit_price: it.unit_price
+  }));
+  const { error: itErr } = await sb.from('invoice_items').insert(itemRows);
+  if (itErr) {
+    await sb.from('invoices').delete().eq('id', inv.id);
+    throw itErr;
+  }
+
+  if (autoIssue) {
+    const { error: uErr } = await sb
+      .from('invoices')
+      .update({ is_draft: false })
+      .eq('id', inv.id);
+    if (uErr) throw uErr;
+  }
+
+  return { id: inv.id, number: inv.number, is_draft: !autoIssue };
+}
+
+async function authenticateMember(req, workspaceId) {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    const err = new Error('تسجيل الدخول مطلوب');
+    err.status = 401;
+    throw err;
+  }
+  const jwt = authHeader.slice(7).trim();
+  const userSb = getUserSupabase(jwt);
+  const { data: userData, error: authErr } = await userSb.auth.getUser(jwt);
+  if (authErr || !userData?.user) {
+    const err = new Error('جلسة غير صالحة');
+    err.status = 401;
+    throw err;
+  }
+
+  const { data: isAdminRes } = await userSb.rpc('is_admin');
+  const isAdmin = isAdminRes === true;
+
+  if (workspaceId && !isAdmin) {
+    const { data: mem } = await userSb
+      .from('workspace_members')
+      .select('workspace_id')
+      .eq('workspace_id', workspaceId)
+      .limit(1);
+    if (!mem || !mem.length) {
+      const err = new Error('غير مصرح بالوصول لمساحة العمل هذه');
+      err.status = 403;
+      throw err;
+    }
+  }
+
+  return { user: userData.user, isAdmin, userSb };
+}
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+
+  // Preserve raw body for Meta HMAC-SHA256 webhook signature verification
+  app.use(express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    }
+  }));
+
+  // Health check for Google Cloud Run
+  app.get('/health', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'rawaj-app',
+      whatsapp_webhook_configured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.META_APP_SECRET),
+      ai_configured: Boolean(process.env.AI_API_KEY)
+    });
+  });
+
+  // 1. Meta WhatsApp Cloud API Webhook Verification (GET)
+  app.get('/api/whatsapp/webhook', (req, res) => {
+    const mode = req.query['hub.mode'];
+    const token = req.query['hub.verify_token'];
+    const challenge = req.query['hub.challenge'];
+
+    if (mode === 'subscribe' && timingSafeEqualStr(token, process.env.WHATSAPP_VERIFY_TOKEN)) {
+      return res.status(200).send(String(challenge || ''));
+    }
+    return res.status(403).json({ error: 'Webhook verification failed' });
+  });
+
+  // 2. Meta WhatsApp Cloud API Incoming Messages Webhook (POST)
+  app.post('/api/whatsapp/webhook', async (req, res) => {
+    try {
+      const appSecret = process.env.META_APP_SECRET;
+      const sig = req.headers['x-hub-signature-256'];
+      if (!verifyMetaSignature(req.rawBody, sig, appSecret)) {
+        return res.status(401).json({ error: 'Invalid webhook signature' });
+      }
+
+      const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+      const sb = getServiceSupabase();
+
+      for (const entry of entries) {
+        const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+        for (const ch of changes) {
+          const val = ch?.value;
+          const phoneNumberId = val?.metadata?.phone_number_id;
+          const messages = Array.isArray(val?.messages) ? val.messages : [];
+          const contacts = Array.isArray(val?.contacts) ? val.contacts : [];
+          if (!phoneNumberId || !messages.length) continue;
+
+          // Lookup shop config by phone_number_id
+          const { data: cfg } = await sb
+            .from('whatsapp_configs')
+            .select('*')
+            .eq('phone_number_id', String(phoneNumberId))
+            .single();
+
+          if (!cfg || !cfg.admin_enabled || !cfg.shop_enabled || !cfg.access_token_enc) continue;
+
+          // Verify Pro plan & active workspace strictly server-side
+          const { data: ws } = await sb
+            .from('workspaces')
+            .select('id, name, plan, active, transfer_accounts')
+            .eq('id', cfg.workspace_id)
+            .single();
+
+          if (!ws || ws.plan !== 'pro' || ws.active === false) continue;
+
+          // Enforce 40 outbound agent replies per shop per month
+          const monthStart = new Date();
+          monthStart.setUTCDate(1);
+          monthStart.setUTCHours(0, 0, 0, 0);
+          const { count: usedCount } = await sb
+            .from('whatsapp_messages')
+            .select('id', { count: 'exact', head: true })
+            .eq('workspace_id', ws.id)
+            .eq('direction', 'out')
+            .gte('created_at', monthStart.toISOString());
+
+          if ((usedCount || 0) >= MONTHLY_WA_LIMIT) continue;
+
+          // Load ONLY this shop's real services & prices
+          const { data: services } = await sb
+            .from('services_or_pages')
+            .select('id, name, default_price, category')
+            .eq('workspace_id', ws.id)
+            .order('name');
+
+          const accessToken = decryptToken(cfg.access_token_enc, process.env.WHATSAPP_ENCRYPTION_KEY);
+
+          for (const msg of messages) {
+            if (msg?.type !== 'text' || !msg?.text?.body) continue;
+            const customerPhone = String(msg.from || '');
+            const customerText = String(msg.text.body).trim();
+            const contact = contacts.find(c => String(c.wa_id) === customerPhone);
+            const customerName = contact?.profile?.name || '';
+
+            // Log incoming message
+            await sb.from('whatsapp_messages').insert({
+              workspace_id: ws.id,
+              customer_phone: customerPhone,
+              customer_name: customerName,
+              direction: 'in',
+              body: customerText
+            });
+
+            // Fetch short history for this customer within this workspace
+            const { data: histRows } = await sb
+              .from('whatsapp_messages')
+              .select('direction, body')
+              .eq('workspace_id', ws.id)
+              .eq('customer_phone', customerPhone)
+              .order('created_at', { ascending: false })
+              .limit(10);
+
+            const history = (histRows || []).reverse().slice(0, -1);
+
+            const aiRes = await generateWhatsAppReply({
+              apiKey: process.env.AI_API_KEY || '',
+              shopName: ws.name,
+              greeting: cfg.greeting || '',
+              services: services || [],
+              transferAccounts: ws.transfer_accounts || {},
+              history,
+              userMessage: customerText,
+              autoIssue: Boolean(cfg.auto_issue)
+            });
+
+            let createdInvoice = null;
+            let finalReply = aiRes.reply;
+
+            if (aiRes.verifiedItems.length) {
+              createdInvoice = await createRawajOrderInvoice({
+                sb,
+                workspaceId: ws.id,
+                customerPhone,
+                customerName,
+                verifiedItems: aiRes.verifiedItems,
+                autoIssue: Boolean(cfg.auto_issue)
+              });
+              if (!finalReply.includes(createdInvoice.number)) {
+                finalReply += `\n\n🧾 رقم الطلب/الفاتورة: ${createdInvoice.number}` +
+                  (createdInvoice.is_draft ? ' (بانتظار اعتماد صاحب المتجر)' : ' (معتمدة)');
+              }
+            }
+
+            await sendMetaWhatsAppText({
+              phoneNumberId: cfg.phone_number_id,
+              accessToken,
+              to: customerPhone,
+              body: finalReply
+            });
+
+            await sb.from('whatsapp_messages').insert({
+              workspace_id: ws.id,
+              customer_phone: customerPhone,
+              customer_name: customerName,
+              direction: 'out',
+              body: finalReply,
+              invoice_id: createdInvoice?.id || null
+            });
+          }
+        }
+      }
+
+      return res.status(200).json({ received: true });
+    } catch (err) {
+      console.error('[whatsapp-webhook]', err);
+      return res.status(500).json({ error: 'Internal webhook error' });
+    }
+  });
+
+  // 3. Authenticated Pro Merchant: Save encrypted Meta WhatsApp credentials & preferences
+  app.post('/api/whatsapp/config', async (req, res) => {
+    try {
+      const { workspace_id, phone_number_id, display_phone, access_token, shop_enabled, auto_issue, greeting } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+
+      const { isAdmin } = await authenticateMember(req, workspace_id);
+      const sb = getServiceSupabase();
+
+      const { data: ws } = await sb.from('workspaces').select('id, plan').eq('id', workspace_id).single();
+      if (!ws) return res.status(404).json({ error: 'مساحة العمل غير موجودة' });
+      if (!isAdmin && ws.plan !== 'pro') {
+        return res.status(403).json({ error: 'وكيل واتساب حصري للباقة الاحترافية (PRO)' });
+      }
+
+      const cleanPhoneId = String(phone_number_id || '').trim();
+      if (cleanPhoneId && !/^\d{6,30}$/.test(cleanPhoneId)) {
+        return res.status(400).json({ error: 'معرّف رقم واتساب (Phone Number ID) يجب أن يكون أرقامًا فقط' });
+      }
+
+      const patch = {
+        workspace_id,
+        display_phone: String(display_phone || '').trim().slice(0, 30),
+        shop_enabled: Boolean(shop_enabled),
+        auto_issue: Boolean(auto_issue),
+        greeting: String(greeting || '').trim().slice(0, 400),
+        updated_at: new Date().toISOString()
+      };
+      if (cleanPhoneId) patch.phone_number_id = cleanPhoneId;
+
+      const rawTok = String(access_token || '').trim();
+      if (rawTok) {
+        if (rawTok.length < 20 || /\s/.test(rawTok)) {
+          return res.status(400).json({ error: 'رمز الوصول (Access Token) غير صالح أو يحتوي على مسافات' });
+        }
+        patch.access_token_enc = encryptToken(rawTok, process.env.WHATSAPP_ENCRYPTION_KEY);
+        patch.has_token = true;
+      }
+
+      const { error: upErr } = await sb
+        .from('whatsapp_configs')
+        .upsert(patch, { onConflict: 'workspace_id' });
+      if (upErr) throw upErr;
+
+      return res.json({ ok: true });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر حفظ الإعدادات' });
+    }
+  });
+
+  // 4. Authenticated Pro Merchant: Test/Simulate WhatsApp Agent against real catalog
+  app.post('/api/whatsapp/simulate', async (req, res) => {
+    try {
+      const { workspace_id, message, customer_name, customer_phone, create_order } = req.body || {};
+      if (!workspace_id || !message) return res.status(400).json({ error: 'الرسالة مطلوبة' });
+
+      const { isAdmin } = await authenticateMember(req, workspace_id);
+      const sb = getServiceSupabase();
+
+      const { data: ws } = await sb
+        .from('workspaces')
+        .select('id, name, plan, transfer_accounts')
+        .eq('id', workspace_id)
+        .single();
+      if (!ws || (!isAdmin && ws.plan !== 'pro')) {
+        return res.status(403).json({ error: 'وكيل واتساب متاح للباقة الاحترافية فقط' });
+      }
+
+      const { data: cfg } = await sb
+        .from('whatsapp_configs')
+        .select('auto_issue, greeting')
+        .eq('workspace_id', workspace_id)
+        .maybeSingle();
+
+      const { data: services } = await sb
+        .from('services_or_pages')
+        .select('id, name, default_price, category')
+        .eq('workspace_id', workspace_id)
+        .order('name');
+
+      const aiRes = await generateWhatsAppReply({
+        apiKey: process.env.AI_API_KEY || '',
+        shopName: ws.name,
+        greeting: cfg?.greeting || '',
+        services: services || [],
+        transferAccounts: ws.transfer_accounts || {},
+        history: [],
+        userMessage: String(message).slice(0, 600),
+        autoIssue: Boolean(cfg?.auto_issue)
+      });
+
+      let invoice = null;
+      if (create_order && aiRes.verifiedItems.length) {
+        invoice = await createRawajOrderInvoice({
+          sb,
+          workspaceId: workspace_id,
+          customerPhone: customer_phone || '22246000000',
+          customerName: customer_name || 'زبون تجريبي (واتساب)',
+          verifiedItems: aiRes.verifiedItems,
+          autoIssue: Boolean(cfg?.auto_issue)
+        });
+      }
+
+      return res.json({
+        reply: aiRes.reply,
+        items: aiRes.verifiedItems,
+        invoice
+      });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذرت المحاكاة' });
+    }
+  });
+
+  // 5. Authenticated Admin: Enable / disable WhatsApp Agent per shop
+  app.post('/api/whatsapp/admin-toggle', async (req, res) => {
+    try {
+      const { workspace_id, enabled } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+
+      const { isAdmin } = await authenticateMember(req, null);
+      if (!isAdmin) return res.status(403).json({ error: 'للمشرف فقط' });
+
+      const sb = getServiceSupabase();
+      const { error: err } = await sb
+        .from('whatsapp_configs')
+        .upsert({ workspace_id, admin_enabled: Boolean(enabled), updated_at: new Date().toISOString() }, { onConflict: 'workspace_id' });
+      if (err) throw err;
+
+      return res.json({ ok: true });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر التحديث' });
+    }
+  });
+
+  // Explicitly expose ONLY public frontend directories & files (never server.js, lib/, supabase/, .env)
+  app.use('/css', express.static(path.join(__dirname, 'css'), { maxAge: '1h' }));
+  app.use('/js', express.static(path.join(__dirname, 'js'), { maxAge: '1h' }));
+  app.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: '7d' }));
+
+  const publicFiles = ['index.html', 'sw.js', 'manifest.webmanifest', 'icon.png', 'icon-192.png'];
+  for (const fname of publicFiles) {
+    app.get(`/${fname}`, (_req, res) => {
+      if (fname === 'sw.js' || fname === 'index.html') {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+      res.sendFile(path.join(__dirname, fname));
+    });
+  }
+
+  app.get('/', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(__dirname, 'index.html'));
+  });
+
+  return app;
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const port = Number(process.env.PORT || 8080);
+  const app = createApp();
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Rawaj server listening on http://0.0.0.0:${port}`);
+  });
+}

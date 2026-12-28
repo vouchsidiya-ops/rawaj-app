@@ -1958,6 +1958,11 @@ dialog::backdrop {
   box-shadow: none;
 }
 
+.wa-alert-card {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ok) 7%, var(--surface)) 0%, var(--surface) 100%);
+}
+
 /* Print */
 @media print {
   .sidebar, .topbar, .mobile-nav, .noprint, .demo-banner {

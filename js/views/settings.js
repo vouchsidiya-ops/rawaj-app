@@ -20,6 +20,7 @@ export function more() {
     </div>
 
     <div class="menu">
+      ${row('وكيل واتساب الذكي ' + proTag(), 'go(8)')}
       ${row('كاشير البيع السريع ⚡ ' + proTag(), 'quickPOS()')}
       ${row('بطاقة الدفع الرقمية (بنكيلي / سداد)', 'paymentCardModal()')}
       ${row('التقارير والمصروفات ' + proTag(), 'go(7)')}
@@ -230,7 +231,25 @@ export async function saveKey(e) {
 
 export async function loadAcc() {
   S.A = ok(await S.db.rpc('admin_accounts'));
+  try {
+    const wr = await S.db.rpc('admin_whatsapp_list');
+    if (!wr.error && Array.isArray(wr.data)) {
+      S.WA_ADM = Object.fromEntries(wr.data.map(x => [x.workspace_id, x]));
+    }
+  } catch (_) {}
   window.render();
+}
+
+export async function toggleAdminWa(i) {
+  const a = S.A[i];
+  const cur = S.WA_ADM[a.workspace_id]?.admin_enabled ?? true;
+  try {
+    ok(await S.db.rpc('admin_set_whatsapp_enabled', { w: a.workspace_id, enabled: !cur }));
+    await loadAcc();
+    toast(!cur ? `تم تفعيل وكيل واتساب لـ ${a.name}` : `تم إيقاف وكيل واتساب لـ ${a.name}`);
+  } catch (e) {
+    fail(e);
+  }
 }
 
 export function accounts() {
@@ -259,12 +278,15 @@ export function accounts() {
       <input type="search" value="${esc(S.accSearch)}" placeholder="ابحث باسم المحل أو البريد الإلكتروني..." oninput="S.accSearch=this.value;render()">
     </div>
 
-    ${list.map(({ a, i }) => `
+    ${list.map(({ a, i }) => {
+      const waInfo = S.WA_ADM[a.workspace_id] || { admin_enabled: true, monthly_used: 0, has_token: false };
+      return `
       <div class="card item">
         <div class="row">
           <div class="row-start" style="gap:8px">
             <strong style="font-size:17px">${esc(a.name)}</strong>
             ${a.plan === 'pro' ? '<span class="pro-pill">PRO ✦</span>' : '<span class="tag draft">أساسية</span>'}
+            ${a.plan === 'pro' ? `<span class="tag ${waInfo.admin_enabled ? 'paid' : 'overdue'}">واتساب: ${waInfo.admin_enabled ? `${waInfo.monthly_used}/40` : 'موقوف'}</span>` : ''}
           </div>
           <span class="tag ${a.active ? 'paid' : 'overdue'}">${a.active ? 'مفعّل' : 'موقوف'}</span>
         </div>
@@ -273,11 +295,13 @@ export function accounts() {
           <button class="sm" onclick="detail(${i})">معاينة</button>
           <button class="sm" onclick="linkForm(${i})">إرسال رابط</button>
           <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? 'إرجاع للأساسية' : 'ترقية لـ PRO'}</button>
+          ${a.plan === 'pro' ? `<button class="sm ${waInfo.admin_enabled ? 'danger' : 'p'}" onclick="toggleAdminWa(${i})">${waInfo.admin_enabled ? 'إيقاف واتساب' : 'تفعيل واتساب'}</button>` : ''}
           <button class="sm" onclick="resetForm(${i})">كلمة سر</button>
           <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? 'إيقاف' : 'تفعيل'}</button>
         </div>
       </div>
-    `).join('') || '<p class="mut">لا توجد حسابات مطابقة.</p>'}
+    `;
+    }).join('') || '<p class="mut">لا توجد حسابات مطابقة.</p>'}
   `;
 }
 

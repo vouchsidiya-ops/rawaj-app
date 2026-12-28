@@ -7,16 +7,17 @@ import { clients, waTemplates, statement, record, clientForm, delClient, saveCli
 import { pages, itemForm, delService, saveItem, pageForm, savePage } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { studio, loadIdentity, board, printBoard, logoPNG, chip, ask, history_, openChat, delChat, newChat, applyBrand, useIdentity } from './views/studio.js';
-import { more, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand, reloadSet, settings, saveSettings, saveKey, loadAcc, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
+import { more, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand, reloadSet, settings, saveSettings, saveKey, loadAcc, toggleAdminWa, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
 import { quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
+import { whatsappView, loadWhatsApp, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim } from './views/whatsapp.js';
 
-const VIEWS = [dash, list, pages, clients, accounts, studio, more, reports];
+const VIEWS = [dash, list, pages, clients, accounts, studio, more, reports, whatsappView];
 
 export function render() {
   const view = document.getElementById('view');
   view.innerHTML = VIEWS[S.tab]();
 
-  const onMobile = [2, 4, 7].includes(S.tab) ? 6 : S.tab;
+  const onMobile = [2, 4, 7, 8].includes(S.tab) ? 6 : S.tab;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', +b.dataset.t === onMobile));
   document.querySelectorAll('#sideNav button').forEach(b => b.classList.toggle('on', +b.dataset.t === S.tab));
 }
@@ -26,6 +27,7 @@ export function go(i) {
   render();
   scrollTo(0, 0);
   if (i === 5) loadIdentity();
+  if (i === 8) loadWhatsApp();
 }
 
 export function login() {
@@ -212,8 +214,9 @@ Object.assign(window, {
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   board, printBoard, logoPNG, chip, ask, history_, openChat, delChat, newChat, applyBrand, useIdentity,
   exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand,
-  settings, saveSettings, saveKey, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
-  quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal
+  settings, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
+  quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal,
+  pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim
 });
 
 (async () => {
