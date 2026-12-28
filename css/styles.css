@@ -2136,6 +2136,48 @@ dialog::backdrop {
   min-width: 0;
 }
 
+/* WhatsApp Trainer & Invoice Media Preview */
+#waMainTabs {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+#waMainTabs button {
+  padding: 9px 6px;
+  font-size: 13px;
+}
+
+.train-rule-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  margin-top: 8px;
+}
+
+.train-rule-card > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.wa-media-box {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wa-media-img {
+  width: 100%;
+  max-width: 280px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 20px rgba(11, 58, 70, 0.12);
+}
+
 /* Print */
 @media print {
   .sidebar, .topbar, .mobile-nav, .noprint, .demo-banner {

@@ -21,6 +21,7 @@ create table if not exists public.whatsapp_configs (
 -- Safe additive column upgrades if re-running on an existing database
 alter table public.whatsapp_configs add column if not exists connection_mode text not null default 'qr';
 alter table public.whatsapp_configs add column if not exists qr_connected boolean not null default false;
+alter table public.whatsapp_configs add column if not exists training_data jsonb not null default '{}'::jsonb;
 
 -- 2. Incoming & outgoing WhatsApp messages log + monthly quota tracking (40 out/month/shop)
 create table if not exists public.whatsapp_messages (

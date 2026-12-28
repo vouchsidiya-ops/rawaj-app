@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { DisconnectReason } from '@whiskeysockets/baileys';
 import { encryptToken, decryptToken, verifyMetaSignature } from '../lib/crypto.js';
-import { validateOrderItems, deterministicCatalogReply } from '../lib/whatsapp-ai.js';
+import { validateOrderItems, deterministicCatalogReply, parseTrainingFallback, normalizeTraining } from '../lib/whatsapp-ai.js';
 import { generateSampleQrDataUrl, WhatsAppQRManager, decideOnClose } from '../lib/whatsapp-qr.js';
+import { renderInvoicePng, renderInvoicePdf } from '../lib/invoice-render.js';
 import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext } from '../lib/invoice-ai.js';
 import { createApp, getPlanQuotaLimit, BASIC_TRIAL_LIMIT, MONTHLY_WA_LIMIT } from '../server.js';
 
@@ -38,14 +39,14 @@ test('Meta X-Hub-Signature-256 HMAC verification', () => {
   assert.equal(verifyMetaSignature(raw, undefined, META_SECRET), false);
 });
 
-test('Zero-hallucination server-side catalog price validation', () => {
+test('Zero-hallucination catalog validation + trained rules + order status follow-up (no repeated static reply)', () => {
   const catalog = [
     { id: 'svc-1', name: 'تصوير منتجات احترافي', default_price: 6000 },
     { id: 'svc-2', name: 'طباعة كروت وبانرات محل', default_price: 3500 }
   ];
   const verified = validateOrderItems([
-    { service_id: 'svc-1', qty: 2, unit_price: 1 }, // spoofed price ignored!
-    { service_id: 'invented-fake-id', qty: 1 }      // non-existent service rejected!
+    { service_id: 'svc-1', qty: 2, unit_price: 1 },
+    { service_id: 'invented-fake-id', qty: 1 }
   ], catalog);
 
   assert.equal(verified.length, 1);
@@ -62,6 +63,62 @@ test('Zero-hallucination server-side catalog price validation', () => {
   assert.ok(det.order && det.order.items.length === 1);
   assert.equal(det.order.items[0].service_id, 'svc-2');
   assert.ok(det.reply.includes('7,000'));
+  assert.equal(det.send_invoice, 'new');
+
+  // Trained rule parsing & matching
+  const trained = parseTrainingFallback('إذا سأل الزبون عن التوصيل قل له التوصيل مجاني داخل نواكشوط خلال ساعتين');
+  assert.equal(trained.added_rules.length, 1);
+  const trState = normalizeTraining({ rules: trained.added_rules, invoice_media: 'both' });
+  const deliveryReply = deterministicCatalogReply({
+    shopName: 'متجر الشنقيطي',
+    services: catalog,
+    userMessage: 'هل يوجد توصيل في نواكشوط؟',
+    training: trState
+  });
+  assert.ok(deliveryReply.reply.includes('مجاني داخل نواكشوط'));
+
+  // Order status follow-up ("هل وافق") does NOT repeat catalog!
+  const statusReply = deterministicCatalogReply({
+    shopName: 'متجر الشنقيطي',
+    services: catalog,
+    userMessage: 'هل وافق',
+    customerInvoices: [{ number: 'RW-109', total: 500, is_draft: true, items: 'Diya Sd' }]
+  });
+  assert.ok(statusReply.reply.includes('RW-109'));
+  assert.ok(statusReply.reply.includes('بانتظار موافقة'));
+
+  // Explicit PDF invoice request triggers send_invoice with format='pdf'
+  const pdfReq = deterministicCatalogReply({
+    shopName: 'متجر الشنقيطي',
+    services: catalog,
+    userMessage: 'أرسل لي الفاتورة PDF',
+    customerInvoices: [{ number: 'RW-109', total: 500, is_draft: false, items: 'Diya Sd' }]
+  });
+  assert.equal(pdfReq.send_invoice, 'RW-109');
+  assert.equal(pdfReq.media_format, 'pdf');
+});
+
+test('Server-side Arabic RTL Invoice PNG and PDF renderer produces valid PNG & PDF buffers', async () => {
+  const sample = {
+    shopName: 'متجر رواج',
+    invoiceNumber: 'RW-202',
+    date: '2026-12-28',
+    dueDate: '2026-12-31',
+    customerName: 'سيدي ولد محمد',
+    customerPhone: '22227690914',
+    items: [{ description: 'Diya Sd', unit_price: 500 }],
+    total: 500,
+    isDraft: false,
+    transferAccounts: { bankily: '22227690914' }
+  };
+  const { pngBuffer, width, height } = renderInvoicePng(sample);
+  assert.equal(pngBuffer.slice(0, 4).toString('hex'), '89504e47'); // PNG magic header
+  assert.equal(width, 1080);
+  assert.ok(height >= 700);
+
+  const pdfBuffer = await renderInvoicePdf(sample, pngBuffer);
+  assert.equal(pdfBuffer.slice(0, 5).toString('utf8'), '%PDF-');
+  assert.ok(pdfBuffer.length > 5000);
 });
 
 test('Invoice AI JSON parser validates allowed actions, rejects bogus ones, and caps context', () => {
@@ -85,12 +142,16 @@ test('Invoice AI JSON parser validates allowed actions, rejects bogus ones, and 
   assert.equal(slim.invoices[0].rem, 3000);
 });
 
-test('WhatsApp close-decision state machine handles 515 restartRequired & 401 loggedOut properly', () => {
+test('WhatsApp close-decision state machine & message deduplication', () => {
   assert.equal(decideOnClose(DisconnectReason.restartRequired, 'qr'), 'restart');
   assert.equal(decideOnClose(DisconnectReason.restartRequired, 'linking'), 'restart');
   assert.equal(decideOnClose(DisconnectReason.loggedOut, 'connected'), 'logout');
   assert.equal(decideOnClose(DisconnectReason.connectionLost, 'connected'), 'restart');
   assert.equal(decideOnClose(DisconnectReason.timedOut, 'qr'), 'error');
+
+  const mgr = new WhatsAppQRManager(async () => null);
+  assert.equal(mgr.markSeen('msg-abc-1'), false);
+  assert.equal(mgr.markSeen('msg-abc-1'), true);
 });
 
 test('QR Companion Data URL & live Baileys WhatsApp QR + pairing code generation', async () => {
@@ -105,7 +166,6 @@ test('QR Companion Data URL & live Baileys WhatsApp QR + pairing code generation
     if (st.status === 'qr') {
       assert.ok(st.qrDataUrl && st.qrDataUrl.startsWith('data:image/png;base64,'));
     }
-    // Force refresh generates a fresh QR cleanly without error
     const st2 = await mgr.startSession('unit-test-ws-01', { force: true });
     assert.ok(['qr', 'connecting', 'connected'].includes(st2.status));
   } finally {
@@ -123,7 +183,7 @@ test('QR Companion Data URL & live Baileys WhatsApp QR + pairing code generation
   }
 });
 
-test('Express server routes, CORS, static isolation, Invoice Agent & QR guards, and webhook security', async () => {
+test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR guards, and webhook security', async () => {
   process.env.WHATSAPP_VERIFY_TOKEN = VERIFY_TOKEN;
   process.env.META_APP_SECRET = META_SECRET;
   process.env.NODE_ENV = 'test';
@@ -134,7 +194,6 @@ test('Express server routes, CORS, static isolation, Invoice Agent & QR guards, 
   const base = `http://127.0.0.1:${port}`;
 
   try {
-    // Health, CORS for GitHub Pages & public assets
     const h = await fetch(`${base}/health`, {
       headers: { Origin: 'https://vouchsidiya-ops.github.io' }
     });
@@ -161,13 +220,11 @@ test('Express server routes, CORS, static isolation, Invoice Agent & QR guards, 
     const fav = await fetch(`${base}/favicon.ico`);
     assert.equal(fav.status, 200);
 
-    // Private server files MUST NOT be publicly served
-    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/lib/invoice-ai.js', '/supabase/whatsapp_agent.sql', '/Dockerfile', '/render.yaml']) {
+    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/lib/invoice-ai.js', '/lib/invoice-render.js', '/supabase/whatsapp_agent.sql', '/Dockerfile', '/render.yaml']) {
       const r = await fetch(`${base}${priv}`);
       assert.equal(r.status, 404, `Expected 404 for private path ${priv}`);
     }
 
-    // Meta Webhook GET verification
     const okVerify = await fetch(`${base}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=${VERIFY_TOKEN}&hub.challenge=123456`);
     assert.equal(okVerify.status, 200);
     assert.equal(await okVerify.text(), '123456');
@@ -175,7 +232,6 @@ test('Express server routes, CORS, static isolation, Invoice Agent & QR guards, 
     const badVerify = await fetch(`${base}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=123456`);
     assert.equal(badVerify.status, 403);
 
-    // Meta Webhook POST rejects missing/invalid signature
     const badPost = await fetch(`${base}/api/whatsapp/webhook`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -183,18 +239,19 @@ test('Express server routes, CORS, static isolation, Invoice Agent & QR guards, 
     });
     assert.equal(badPost.status, 401);
 
-    // Authenticated merchant config, Invoice Agent & QR endpoints reject unauthenticated callers
-    for (const ep of ['/api/whatsapp/config', '/api/whatsapp/qr/start', '/api/whatsapp/qr/disconnect', '/api/invoice-agent']) {
+    for (const ep of ['/api/whatsapp/config', '/api/whatsapp/qr/start', '/api/whatsapp/qr/disconnect', '/api/whatsapp/training', '/api/whatsapp/train', '/api/whatsapp/send-invoice', '/api/invoice-agent']) {
       const r = await fetch(`${base}${ep}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ workspace_id: 'ws-1' })
+        body: JSON.stringify({ workspace_id: 'ws-1', message: 'test' })
       });
       assert.equal(r.status, 401, `Expected 401 for unauthenticated POST ${ep}`);
     }
 
     const unauthQrStatus = await fetch(`${base}/api/whatsapp/qr/status?workspace_id=ws-1`);
     assert.equal(unauthQrStatus.status, 401);
+    const unauthTrainGet = await fetch(`${base}/api/whatsapp/training?workspace_id=ws-1`);
+    assert.equal(unauthTrainGet.status, 401);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

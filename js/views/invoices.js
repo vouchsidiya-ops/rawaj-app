@@ -993,6 +993,12 @@ export function show(n) {
         <button class="sm" onclick="print()">PDF</button>
         <button class="sm" onclick="dupInv('${n}')">تكرار ${proTag()}</button>
       </div>
+      ${(S.WA.qr_connected || S.DEMO) ? `
+        <div class="grid mt-1" style="margin-top:8px">
+          <button type="button" class="sm p" onclick="sendInvViaAgent('${n}','image')">إرسال صورة عبر الوكيل</button>
+          <button type="button" class="sm acc" onclick="sendInvViaAgent('${n}','pdf')">إرسال PDF عبر الوكيل</button>
+        </div>
+      ` : ''}
     </div>
   `);
 }

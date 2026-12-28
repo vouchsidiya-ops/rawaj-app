@@ -1,13 +1,16 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } from './lib/crypto.js';
-import { generateWhatsAppReply } from './lib/whatsapp-ai.js';
+import { generateWhatsAppReply, trainWhatsAppAgent, normalizeTraining } from './lib/whatsapp-ai.js';
 import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
 import { generateInvoiceReply } from './lib/invoice-ai.js';
+import { renderInvoicePng, renderInvoicePdf } from './lib/invoice-render.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const TRAIN_DIR = process.env.WA_TRAIN_DIR || '/tmp/rawaj-wa-training';
 export const MONTHLY_WA_LIMIT = 40;
 export const BASIC_TRIAL_LIMIT = 2;
 const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v22.0';
@@ -261,8 +264,108 @@ export function createApp() {
     }
   };
 
-  // In-memory workspace snapshot cache (populated when merchant opens/starts QR) so incoming WA replies still work even if service_role key isn't set
+  // In-memory workspace snapshot cache, training cache, per-customer chat memory & recent orders cache
   const wsCache = new Map();
+  const trainingCache = new Map();
+  const chatMemory = new Map();
+  const orderCache = new Map();
+
+  function cleanId(id) {
+    return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  }
+
+  async function loadWorkspaceTraining(workspaceId, ws = null, cfg = null) {
+    const id = cleanId(workspaceId);
+    const fromCfg = cfg?.training_data && typeof cfg.training_data === 'object' && Object.keys(cfg.training_data).length ? cfg.training_data : null;
+    const fromWs = ws?.transfer_accounts?._wa_training && typeof ws.transfer_accounts._wa_training === 'object' ? ws.transfer_accounts._wa_training : null;
+    if (fromCfg) {
+      const n = normalizeTraining(fromCfg);
+      trainingCache.set(id, n);
+      return n;
+    }
+    if (fromWs) {
+      const n = normalizeTraining(fromWs);
+      trainingCache.set(id, n);
+      return n;
+    }
+    if (trainingCache.has(id)) return trainingCache.get(id);
+    try {
+      const raw = await fs.readFile(path.join(TRAIN_DIR, `${id}.json`), 'utf8');
+      const n = normalizeTraining(JSON.parse(raw));
+      trainingCache.set(id, n);
+      return n;
+    } catch {
+      return normalizeTraining({});
+    }
+  }
+
+  async function saveWorkspaceTraining({ workspaceId, ws, db, serviceSb, training }) {
+    const id = cleanId(workspaceId);
+    const clean = normalizeTraining(training);
+    trainingCache.set(id, clean);
+    const cached = wsCache.get(workspaceId);
+    if (cached) cached.training = clean;
+    try {
+      await fs.mkdir(TRAIN_DIR, { recursive: true });
+      await fs.writeFile(path.join(TRAIN_DIR, `${id}.json`), JSON.stringify(clean));
+    } catch {}
+    // Persist permanently inside workspaces.transfer_accounts._wa_training (works even without service_role or SQL migration!)
+    if (db && ws) {
+      try {
+        const nextAccounts = { ...(ws.transfer_accounts || {}), _wa_training: clean };
+        await db.from('workspaces').update({ transfer_accounts: nextAccounts }).eq('id', workspaceId);
+        ws.transfer_accounts = nextAccounts;
+      } catch {}
+    }
+    // Also persist to whatsapp_configs.training_data if column & service_role exist
+    if (serviceSb) {
+      try {
+        await serviceSb.from('whatsapp_configs').upsert({
+          workspace_id: workspaceId,
+          training_data: clean,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'workspace_id' });
+      } catch {}
+    }
+    return clean;
+  }
+
+  function pushChatMemory(workspaceId, phone, direction, body) {
+    const key = `${workspaceId}:${normalizePhone(phone)}`;
+    const list = chatMemory.get(key) || [];
+    list.push({ direction, body: String(body || '').slice(0, 800) });
+    if (list.length > 14) list.splice(0, list.length - 14);
+    chatMemory.set(key, list);
+  }
+
+  function getChatMemory(workspaceId, phone) {
+    return chatMemory.get(`${workspaceId}:${normalizePhone(phone)}`) || [];
+  }
+
+  function pushOrderCache(workspaceId, phone, invObj) {
+    const key = `${workspaceId}:${normalizePhone(phone)}`;
+    const list = orderCache.get(key) || [];
+    list.unshift(invObj);
+    if (list.length > 6) list.length = 6;
+    orderCache.set(key, list);
+  }
+
+  function getOrderCache(workspaceId, phone) {
+    return orderCache.get(`${workspaceId}:${normalizePhone(phone)}`) || [];
+  }
+
+  async function buildInvoiceMedia({ invoiceData, mediaMode, formatOverride = null }) {
+    const mode = formatOverride || mediaMode || 'image';
+    if (mode === 'none') return { imageBuffer: null, pdfBuffer: null };
+    const { pngBuffer } = renderInvoicePng(invoiceData);
+    const wantImage = mode === 'image' || mode === 'both';
+    const wantPdf = mode === 'pdf' || mode === 'both';
+    const pdfBuffer = wantPdf ? await renderInvoicePdf(invoiceData, pngBuffer) : null;
+    return {
+      imageBuffer: wantImage ? pngBuffer : null,
+      pdfBuffer
+    };
+  }
 
   const qrManager = new WhatsAppQRManager(async ({ workspaceId, customerPhone, customerName, body }) => {
     const sb = tryGetServiceSupabase();
@@ -291,6 +394,8 @@ export function createApp() {
     }
     if (!ws || ws.active === false) return null;
 
+    const training = await loadWorkspaceTraining(workspaceId, ws, cfg);
+
     if (sb) {
       const allowance = await checkWaAllowance(sb, ws, false);
       if (!allowance.allowed) {
@@ -307,7 +412,8 @@ export function createApp() {
       } catch {}
     }
 
-    let history = [];
+    // Load conversation history (DB + in-memory fallback so the agent NEVER forgets previous turns)
+    let history = getChatMemory(ws.id, customerPhone);
     if (sb) {
       try {
         await sb.from('whatsapp_messages').insert({
@@ -323,8 +429,45 @@ export function createApp() {
           .eq('workspace_id', ws.id)
           .eq('customer_phone', customerPhone)
           .order('created_at', { ascending: false })
-          .limit(10);
-        history = (histRows || []).reverse().slice(0, -1);
+          .limit(12);
+        if (Array.isArray(histRows) && histRows.length > 1) {
+          history = histRows.reverse().slice(0, -1);
+        }
+      } catch {}
+    }
+
+    // Load customer's recent invoices (for "هل وافق؟" / "أرسل الفاتورة")
+    const customerInvoices = [...getOrderCache(ws.id, customerPhone)];
+    if (sb) {
+      try {
+        const phoneNorm = normalizePhone(customerPhone);
+        const { data: cliRows } = await sb.from('clients').select('id, whatsapp').eq('workspace_id', ws.id);
+        const cli = (cliRows || []).find(c => normalizePhone(c.whatsapp) === phoneNorm);
+        if (cli) {
+          const { data: invRows } = await sb
+            .from('invoices')
+            .select('id, number, is_draft, due_date, created_at, invoice_items(description, unit_price)')
+            .eq('workspace_id', ws.id)
+            .eq('client_id', cli.id)
+            .order('created_at', { ascending: false })
+            .limit(4);
+          for (const row of invRows || []) {
+            if (!customerInvoices.some(x => x.number === row.number)) {
+              const itemsArr = Array.isArray(row.invoice_items) ? row.invoice_items : [];
+              customerInvoices.push({
+                number: row.number,
+                is_draft: Boolean(row.is_draft),
+                due_date: row.due_date || todayISO(3),
+                date: String(row.created_at || todayISO(0)).slice(0, 10),
+                total: itemsArr.reduce((a, b) => a + Number(b.unit_price || 0), 0),
+                items: itemsArr.map(i => i.description).join(' + '),
+                rawItems: itemsArr,
+                customerName: customerName || 'عميل واتساب',
+                customerPhone
+              });
+            }
+          }
+        }
       } catch {}
     }
 
@@ -337,30 +480,88 @@ export function createApp() {
       transferAccounts: ws.transfer_accounts || {},
       history,
       userMessage: body,
-      autoIssue
+      autoIssue,
+      training,
+      customerInvoices: customerInvoices.map(x => ({
+        number: x.number,
+        total: x.total,
+        is_draft: x.is_draft,
+        items: x.items,
+        due_date: x.due_date
+      }))
     });
 
     let createdInvoice = null;
     let finalReply = aiRes.reply;
+    let invoiceForMedia = null;
 
-    if (sb && aiRes.verifiedItems.length) {
-      try {
-        createdInvoice = await createRawajOrderInvoice({
-          sb,
-          workspaceId: ws.id,
-          customerPhone,
-          customerName,
-          verifiedItems: aiRes.verifiedItems,
-          autoIssue
-        });
-        if (!finalReply.includes(createdInvoice.number)) {
-          finalReply += `\n\n🧾 رقم الطلب/الفاتورة: ${createdInvoice.number}` +
-            (createdInvoice.is_draft ? ' (بانتظار موافقة صاحب المتجر)' : ' (معتمدة)');
+    if (aiRes.verifiedItems.length) {
+      const orderTotal = aiRes.verifiedItems.reduce((a, b) => a + Number(b.unit_price || 0), 0);
+      if (sb) {
+        try {
+          createdInvoice = await createRawajOrderInvoice({
+            sb,
+            workspaceId: ws.id,
+            customerPhone,
+            customerName,
+            verifiedItems: aiRes.verifiedItems,
+            autoIssue
+          });
+        } catch (invErr) {
+          console.error('[wa-qr-create-inv]', invErr?.message);
         }
-      } catch (invErr) {
-        console.error('[wa-qr-create-inv]', invErr?.message);
+      }
+      const invNum = createdInvoice?.number || `RW-${100 + Math.floor((Date.now() % 890) + 1)}`;
+      const isDraft = createdInvoice ? createdInvoice.is_draft : !autoIssue;
+      invoiceForMedia = {
+        shopName: ws.name,
+        invoiceNumber: invNum,
+        date: todayISO(0),
+        dueDate: todayISO(3),
+        customerName: customerName || 'عميل واتساب',
+        customerPhone,
+        items: aiRes.verifiedItems,
+        total: orderTotal,
+        isDraft,
+        transferAccounts: ws.transfer_accounts || {}
+      };
+      pushOrderCache(ws.id, customerPhone, {
+        number: invNum,
+        is_draft: isDraft,
+        due_date: todayISO(3),
+        date: todayISO(0),
+        total: orderTotal,
+        items: aiRes.verifiedItems.map(i => i.description).join(' + '),
+        rawItems: aiRes.verifiedItems,
+        customerName: customerName || 'عميل واتساب',
+        customerPhone
+      });
+      if (!finalReply.includes(invNum)) {
+        finalReply += `\n\n🧾 رقم الفاتورة: ${invNum}` +
+          (isDraft ? ' (بانتظار موافقة صاحب المتجر)' : ' (معتمدة)');
+      }
+    } else if (aiRes.sendInvoice && customerInvoices.length) {
+      const target = aiRes.sendInvoice === 'latest'
+        ? customerInvoices[0]
+        : (customerInvoices.find(x => x.number.toUpperCase() === aiRes.sendInvoice.toUpperCase()) || customerInvoices[0]);
+      if (target) {
+        invoiceForMedia = {
+          shopName: ws.name,
+          invoiceNumber: target.number,
+          date: target.date || todayISO(0),
+          dueDate: target.due_date || todayISO(3),
+          customerName: target.customerName || customerName || 'عميل واتساب',
+          customerPhone,
+          items: target.rawItems || [{ description: target.items || 'خدمة', unit_price: target.total }],
+          total: target.total,
+          isDraft: target.is_draft,
+          transferAccounts: ws.transfer_accounts || {}
+        };
       }
     }
+
+    pushChatMemory(ws.id, customerPhone, 'in', body);
+    pushChatMemory(ws.id, customerPhone, 'out', finalReply);
 
     if (sb) {
       try {
@@ -373,6 +574,28 @@ export function createApp() {
           invoice_id: createdInvoice?.id || null
         });
       } catch {}
+    }
+
+    if (invoiceForMedia) {
+      try {
+        const media = await buildInvoiceMedia({
+          invoiceData: invoiceForMedia,
+          mediaMode: training.invoice_media,
+          formatOverride: aiRes.mediaFormat
+        });
+        if (media.imageBuffer || media.pdfBuffer) {
+          return {
+            text: finalReply,
+            imageBuffer: media.imageBuffer,
+            imageCaption: finalReply,
+            pdfBuffer: media.pdfBuffer,
+            pdfFileName: `${invoiceForMedia.invoiceNumber}.pdf`,
+            pdfCaption: `فاتورة ${invoiceForMedia.invoiceNumber} — ${ws.name}`
+          };
+        }
+      } catch (mediaErr) {
+        console.error('[wa-invoice-media]', mediaErr?.message);
+      }
     }
 
     return finalReply;
@@ -808,7 +1031,7 @@ export function createApp() {
       try {
         const cfgRes = await db
           .from('whatsapp_configs')
-          .select('auto_issue, greeting')
+          .select('auto_issue, greeting, training_data')
           .eq('workspace_id', workspace_id)
           .maybeSingle();
         cfg = cfgRes.data || null;
@@ -820,7 +1043,12 @@ export function createApp() {
         .eq('workspace_id', workspace_id)
         .order('name');
 
-      wsCache.set(workspace_id, { ws, cfg, services: services || [] });
+      const training = await loadWorkspaceTraining(workspace_id, ws, cfg);
+      wsCache.set(workspace_id, { ws, cfg, services: services || [], training });
+
+      const simPhone = customer_phone || '22246000000';
+      const simHistory = getChatMemory(workspace_id, simPhone);
+      const simOrders = getOrderCache(workspace_id, simPhone);
 
       const aiRes = await generateWhatsAppReply({
         apiKey: process.env.AI_API_KEY || '',
@@ -828,21 +1056,99 @@ export function createApp() {
         greeting: cfg?.greeting || '',
         services: services || [],
         transferAccounts: ws.transfer_accounts || {},
-        history: [],
+        history: simHistory,
         userMessage: String(message).slice(0, 600),
-        autoIssue: Boolean(cfg?.auto_issue)
+        autoIssue: Boolean(cfg?.auto_issue),
+        training,
+        customerInvoices: simOrders.map(x => ({
+          number: x.number,
+          total: x.total,
+          is_draft: x.is_draft,
+          items: x.items,
+          due_date: x.due_date
+        }))
       });
 
       let invoice = null;
+      let invoiceForMedia = null;
       if (create_order && aiRes.verifiedItems.length) {
-        invoice = await createRawajOrderInvoice({
-          sb: db,
-          workspaceId: workspace_id,
-          customerPhone: customer_phone || '22246000000',
-          customerName: customer_name || 'زبون تجريبي (واتساب)',
-          verifiedItems: aiRes.verifiedItems,
-          autoIssue: Boolean(cfg?.auto_issue)
+        const orderTotal = aiRes.verifiedItems.reduce((a, b) => a + Number(b.unit_price || 0), 0);
+        try {
+          invoice = await createRawajOrderInvoice({
+            sb: db,
+            workspaceId: workspace_id,
+            customerPhone: simPhone,
+            customerName: customer_name || 'زبون تجريبي (واتساب)',
+            verifiedItems: aiRes.verifiedItems,
+            autoIssue: Boolean(cfg?.auto_issue)
+          });
+        } catch (invErr) {
+          console.error('[wa-sim-inv]', invErr?.message);
+        }
+        const invNum = invoice?.number || `RW-${100 + Math.floor((Date.now() % 890) + 1)}`;
+        const isDraft = invoice ? invoice.is_draft : !cfg?.auto_issue;
+        invoiceForMedia = {
+          shopName: ws.name,
+          invoiceNumber: invNum,
+          date: todayISO(0),
+          dueDate: todayISO(3),
+          customerName: customer_name || 'زبون تجريبي',
+          customerPhone: simPhone,
+          items: aiRes.verifiedItems,
+          total: orderTotal,
+          isDraft,
+          transferAccounts: ws.transfer_accounts || {}
+        };
+        pushOrderCache(workspace_id, simPhone, {
+          number: invNum,
+          is_draft: isDraft,
+          due_date: todayISO(3),
+          date: todayISO(0),
+          total: orderTotal,
+          items: aiRes.verifiedItems.map(i => i.description).join(' + '),
+          rawItems: aiRes.verifiedItems,
+          customerName: customer_name || 'زبون تجريبي',
+          customerPhone: simPhone
         });
+      } else if (aiRes.sendInvoice && simOrders.length) {
+        const target = simOrders[0];
+        invoiceForMedia = {
+          shopName: ws.name,
+          invoiceNumber: target.number,
+          date: target.date || todayISO(0),
+          dueDate: target.due_date || todayISO(3),
+          customerName: target.customerName || customer_name || 'زبون تجريبي',
+          customerPhone: simPhone,
+          items: target.rawItems || [{ description: target.items || 'خدمة', unit_price: target.total }],
+          total: target.total,
+          isDraft: target.is_draft,
+          transferAccounts: ws.transfer_accounts || {}
+        };
+      }
+
+      pushChatMemory(workspace_id, simPhone, 'in', String(message).slice(0, 600));
+      pushChatMemory(workspace_id, simPhone, 'out', aiRes.reply);
+
+      let invoice_png_data_url = null;
+      let invoice_pdf_data_url = null;
+      let invoice_pdf_name = null;
+      if (invoiceForMedia) {
+        try {
+          const media = await buildInvoiceMedia({
+            invoiceData: invoiceForMedia,
+            mediaMode: training.invoice_media,
+            formatOverride: aiRes.mediaFormat
+          });
+          if (media.imageBuffer) {
+            invoice_png_data_url = `data:image/png;base64,${media.imageBuffer.toString('base64')}`;
+          }
+          if (media.pdfBuffer) {
+            invoice_pdf_data_url = `data:application/pdf;base64,${media.pdfBuffer.toString('base64')}`;
+            invoice_pdf_name = `${invoiceForMedia.invoiceNumber}.pdf`;
+          }
+        } catch (mErr) {
+          console.error('[wa-sim-media]', mErr?.message);
+        }
       }
 
       if (allowance.isTrial) {
@@ -862,11 +1168,179 @@ export function createApp() {
         reply: aiRes.reply,
         items: aiRes.verifiedItems,
         invoice,
+        invoice_png_data_url,
+        invoice_pdf_data_url,
+        invoice_pdf_name,
         trial_used: allowance.isTrial ? allowance.used + 1 : undefined,
         trial_limit: allowance.isTrial ? allowance.limit : undefined
       });
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'تعذرت المحاكاة' });
+    }
+  });
+
+  // 4b. Authenticated Merchant: Read or Save WhatsApp Agent Training (rules, instructions, invoice PNG/PDF mode)
+  app.get('/api/whatsapp/training', async (req, res) => {
+    try {
+      const workspaceId = String(req.query.workspace_id || '');
+      if (!workspaceId) return res.status(400).json({ error: 'workspace_id مطلوب' });
+      const { userSb } = await authenticateMember(req, workspaceId);
+      const serviceSb = tryGetServiceSupabase();
+      const { ws, db } = await loadWorkspace(serviceSb, workspaceId, userSb);
+      let cfg = null;
+      try {
+        const r = await db.from('whatsapp_configs').select('training_data').eq('workspace_id', workspaceId).maybeSingle();
+        cfg = r.data || null;
+      } catch {}
+      const training = await loadWorkspaceTraining(workspaceId, ws, cfg);
+      return res.json({ training });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر جلب بيانات التدريب' });
+    }
+  });
+
+  app.post('/api/whatsapp/training', async (req, res) => {
+    try {
+      const { workspace_id, training } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+      const { userSb } = await authenticateMember(req, workspace_id);
+      const serviceSb = tryGetServiceSupabase();
+      const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
+      const saved = await saveWorkspaceTraining({ workspaceId: workspace_id, ws, db, serviceSb, training });
+      return res.json({ ok: true, training: saved });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر حفظ التدريب' });
+    }
+  });
+
+  // 4c. Authenticated Merchant: Interactive chat to train the WhatsApp Agent in natural Arabic
+  app.post('/api/whatsapp/train', async (req, res) => {
+    try {
+      const { workspace_id, message, history } = req.body || {};
+      if (!workspace_id || !message) return res.status(400).json({ error: 'اكتب الرسالة أولًا' });
+      const { userSb } = await authenticateMember(req, workspace_id);
+      const serviceSb = tryGetServiceSupabase();
+      const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
+
+      let cfg = null;
+      try {
+        const r = await db.from('whatsapp_configs').select('training_data').eq('workspace_id', workspace_id).maybeSingle();
+        cfg = r.data || null;
+      } catch {}
+      const current = await loadWorkspaceTraining(workspace_id, ws, cfg);
+
+      const { data: services } = await db
+        .from('services_or_pages')
+        .select('id, name, default_price, category')
+        .eq('workspace_id', workspace_id)
+        .order('name');
+
+      const out = await trainWhatsAppAgent({
+        apiKey: process.env.AI_API_KEY || '',
+        shopName: ws.name,
+        services: services || [],
+        existingTraining: current,
+        merchantMessage: String(message).slice(0, 800),
+        trainerHistory: Array.isArray(history) ? history : []
+      });
+
+      const nextRules = [...current.rules];
+      for (const r of out.added_rules || []) {
+        nextRules.push({
+          id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          q: r.q,
+          a: r.a
+        });
+      }
+      const nextInstructions = out.append_instruction
+        ? [current.instructions, out.append_instruction].filter(Boolean).join('\n')
+        : current.instructions;
+
+      const saved = await saveWorkspaceTraining({
+        workspaceId: workspace_id,
+        ws,
+        db,
+        serviceSb,
+        training: {
+          instructions: nextInstructions,
+          rules: nextRules,
+          invoice_media: current.invoice_media
+        }
+      });
+
+      return res.json({
+        reply: out.reply,
+        added_rules: out.added_rules || [],
+        training: saved
+      });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر حفظ التدريب' });
+    }
+  });
+
+  // 4d. Authenticated Merchant: Render and/or Send an Invoice as PNG Image or PDF via linked WhatsApp
+  app.post('/api/whatsapp/send-invoice', async (req, res) => {
+    try {
+      const {
+        workspace_id,
+        invoice_number,
+        customer_name,
+        customer_phone,
+        items,
+        total,
+        date,
+        due_date,
+        is_draft,
+        format = 'image',
+        send_to_whatsapp = false
+      } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+
+      const { userSb } = await authenticateMember(req, workspace_id);
+      const serviceSb = tryGetServiceSupabase();
+      const { ws } = await loadWorkspace(serviceSb, workspace_id, userSb);
+
+      const invoiceData = {
+        shopName: ws.name || 'رَواج',
+        invoiceNumber: String(invoice_number || 'RW-101').slice(0, 20),
+        date: String(date || todayISO(0)).slice(0, 10),
+        dueDate: String(due_date || '').slice(0, 10),
+        customerName: String(customer_name || 'عميل').slice(0, 60),
+        customerPhone: String(customer_phone || '').slice(0, 24),
+        items: Array.isArray(items) && items.length ? items : [{ description: 'خدمة', unit_price: Number(total || 0) }],
+        total: Number(total || 0),
+        isDraft: Boolean(is_draft),
+        transferAccounts: ws.transfer_accounts || {}
+      };
+
+      const media = await buildInvoiceMedia({
+        invoiceData,
+        mediaMode: format,
+        formatOverride: format
+      });
+
+      let sent = false;
+      if (send_to_whatsapp) {
+        await qrManager.sendMediaToPhone(workspace_id, normalizePhone(customer_phone), {
+          text: `فاتورة رقم ${invoiceData.invoiceNumber} من ${invoiceData.shopName} — الإجمالي: ${invoiceData.total.toLocaleString('en-US')} أوقية`,
+          imageBuffer: media.imageBuffer,
+          imageCaption: `فاتورة رقم ${invoiceData.invoiceNumber} من ${invoiceData.shopName}`,
+          pdfBuffer: media.pdfBuffer,
+          pdfFileName: `${invoiceData.invoiceNumber}.pdf`,
+          pdfCaption: `فاتورة ${invoiceData.invoiceNumber} — ${invoiceData.shopName}`
+        });
+        sent = true;
+      }
+
+      return res.json({
+        ok: true,
+        sent,
+        png_data_url: media.imageBuffer ? `data:image/png;base64,${media.imageBuffer.toString('base64')}` : null,
+        pdf_data_url: media.pdfBuffer ? `data:application/pdf;base64,${media.pdfBuffer.toString('base64')}` : null,
+        pdf_name: `${invoiceData.invoiceNumber}.pdf`
+      });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر تجهيز أو إرسال الفاتورة' });
     }
   });
 

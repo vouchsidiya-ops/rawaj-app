@@ -12,9 +12,11 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@supabase/supabase-js": "^2.49.4",
     "@whiskeysockets/baileys": "^7.3.1",
     "express": "^4.21.2",
+    "pdf-lib": "^1.17.1",
     "pino": "^10.4.0",
     "qrcode": "^1.5.4"
   }

@@ -133,7 +133,7 @@ function localAnswer(q) {
     const sorted = open.slice().sort((a, b) => (a.due < b.due ? -1 : 1)).slice(0, 5);
     return {
       text: sorted.length
-        ? `رتّبت لك أولويات التحصيل (الأقرب والأكثر تأخرًا أولًا):\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nاضغط «تنفيذ» أدناه لتطبيق الترتيب مباشرة في شاشة الفواتير.`
+        ? `رتّبت لك أولويات التحصيل (الأقرب والأكثر تأخرًا أولًا):\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nاضغط «رتّب الآن» أدناه لتطبيق الترتيب مباشرة في شاشة الفواتير.`
         : 'كل فواتيرك مسددة ومرتّبة حاليًا ✓',
       actions: sorted.length
         ? [{ type: 'sort_invoices', by: 'status' }, { type: 'sort_invoices', by: 'due_soon' }, ...sorted.slice(0, 1).map(v => ({ type: 'remind', invoice: v.n }))]
@@ -204,6 +204,19 @@ function actionLabel(a) {
   }
 }
 
+function actionBtnText(a) {
+  switch (a.type) {
+    case 'sort_invoices': return 'رتّب الآن';
+    case 'filter': return 'اعرضها';
+    case 'create_invoice': return 'أنشئ الفاتورة';
+    case 'record_payment': return 'سجّل الدفعة';
+    case 'issue_draft': return 'اعتمدها';
+    case 'open_invoice': return 'افتحها';
+    case 'remind': return 'أرسل تذكير';
+    default: return 'موافق';
+  }
+}
+
 function actionsHTML(m, mi) {
   if (!Array.isArray(m.actions) || !m.actions.length) return '';
   return `<div class="ag-actions">${m.actions.map((a, ai) => `
@@ -211,7 +224,7 @@ function actionsHTML(m, mi) {
       <span>${actionLabel(a)}</span>
       ${a.done
         ? '<em class="paid">تم ✓</em>'
-        : `<button type="button" class="sm acc" onclick="runAgentAction(${mi},${ai})">تنفيذ</button>`}
+        : `<button type="button" class="sm acc" onclick="runAgentAction(${mi},${ai})">${actionBtnText(a)}</button>`}
     </div>`).join('')}</div>`;
 }
 
