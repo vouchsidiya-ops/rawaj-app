@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { encryptToken, decryptToken, verifyMetaSignature } from '../lib/crypto.js';
 import { validateOrderItems, deterministicCatalogReply } from '../lib/whatsapp-ai.js';
+import { generateSampleQrDataUrl } from '../lib/whatsapp-qr.js';
 import { createApp } from '../server.js';
 
 const SECRET = 'rawaj-test-encryption-key-32-chars-min';
@@ -53,7 +54,13 @@ test('Zero-hallucination server-side catalog price validation', () => {
   assert.ok(det.reply.includes('7,000'));
 });
 
-test('Cloud Run Express server routes, static isolation, and webhook security', async () => {
+test('QR Companion Data URL generation produces valid PNG data URI', async () => {
+  const dataUrl = await generateSampleQrDataUrl('rawaj-companion-test-session');
+  assert.ok(dataUrl.startsWith('data:image/png;base64,'));
+  assert.ok(dataUrl.length > 200);
+});
+
+test('Cloud Run Express server routes, static isolation, QR guards, and webhook security', async () => {
   process.env.WHATSAPP_VERIFY_TOKEN = VERIFY_TOKEN;
   process.env.META_APP_SECRET = META_SECRET;
 
@@ -68,6 +75,7 @@ test('Cloud Run Express server routes, static isolation, and webhook security', 
     assert.equal(h.status, 200);
     const hj = await h.json();
     assert.equal(hj.ok, true);
+    assert.equal(hj.whatsapp_qr_supported, true);
 
     const idx = await fetch(`${base}/`);
     assert.equal(idx.status, 200);
@@ -75,7 +83,7 @@ test('Cloud Run Express server routes, static isolation, and webhook security', 
     assert.equal(ico.status, 200);
 
     // Private server files MUST NOT be publicly served
-    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/supabase/whatsapp_agent.sql', '/Dockerfile']) {
+    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/supabase/whatsapp_agent.sql', '/Dockerfile']) {
       const r = await fetch(`${base}${priv}`);
       assert.equal(r.status, 404, `Expected 404 for private path ${priv}`);
     }
@@ -96,13 +104,30 @@ test('Cloud Run Express server routes, static isolation, and webhook security', 
     });
     assert.equal(badPost.status, 401);
 
-    // Authenticated merchant config rejects unauthenticated caller
+    // Authenticated merchant config & QR companion endpoints reject unauthenticated callers
     const unauthCfg = await fetch(`${base}/api/whatsapp/config`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ workspace_id: 'ws-1' })
     });
     assert.equal(unauthCfg.status, 401);
+
+    const unauthQrStart = await fetch(`${base}/api/whatsapp/qr/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-1' })
+    });
+    assert.equal(unauthQrStart.status, 401);
+
+    const unauthQrStatus = await fetch(`${base}/api/whatsapp/qr/status?workspace_id=ws-1`);
+    assert.equal(unauthQrStatus.status, 401);
+
+    const unauthQrDisc = await fetch(`${base}/api/whatsapp/qr/disconnect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-1' })
+    });
+    assert.equal(unauthQrDisc.status, 401);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

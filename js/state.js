@@ -28,6 +28,8 @@ export const S = {
   CHATID: null,
   IDN: undefined,
   WAIT: false,
+  WAIT_MSG: '',
+  LAST_Q: '',
   HIST: [],
   UP: null,
   pendingPay: null,
@@ -35,6 +37,12 @@ export const S = {
   WA: {
     loaded: false,
     configured: false,
+    connection_mode: 'qr',
+    qr_connected: false,
+    qr_status: 'idle',
+    qr_data_url: null,
+    qr_pairing_code: null,
+    qr_error: '',
     phone_number_id: '',
     display_phone: '',
     has_token: false,
@@ -86,6 +94,9 @@ export function resetApp() {
   S.BR = null;
   S.CHAT = [];
   S.IDN = undefined;
+  S.WAIT = false;
+  S.WAIT_MSG = '';
+  S.LAST_Q = '';
   S.PLAN = 'basic';
   S.ADM = false;
   S.BIZ = 'رَواج';
@@ -96,7 +107,26 @@ export function resetApp() {
   S.EX = [];
   S.BZ = {};
   S.posCart = [];
-  S.WA = { loaded: false, configured: false, phone_number_id: '', display_phone: '', has_token: false, admin_enabled: true, shop_enabled: false, auto_issue: false, greeting: '', monthly_used: 0, monthly_limit: 40, messages: [] };
+  S.WA = {
+    loaded: false,
+    configured: false,
+    connection_mode: 'qr',
+    qr_connected: false,
+    qr_status: 'idle',
+    qr_data_url: null,
+    qr_pairing_code: null,
+    qr_error: '',
+    phone_number_id: '',
+    display_phone: '',
+    has_token: false,
+    admin_enabled: true,
+    shop_enabled: false,
+    auto_issue: false,
+    greeting: '',
+    monthly_used: 0,
+    monthly_limit: 40,
+    messages: []
+  };
   S.WA_ADM = {};
   S.tab = 0;
   S.flt = 'all';
@@ -343,6 +373,12 @@ export function enterDemo(startPlan = 'pro') {
   S.WA = {
     loaded: true,
     configured: true,
+    connection_mode: 'qr',
+    qr_connected: false,
+    qr_status: 'idle',
+    qr_data_url: null,
+    qr_pairing_code: null,
+    qr_error: '',
     phone_number_id: '109876543210987',
     display_phone: '22246123456',
     has_token: true,

@@ -12,9 +12,15 @@ create table if not exists public.whatsapp_configs (
   admin_enabled boolean not null default true,
   shop_enabled boolean not null default false,
   auto_issue boolean not null default false, -- false = ask merchant (Draft), true = auto-issue
+  connection_mode text not null default 'qr' check (connection_mode in ('qr', 'cloud_api')),
+  qr_connected boolean not null default false,
   greeting text not null default '',
   updated_at timestamptz not null default now()
 );
+
+-- Safe additive column upgrades if re-running on an existing database
+alter table public.whatsapp_configs add column if not exists connection_mode text not null default 'qr';
+alter table public.whatsapp_configs add column if not exists qr_connected boolean not null default false;
 
 -- 2. Incoming & outgoing WhatsApp messages log + monthly quota tracking (40 out/month/shop)
 create table if not exists public.whatsapp_messages (
@@ -88,7 +94,7 @@ begin
     raise exception 'غير مصرح بالوصول لهذه المساحة';
   end if;
 
-  select workspace_id, phone_number_id, display_phone, has_token, admin_enabled, shop_enabled, auto_issue, greeting, updated_at
+  select workspace_id, phone_number_id, display_phone, has_token, admin_enabled, shop_enabled, auto_issue, connection_mode, qr_connected, greeting, updated_at
   into cfg
   from public.whatsapp_configs
   where workspace_id = w;
@@ -116,6 +122,8 @@ begin
     'admin_enabled', coalesce(cfg.admin_enabled, true),
     'shop_enabled', coalesce(cfg.shop_enabled, false),
     'auto_issue', coalesce(cfg.auto_issue, false),
+    'connection_mode', coalesce(cfg.connection_mode, 'qr'),
+    'qr_connected', coalesce(cfg.qr_connected, false),
     'greeting', coalesce(cfg.greeting, ''),
     'monthly_used', used_cnt,
     'monthly_limit', 40,

@@ -180,10 +180,10 @@ export function studio() {
       ? S.CHAT.map(m => `<div class="msg ${m.role === 'user' ? 'me' : ''}">${esc(m.show ?? m.content)}</div>`).join('')
       : '<p class="msg">صف لي مشروعك: ماذا تبيع، ولمن، وهل له اسم؟</p>'
     }
-    ${S.WAIT ? '<p class="msg">أعمل على ذلك… قد يستغرق دقيقة.</p>' : ''}
+    ${S.WAIT ? `<p class="msg">${esc(S.WAIT_MSG || 'أعمل على ذلك… قد يستغرق لحظات.')}</p>` : ''}
     <div class="chips">${CHIPS.map((c, i) => `<button type="button" onclick="chip(${i})">${c}</button>`).join('')}</div>
     <form onsubmit="ask(event)">
-      <textarea name="q" rows="2" required maxlength="2000" placeholder="مثال: محل عطور في نواكشوط للشباب"></textarea>
+      <textarea id="brandQ" name="q" rows="2" required maxlength="2000" placeholder="مثال: محل عطور في نواكشوط للشباب">${esc(S.LAST_Q || '')}</textarea>
       <div class="row-start mt-2">
         <button class="p" ${S.WAIT ? 'disabled' : ''}>إرسال</button>
         <button type="button" onclick="newChat()">براند جديد</button>
@@ -199,6 +199,17 @@ export function chip(i) {
     t.value = CHIPS[i];
     t.focus();
   }
+}
+
+function compactBrandMessages(list) {
+  return list.slice(-8).map(({ role, content }) => {
+    let text = String(content || '');
+    // Strip massive base64 images & raw SVG blobs from previous turns to stay well within AI token/minute limits
+    text = text.replace(/"logo_img"\s*:\s*"data:image\/[^"]+"/g, '"logo_img":"[omitted]"');
+    text = text.replace(/"logo_svg"\s*:\s*"<svg[\s\S]*?<\/svg>"/g, '"logo_svg":"[svg]"');
+    if (text.length > 2200) text = text.slice(0, 2200) + '…';
+    return { role, content: text };
+  });
 }
 
 async function brandMsgCount() {
@@ -220,13 +231,24 @@ async function brandMsgCount() {
   return n;
 }
 
+export function retryAsk() {
+  document.getElementById('dlg')?.close();
+  const q = (S.LAST_Q || document.getElementById('brandQ')?.value || '').trim();
+  if (q) sendBrandPrompt(q);
+}
+
 export async function ask(e) {
   e.preventDefault();
   if (S.WAIT) return;
   const q = e.target.q.value.trim();
   if (!q) return;
+  return sendBrandPrompt(q);
+}
 
+async function sendBrandPrompt(q) {
+  if (S.WAIT) return;
   if (S.DEMO) {
+    S.LAST_Q = '';
     S.CHAT.push({ role: 'user', content: q });
     S.CHAT.push({ role: 'assistant', content: 'أنت الآن في وضع المعاينة التجريبية. سجّل الدخول بحسابك الاحترافي لاستخدام وكيل الهوية بالذكاء الاصطناعي وتوليد شعارات مخصصة!' });
     window.render();
@@ -239,40 +261,83 @@ export async function ask(e) {
 
   const mine = S.CHAT;
   mine.push({ role: 'user', content: q });
+  S.LAST_Q = '';
   S.WAIT = true;
+  S.WAIT_MSG = 'أعمل على ذلك… قد يستغرق لحظات.';
   window.render();
 
+  const isBusyErr = m => /مزدحمة|429|503|busy|rate|quota|overloaded|resource_exhausted|too many|timeout/i.test(m);
+  const sleep = ms => new Promise(res => setTimeout(res, ms));
+
   try {
-    const r = await S.db.functions.invoke('brand-agent', {
-      body: { messages: mine.map(({ role, content }) => ({ role, content })) }
-    });
-    if (r.error) {
-      let m = r.error.message;
+    let r = null;
+    let lastErr = null;
+    const payloadMessages = compactBrandMessages(mine);
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        const waitSec = attempt === 1 ? 4 : 8;
+        S.WAIT_MSG = `الخدمة مزدحمة قليلًا، جارٍ إعادة المحاولة تلقائيًا (${attempt}/2) خلال ${waitSec} ثوانٍ…`;
+        if (S.tab === 5) window.render();
+        await sleep(waitSec * 1000);
+      }
+
+      r = await S.db.functions.invoke('brand-agent', {
+        body: { messages: payloadMessages }
+      });
+
+      if (!r.error) {
+        lastErr = null;
+        break;
+      }
+
+      let m = r.error.message || 'خطأ غير متوقع';
       try { m = (await r.error.context.json()).error || m; } catch (_) {}
-      throw new Error(m);
+      lastErr = new Error(m);
+      if (!isBusyErr(m)) break;
     }
+
+    if (lastErr) throw lastErr;
     if (mine !== S.CHAT) return;
+
     const d = r.data?.identity;
     if (d) S.IDN = d;
+    const compactIdentity = d
+      ? JSON.stringify({ name: d.name, slogan: d.slogan, colors: d.colors, heading_font: d.heading_font, body_font: d.body_font })
+      : '';
     mine.push({
       role: 'assistant',
-      content: (r.data?.text || '') + (d ? JSON.stringify(d) : '') || '…',
+      content: (r.data?.text || '') + (compactIdentity ? '\n' + compactIdentity : '') || '…',
       show: (r.data?.text || (d ? 'جهّزت الهوية. اطلب أي تعديل.' : '…')) +
-        (r.data?.lite ? '\n(استُعمل النموذج الاحتياطي لازدحام الخدمة. أعد الطلب لاحقًا لجودة أفضل.)' : '')
+        (r.data?.lite ? '\n(استُعمل النموذج الاحتياطي لازدحام الخدمة.)' : '')
     });
     await saveChat(mine);
   } catch (x) {
     mine.pop();
+    S.LAST_Q = q; // Preserve user's message so they never lose it
     const m = String(x.message || x);
     const keyErr = /api key|api_key|invalid|incorrect|unauthor|401|403|مفتاح/i.test(m);
-    open_(
-      keyErr
-        ? '<p class="overdue">المفتاح المحفوظ غير صحيح أو منتهٍ. احذفه والصق مفتاحاً جديداً من Google AI Studio أو Claude في الإعدادات.</p>' +
-          (S.ADM ? '<p><button class="p" onclick="settings()">تغيير المفتاح</button></p>' : '<p class="mut">اطلب من الأدمن تغيير المفتاح من الإعدادات.</p>')
-        : `<p class="overdue">${esc(m)}</p>`
-    );
+    if (keyErr) {
+      open_(
+        '<p class="overdue">المفتاح المحفوظ غير صحيح أو منتهٍ. الصق مفتاحًا جديدًا من Google AI Studio أو Claude في الإعدادات.</p>' +
+        (S.ADM ? '<p><button class="p" onclick="settings()">تغيير المفتاح</button></p>' : '<p class="mut">اطلب من الأدمن تغيير المفتاح من الإعدادات.</p>')
+      );
+    } else if (isBusyErr(m)) {
+      open_(`
+        <h2>الخدمة مزدحمة مؤقتًا</h2>
+        <p class="overdue">${esc(m)}</p>
+        <p class="mut">حفظنا رسالتك في الخانة بالأسفل حتى لا تضيع. يحدث هذا غالبًا عند بلوغ حد الطلبات في الدقيقة لمفتاح AI المجاني.</p>
+        <div class="row-start mt-2">
+          <button class="p" onclick="retryAsk()">إعادة المحاولة الآن</button>
+          ${S.ADM ? '<button onclick="settings()">تغيير مفتاح AI</button>' : ''}
+        </div>
+      `);
+    } else {
+      open_(`<p class="overdue">${esc(m)}</p><p class="mt-2"><button class="p" onclick="retryAsk()">إعادة المحاولة</button></p>`);
+    }
   } finally {
     S.WAIT = false;
+    S.WAIT_MSG = '';
     if (S.tab === 5) window.render();
   }
 }
@@ -339,6 +404,7 @@ export function newChat() {
   S.CHAT = [];
   S.IDN = null;
   S.CHATID = null;
+  S.LAST_Q = '';
   window.render();
 }
 

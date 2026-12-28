@@ -6,10 +6,10 @@ import { list, setInvFilter, searchInv, quickPartialPicker, pickMethod, editDraf
 import { clients, waTemplates, statement, record, clientForm, delClient, saveClient } from './views/clients.js';
 import { pages, itemForm, delService, saveItem, pageForm, savePage } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
-import { studio, loadIdentity, board, printBoard, logoPNG, chip, ask, history_, openChat, delChat, newChat, applyBrand, useIdentity } from './views/studio.js';
+import { studio, loadIdentity, board, printBoard, logoPNG, chip, ask, retryAsk, history_, openChat, delChat, newChat, applyBrand, useIdentity } from './views/studio.js';
 import { more, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand, reloadSet, settings, saveSettings, saveKey, loadAcc, toggleAdminWa, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
 import { quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
-import { whatsappView, loadWhatsApp, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim } from './views/whatsapp.js';
+import { whatsappView, loadWhatsApp, setWaConnMode, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim } from './views/whatsapp.js';
 
 const VIEWS = [dash, list, pages, clients, accounts, studio, more, reports, whatsappView];
 
@@ -212,11 +212,11 @@ Object.assign(window, {
   clients, waTemplates, statement, record, clientForm, delClient, saveClient,
   itemForm, delService, saveItem, pageForm, savePage,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
-  board, printBoard, logoPNG, chip, ask, history_, openChat, delChat, newChat, applyBrand, useIdentity,
+  board, printBoard, logoPNG, chip, ask, retryAsk, history_, openChat, delChat, newChat, applyBrand, useIdentity,
   exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand,
   settings, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
   quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal,
-  pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim
+  setWaConnMode, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim
 });
 
 (async () => {

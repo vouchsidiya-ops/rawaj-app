@@ -1963,6 +1963,65 @@ dialog::backdrop {
   background: linear-gradient(135deg, color-mix(in srgb, var(--ok) 7%, var(--surface)) 0%, var(--surface) 100%);
 }
 
+.qr-stage {
+  text-align: center;
+  padding-top: 6px;
+}
+
+.qr-steps {
+  text-align: start;
+  margin: 8px 0 14px;
+  padding-inline-start: 20px;
+  font-size: 13.5px;
+  color: var(--mut);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qr-frame {
+  display: inline-block;
+  background: #fff;
+  padding: 14px;
+  border-radius: 22px;
+  border: 2px solid var(--line);
+  box-shadow: 0 14px 30px rgba(11, 58, 70, 0.14);
+}
+
+.qr-frame img {
+  width: 210px;
+  height: 210px;
+  display: block;
+}
+
+.pair-code-box {
+  background: var(--surface-2);
+  border: 1.5px dashed var(--acc);
+  border-radius: 16px;
+  padding: 14px;
+  margin: 10px 0;
+}
+
+.pair-code-box strong {
+  display: block;
+  font-size: 28px;
+  letter-spacing: 5px;
+  color: var(--pri);
+  margin-top: 6px;
+}
+
+.qr-connected-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: start;
+  background: var(--ok-bg);
+  border: 1px solid color-mix(in srgb, var(--ok) 35%, var(--line));
+  padding: 14px;
+  border-radius: 16px;
+}
+
 /* Print */
 @media print {
   .sidebar, .topbar, .mobile-nav, .noprint, .demo-banner {

@@ -4,6 +4,7 @@ import express from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } from './lib/crypto.js';
 import { generateWhatsAppReply } from './lib/whatsapp-ai.js';
+import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MONTHLY_WA_LIMIT = 40;
@@ -177,6 +178,102 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
 
+  const qrManager = new WhatsAppQRManager(async ({ workspaceId, customerPhone, customerName, body }) => {
+    const sb = getServiceSupabase();
+    const { data: cfg } = await sb
+      .from('whatsapp_configs')
+      .select('*')
+      .eq('workspace_id', workspaceId)
+      .maybeSingle();
+
+    if (cfg && (!cfg.admin_enabled || !cfg.shop_enabled)) return null;
+
+    const { data: ws } = await sb
+      .from('workspaces')
+      .select('id, name, plan, active, transfer_accounts')
+      .eq('id', workspaceId)
+      .single();
+
+    if (!ws || ws.plan !== 'pro' || ws.active === false) return null;
+
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const { count: usedCount } = await sb
+      .from('whatsapp_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', ws.id)
+      .eq('direction', 'out')
+      .gte('created_at', monthStart.toISOString());
+
+    if ((usedCount || 0) >= MONTHLY_WA_LIMIT) return null;
+
+    const { data: services } = await sb
+      .from('services_or_pages')
+      .select('id, name, default_price, category')
+      .eq('workspace_id', ws.id)
+      .order('name');
+
+    await sb.from('whatsapp_messages').insert({
+      workspace_id: ws.id,
+      customer_phone: customerPhone,
+      customer_name: customerName,
+      direction: 'in',
+      body
+    });
+
+    const { data: histRows } = await sb
+      .from('whatsapp_messages')
+      .select('direction, body')
+      .eq('workspace_id', ws.id)
+      .eq('customer_phone', customerPhone)
+      .order('created_at', { ascending: false })
+      .limit(10);
+
+    const history = (histRows || []).reverse().slice(0, -1);
+    const autoIssue = Boolean(cfg?.auto_issue);
+
+    const aiRes = await generateWhatsAppReply({
+      apiKey: process.env.AI_API_KEY || '',
+      shopName: ws.name,
+      greeting: cfg?.greeting || '',
+      services: services || [],
+      transferAccounts: ws.transfer_accounts || {},
+      history,
+      userMessage: body,
+      autoIssue
+    });
+
+    let createdInvoice = null;
+    let finalReply = aiRes.reply;
+
+    if (aiRes.verifiedItems.length) {
+      createdInvoice = await createRawajOrderInvoice({
+        sb,
+        workspaceId: ws.id,
+        customerPhone,
+        customerName,
+        verifiedItems: aiRes.verifiedItems,
+        autoIssue
+      });
+      if (!finalReply.includes(createdInvoice.number)) {
+        finalReply += `\n\n🧾 رقم الطلب/الفاتورة: ${createdInvoice.number}` +
+          (createdInvoice.is_draft ? ' (بانتظار موافقة صاحب المتجر)' : ' (معتمدة)');
+      }
+    }
+
+    await sb.from('whatsapp_messages').insert({
+      workspace_id: ws.id,
+      customer_phone: customerPhone,
+      customer_name: customerName,
+      direction: 'out',
+      body: finalReply,
+      invoice_id: createdInvoice?.id || null
+    });
+
+    return finalReply;
+  });
+
   // Preserve raw body for Meta HMAC-SHA256 webhook signature verification
   app.use(express.json({
     limit: '1mb',
@@ -190,9 +287,95 @@ export function createApp() {
     res.json({
       ok: true,
       service: 'rawaj-app',
+      whatsapp_qr_supported: true,
       whatsapp_webhook_configured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.META_APP_SECRET),
       ai_configured: Boolean(process.env.AI_API_KEY)
     });
+  });
+
+  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro only, JWT authenticated)
+  app.post('/api/whatsapp/qr/start', async (req, res) => {
+    try {
+      const { workspace_id, pairing_phone } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+
+      const { isAdmin } = await authenticateMember(req, workspace_id);
+      const sb = getServiceSupabase();
+      const { data: ws } = await sb.from('workspaces').select('id, plan').eq('id', workspace_id).single();
+      if (!ws || (!isAdmin && ws.plan !== 'pro')) {
+        return res.status(403).json({ error: 'الربط برمز QR حصري للباقة الاحترافية (PRO)' });
+      }
+
+      const { data: cfg } = await sb
+        .from('whatsapp_configs')
+        .select('admin_enabled')
+        .eq('workspace_id', workspace_id)
+        .maybeSingle();
+      if (cfg && cfg.admin_enabled === false) {
+        return res.status(403).json({ error: 'تم إيقاف وكيل واتساب لهذا الحساب من إدارة رَواج' });
+      }
+
+      await sb.from('whatsapp_configs').upsert({
+        workspace_id,
+        connection_mode: 'qr',
+        shop_enabled: true,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'workspace_id' });
+
+      const st = await qrManager.startSession(workspace_id, {
+        pairingPhone: pairing_phone ? normalizePhone(pairing_phone) : ''
+      });
+      return res.json(st);
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر توليد رمز QR' });
+    }
+  });
+
+  app.get('/api/whatsapp/qr/status', async (req, res) => {
+    try {
+      const workspaceId = String(req.query.workspace_id || '');
+      if (!workspaceId) return res.status(400).json({ error: 'workspace_id مطلوب' });
+      await authenticateMember(req, workspaceId);
+      const st = qrManager.getStatus(workspaceId);
+      if (st.status === 'connected' && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+        try {
+          const sb = getServiceSupabase();
+          await sb.from('whatsapp_configs').upsert({
+            workspace_id: workspaceId,
+            connection_mode: 'qr',
+            qr_connected: true,
+            display_phone: st.phone || '',
+            shop_enabled: true,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'workspace_id' });
+        } catch {}
+      }
+      return res.json(st);
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر جلب الحالة' });
+    }
+  });
+
+  app.post('/api/whatsapp/qr/disconnect', async (req, res) => {
+    try {
+      const { workspace_id } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+      await authenticateMember(req, workspace_id);
+      const st = await qrManager.disconnect(workspace_id);
+      if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
+        try {
+          const sb = getServiceSupabase();
+          await sb.from('whatsapp_configs').update({
+            qr_connected: false,
+            shop_enabled: false,
+            updated_at: new Date().toISOString()
+          }).eq('workspace_id', workspace_id);
+        } catch {}
+      }
+      return res.json(st);
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر فصل الجهاز' });
+    }
   });
 
   // 1. Meta WhatsApp Cloud API Webhook Verification (GET)
@@ -485,8 +668,14 @@ export function createApp() {
   });
 
   // Explicitly expose ONLY public frontend directories & files (never server.js, lib/, supabase/, .env)
-  app.use('/css', express.static(path.join(__dirname, 'css'), { maxAge: '1h' }));
-  app.use('/js', express.static(path.join(__dirname, 'js'), { maxAge: '1h' }));
+  app.use('/css', express.static(path.join(__dirname, 'css'), {
+    maxAge: 0,
+    setHeaders: res => res.setHeader('Cache-Control', 'no-cache')
+  }));
+  app.use('/js', express.static(path.join(__dirname, 'js'), {
+    maxAge: 0,
+    setHeaders: res => res.setHeader('Cache-Control', 'no-cache')
+  }));
   app.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: '7d' }));
 
   const publicFiles = ['index.html', 'sw.js', 'manifest.webmanifest', 'icon.png', 'icon-192.png'];
@@ -498,6 +687,10 @@ export function createApp() {
       res.sendFile(path.join(__dirname, fname));
     });
   }
+
+  app.get('/favicon.ico', (_req, res) => {
+    res.sendFile(path.join(__dirname, 'icon-192.png'));
+  });
 
   app.get('/', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
