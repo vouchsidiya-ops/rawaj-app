@@ -28,3 +28,12 @@
 - **Verify Token:**
   نفس القيمة التي وضعتها في `WHATSAPP_VERIFY_TOKEN`.
 - **Webhook Fields:** فعّل حقل `messages`.
+
+## 4) تشغيل الخادم مجانًا عبر Render (بديل فوري بضغطة واحدة بدون بطاقة)
+- يوجد ملف [`render.yaml`](render.yaml) جاهز في المستودع: افتح [render.com](https://render.com) ← **New Blueprint** ← اختر مستودع `vouchsidiya-ops/rawaj-app` ← أدخل `SUPABASE_SERVICE_ROLE_KEY` و`AI_API_KEY`.
+- بعد الحصول على الرابط الحي (من Cloud Run أو Render)، يمكنك استخدامه مباشرة أو لصقه داخل **الإعدادات ← رابط خادم رَواج الحي** ليعمل رمز QR الحي حتى من رابط GitHub Pages عبر CORS!
+
+## 5) إزالة ازدحام «وكيل الهوية» نهائيًا على Supabase
+- السبب: الطبقة المجانية لمفتاح Google AI Studio تُقيّد عدد الطلبات في الدقيقة، ودالة `brand-agent` القديمة تبدأ بالنموذج الثقيل ثم تنتقل للاحتياطي.
+- **الحل السريع (30 ثانية):** من **الإعدادات ← مفتاح الذكاء الاصطناعي** استخدم مفتاح Google AI Studio مدفوعًا أو مفتاح Claude (`sk-ant-`).
+- **الحل البرمجي (دالة أسرع):** انسخ محتوى [`supabase/functions/brand-agent/index.ts`](supabase/functions/brand-agent/index.ts) داخل **Supabase Dashboard → Edge Functions → brand-agent** (يبدأ مباشرة بنموذج `gemini-2.5-flash` السريع مع failover فوري إلى `flash-lite`).

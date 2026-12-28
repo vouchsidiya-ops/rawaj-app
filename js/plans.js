@@ -31,8 +31,7 @@ export function proTag() {
 }
 
 export function upgradeWaLink(feature = '') {
-  const n = (S.SET.whatsapp || '').replace(/\D/g, '');
-  if (!n) return '';
+  const n = (S.SET.whatsapp || '22227690914').replace(/\D/g, '') || '22227690914';
   const num = n.length === 8 ? '222' + n : n;
   const text = `السلام عليكم، أريد الترقية إلى الباقة الاحترافية (بلا قيود) لحساب «${S.BIZ}» في منصة رَواج.${feature ? '\nالميزة المطلوبة: ' + feature : ''}`;
   return `https://wa.me/${num}?text=${encodeURIComponent(text)}`;

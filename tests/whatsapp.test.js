@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { encryptToken, decryptToken, verifyMetaSignature } from '../lib/crypto.js';
 import { validateOrderItems, deterministicCatalogReply } from '../lib/whatsapp-ai.js';
-import { generateSampleQrDataUrl } from '../lib/whatsapp-qr.js';
+import { generateSampleQrDataUrl, WhatsAppQRManager } from '../lib/whatsapp-qr.js';
+import { extractBrandResponse, sanitizeMessages } from '../lib/brand-ai.js';
 import { createApp } from '../server.js';
 
 const SECRET = 'rawaj-test-encryption-key-32-chars-min';
@@ -54,13 +55,39 @@ test('Zero-hallucination server-side catalog price validation', () => {
   assert.ok(det.reply.includes('7,000'));
 });
 
-test('QR Companion Data URL generation produces valid PNG data URI', async () => {
+test('Fast Brand AI JSON parser strips script/handlers and caps message context', () => {
+  const raw = '```json\n{"text":"هوية جديدة","identity":{"name":"واحة العطور","logo_svg":"<svg><script>alert(1)</script><circle onclick=\\"x()\\" r=\\"10\\"/></svg>"}}\n```';
+  const parsed = extractBrandResponse(raw);
+  assert.equal(parsed.text, 'هوية جديدة');
+  assert.equal(parsed.identity.name, 'واحة العطور');
+  assert.ok(!parsed.identity.logo_svg.includes('<script'));
+  assert.ok(!parsed.identity.logo_svg.includes('onclick'));
+
+  const longList = Array.from({ length: 12 }, (_, i) => ({ role: 'user', content: 'أ'.repeat(3000) + i }));
+  const clean = sanitizeMessages(longList);
+  assert.equal(clean.length, 6);
+  assert.ok(clean.every(m => m.content.length <= 1200));
+});
+
+test('QR Companion Data URL & live Baileys WhatsApp QR generation', async () => {
   const dataUrl = await generateSampleQrDataUrl('rawaj-companion-test-session');
   assert.ok(dataUrl.startsWith('data:image/png;base64,'));
   assert.ok(dataUrl.length > 200);
+
+  const mgr = new WhatsAppQRManager(async () => null);
+  const st = await mgr.startSession('unit-test-ws-01');
+  try {
+    // Live QR generation against WhatsApp servers (or gracefully connecting if offline)
+    assert.ok(['qr', 'connecting', 'connected'].includes(st.status));
+    if (st.status === 'qr') {
+      assert.ok(st.qrDataUrl && st.qrDataUrl.startsWith('data:image/png;base64,'));
+    }
+  } finally {
+    await mgr.disconnect('unit-test-ws-01');
+  }
 });
 
-test('Cloud Run Express server routes, static isolation, QR guards, and webhook security', async () => {
+test('Cloud Run Express server routes, CORS, static isolation, Brand & QR guards, and webhook security', async () => {
   process.env.WHATSAPP_VERIFY_TOKEN = VERIFY_TOKEN;
   process.env.META_APP_SECRET = META_SECRET;
 
@@ -70,20 +97,33 @@ test('Cloud Run Express server routes, static isolation, QR guards, and webhook 
   const base = `http://127.0.0.1:${port}`;
 
   try {
-    // Health & public assets
-    const h = await fetch(`${base}/health`);
+    // Health, CORS for GitHub Pages & public assets
+    const h = await fetch(`${base}/health`, {
+      headers: { Origin: 'https://vouchsidiya-ops.github.io' }
+    });
     assert.equal(h.status, 200);
+    assert.equal(h.headers.get('access-control-allow-origin'), 'https://vouchsidiya-ops.github.io');
     const hj = await h.json();
     assert.equal(hj.ok, true);
+    assert.equal(hj.cors, true);
     assert.equal(hj.whatsapp_qr_supported, true);
+
+    const opt = await fetch(`${base}/api/whatsapp/qr/start`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://vouchsidiya-ops.github.io' }
+    });
+    assert.equal(opt.status, 204);
+    assert.equal(opt.headers.get('access-control-allow-origin'), 'https://vouchsidiya-ops.github.io');
 
     const idx = await fetch(`${base}/`);
     assert.equal(idx.status, 200);
     const ico = await fetch(`${base}/assets/ico-whatsapp.jpg`);
     assert.equal(ico.status, 200);
+    const fav = await fetch(`${base}/favicon.ico`);
+    assert.equal(fav.status, 200);
 
     // Private server files MUST NOT be publicly served
-    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/supabase/whatsapp_agent.sql', '/Dockerfile']) {
+    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/lib/brand-ai.js', '/supabase/whatsapp_agent.sql', '/supabase/functions/brand-agent/index.ts', '/Dockerfile', '/render.yaml']) {
       const r = await fetch(`${base}${priv}`);
       assert.equal(r.status, 404, `Expected 404 for private path ${priv}`);
     }
@@ -104,30 +144,18 @@ test('Cloud Run Express server routes, static isolation, QR guards, and webhook 
     });
     assert.equal(badPost.status, 401);
 
-    // Authenticated merchant config & QR companion endpoints reject unauthenticated callers
-    const unauthCfg = await fetch(`${base}/api/whatsapp/config`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ workspace_id: 'ws-1' })
-    });
-    assert.equal(unauthCfg.status, 401);
-
-    const unauthQrStart = await fetch(`${base}/api/whatsapp/qr/start`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ workspace_id: 'ws-1' })
-    });
-    assert.equal(unauthQrStart.status, 401);
+    // Authenticated merchant config, Brand Agent & QR endpoints reject unauthenticated callers
+    for (const ep of ['/api/whatsapp/config', '/api/whatsapp/qr/start', '/api/whatsapp/qr/disconnect', '/api/brand-agent']) {
+      const r = await fetch(`${base}${ep}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ workspace_id: 'ws-1' })
+      });
+      assert.equal(r.status, 401, `Expected 401 for unauthenticated POST ${ep}`);
+    }
 
     const unauthQrStatus = await fetch(`${base}/api/whatsapp/qr/status?workspace_id=ws-1`);
     assert.equal(unauthQrStatus.status, 401);
-
-    const unauthQrDisc = await fetch(`${base}/api/whatsapp/qr/disconnect`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ workspace_id: 'ws-1' })
-    });
-    assert.equal(unauthQrDisc.status, 401);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

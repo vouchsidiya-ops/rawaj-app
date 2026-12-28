@@ -174,7 +174,7 @@ main {
   width: 100%;
   max-width: 960px;
   margin: 0 auto;
-  padding: 16px 16px calc(122px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 16px calc(168px + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 900px) {
@@ -1206,13 +1206,14 @@ dialog::backdrop {
 
 /* AI Studio & Brand Board */
 .msg {
-  padding: 11px 15px;
-  border-radius: 16px;
+  padding: 12px 15px;
+  border-radius: 18px;
   margin: 8px 0;
-  max-width: 88%;
-  white-space: pre-wrap;
+  max-width: 90%;
+  line-height: 1.65;
   background: var(--surface);
   border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
 }
 
 .msg.me {
@@ -1220,17 +1221,80 @@ dialog::backdrop {
   background: linear-gradient(145deg, #135667, #0b3a46);
   color: #f7f4ee;
   border-color: #0b3a46;
+  white-space: pre-wrap;
+}
+
+.msg-wait {
+  border-style: dashed;
+  color: var(--mut);
+}
+
+.chat-quote {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-inline-start: 3.5px solid var(--acc);
+  background: color-mix(in srgb, var(--surface-2) 75%, var(--acc) 8%);
+  border-radius: 10px;
+}
+
+.chat-h {
+  font-weight: 800;
+  font-size: 15px;
+  margin: 6px 0 3px;
+  color: var(--pri);
+}
+
+.chat-li {
+  padding-inline-start: 6px;
+  margin: 2px 0;
+}
+
+.msg-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+
+.msg-copy {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 12px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.server-box {
+  background: color-mix(in srgb, var(--surface-2) 85%, var(--acc) 10%);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, var(--acc) 30%);
+  border-radius: 14px;
+  padding: 12px;
+  margin-bottom: 12px;
+  text-align: start;
+}
+
+.studio-form {
+  margin-top: 6px;
 }
 
 .chips {
   display: flex;
   gap: 8px;
   overflow-x: auto;
-  padding: 6px 0;
+  padding: 6px 2px 10px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chips::-webkit-scrollbar {
+  display: none;
 }
 
 .chips button {
   white-space: nowrap;
+  flex-shrink: 0;
   font-size: 13px;
   min-height: 36px;
   border-radius: 20px;

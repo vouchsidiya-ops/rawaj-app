@@ -1,9 +1,24 @@
 import { S, isPro, run, resetApp } from '../state.js';
-import { esc, f, L, FONTS, PAYK, IMG_OK, font, hex, logoURL, open_, fail, ok, sum, toast } from '../utils.js';
+import { esc, f, L, FONTS, PAYK, IMG_OK, font, hex, logoURL, open_, fail, ok, sum, toast, SITE_URL, getApiBase, setApiBase, apiUrl } from '../utils.js';
 import { plansComparisonHTML, requirePro, proTag } from '../plans.js';
 import { applyBrand } from './studio.js';
 
 const row = (t, fn, x = '‹') => `<button onclick="${fn}"><span>${t}</span><span class="mut">${x}</span></button>`;
+
+export function siteLinkModal() {
+  const url = SITE_URL;
+  open_(`
+    <h2>رابط موقع رواج</h2>
+    <p class="mut">شارك رابط منصة <strong>رواج</strong> مع تجارك أو افتحه مباشرة:</p>
+    <div class="row mt-1" style="background:var(--surface-2);padding:10px 12px;border-radius:12px">
+      <a href="${esc(url)}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none;flex:1">رواج — <bdi dir="ltr" style="font-weight:600;font-size:13px">${esc(url)}</bdi></a>
+    </div>
+    <div class="row-start mt-2">
+      <a class="btn p" target="_blank" rel="noopener" href="${esc(url)}">فتح موقع رواج</a>
+      <button type="button" onclick="navigator.clipboard.writeText('${esc(url)}');toast('تم نسخ رابط رواج ✓')">نسخ الرابط</button>
+    </div>
+  `);
+}
 
 export function more() {
   const curTheme = localStorage.getItem('rawaj_theme') === 'dark' ? 'داكن' : localStorage.getItem('rawaj_theme') === 'light' ? 'فاتح' : 'تلقائي';
@@ -20,6 +35,7 @@ export function more() {
     </div>
 
     <div class="menu">
+      ${row('رابط الموقع: رواج 🌐', 'siteLinkModal()', 'فتح / نسخ')}
       ${row('وكيل واتساب الذكي ' + proTag(), 'go(8)')}
       ${row('كاشير البيع السريع ⚡ ' + proTag(), 'quickPOS()')}
       ${row('بطاقة الدفع الرقمية (بنكيلي / سداد)', 'paymentCardModal()')}
@@ -176,7 +192,16 @@ export function saveBrand(e) {
 export async function reloadSet() {
   try {
     const r = await S.db.from('app_settings').select('*');
-    if (!r.error && r.data?.[0]) S.SET = r.data[0];
+    if (!r.error && r.data?.[0]) {
+      const row0 = r.data[0];
+      S.SET = {
+        ...S.SET,
+        ...row0,
+        whatsapp: (row0.whatsapp && !/^22236000000$/.test(String(row0.whatsapp).replace(/\D/g, '')))
+          ? row0.whatsapp
+          : '22227690914'
+      };
+    }
   } catch (_) {}
 }
 
@@ -185,17 +210,53 @@ export function settings() {
     <h2>إعدادات الباقة</h2>
     <form onsubmit="saveSettings(event)">
       <label>سعر الباقة الاحترافية <input name="price" value="${esc(S.SET.pro_price)}" placeholder="مثال: 1,500 أوقية شهريًا"></label>
-      <label>رقم واتساب لطلبات الترقية <input name="wa" dir="ltr" inputmode="tel" value="${esc(S.SET.whatsapp)}"></label>
+      <label>رقم واتساب لطلبات الترقية <input name="wa" dir="ltr" inputmode="tel" value="${esc(S.SET.whatsapp || '22227690914')}"></label>
       <button class="p">حفظ</button>
     </form>
-    <h2>مفتاح الذكاء الاصطناعي</h2>
-    <p class="mut">${S.SET.has_key ? 'المفتاح الحالي محفوظ في Vault ولا يمكن عرضه. لاستبداله الصق مفتاحًا جديدًا كاملًا هنا.' : 'الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) كاملًا بدون مسافات.'}</p>
+    <h2>مفتاح الذكاء الاصطناعي (لإزالة الازدحام)</h2>
+    <p class="mut">${S.SET.has_key ? 'المفتاح الحالي محفوظ في Vault. لإزالة ازدحام الطبقة المجانية، الصق مفتاح Google AI Studio مدفوعًا أو مفتاح Claude (sk-ant-) هنا:' : 'الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) كاملًا بدون مسافات.'}</p>
     <form onsubmit="saveKey(event)">
       <label>مفتاح API <input name="k" type="password" dir="ltr" minlength="20" autocomplete="off" required></label>
       <p id="err" class="overdue"></p>
-      <button class="p">حفظ المفتاح</button>
+      <div class="row-start">
+        <button class="p">حفظ المفتاح</button>
+        <button type="button" onclick="testBrandSpeed()">اختبار سرعة الوكيل الآن ⚡</button>
+      </div>
+    </form>
+    <p id="aiTestRes" class="mut mt-1"></p>
+    <h2>رابط خادم رَواج الحي (QR + واتساب)</h2>
+    <p class="mut">عند النشر على Cloud Run أو Render، الصق الرابط هنا لتشغيل رمز QR الحي حتى من GitHub Pages.</p>
+    <form onsubmit="saveApiServer(event)">
+      <label>رابط الخادم (HTTPS) <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app-xxxx.a.run.app"></label>
+      <button class="acc sm mt-1">حفظ واختبار الخادم</button>
     </form>
   `);
+}
+
+export async function testBrandSpeed() {
+  const out = document.getElementById('aiTestRes');
+  if (out) out.textContent = 'جارٍ قياس سرعة الاستجابة…';
+  const t0 = performance.now();
+  try {
+    let r;
+    if (S.WA.server_online && S.WA.brand_agent_ready) {
+      const { data: { session } } = await S.db.auth.getSession();
+      const resp = await fetch(apiUrl('/api/brand-agent'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+        body: JSON.stringify({ workspace_id: S.WS, messages: [{ role: 'user', content: 'قل أهلًا في 3 كلمات فقط' }] })
+      });
+      r = { error: resp.ok ? null : new Error(`HTTP ${resp.status}`), data: await resp.json().catch(() => ({})) };
+    } else {
+      r = await S.db.functions.invoke('brand-agent', { body: { messages: [{ role: 'user', content: 'قل أهلًا في 3 كلمات فقط' }] } });
+    }
+    const ms = Math.round(performance.now() - t0);
+    if (r.error) throw r.error;
+    const liteWarn = r.data?.lite ? ' (استُخدم الاحتياطي — يُنصح بمفتاح مدفوع أو Claude)' : ' (استجابة مباشرة سريعة ✓)';
+    if (out) out.innerHTML = `<span class="paid">نجح الاختبار في ${(ms / 1000).toFixed(1)} ثانية${liteWarn}</span>`;
+  } catch (e) {
+    if (out) out.innerHTML = `<span class="overdue">فشل: ${esc(e?.message || e)}</span>`;
+  }
 }
 
 export async function saveSettings(e) {

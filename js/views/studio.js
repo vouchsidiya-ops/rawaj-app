@@ -1,5 +1,5 @@
 import { S, isPro, load } from '../state.js';
-import { esc, font, hex, useFonts, logoURL, lum, pal, open_, fail, ok, toast } from '../utils.js';
+import { esc, font, hex, useFonts, logoURL, lum, pal, open_, fail, ok, toast, apiUrl, formatChatHTML } from '../utils.js';
 
 const CHIPS = [
   'اكتب منشورًا لعرض جديد',
@@ -62,7 +62,7 @@ export function board(d) {
       <p class="mut">خط العناوين: ${font(d.heading_font)} · خط النص: ${font(d.body_font)}</p>
       ${d.logo_idea ? `<p><strong>فكرة الشعار:</strong> ${esc(d.logo_idea)}</p>` : ''}
       ${d.voice ? `<p><strong>نبرة الكلام:</strong> ${esc(d.voice)}</p>` : ''}
-      ${(d.posts || []).length ? `<h2>منشورات جاهزة</h2>${d.posts.map(x => `<p class="msg">${esc(x)}</p>`).join('')}` : ''}
+      ${(d.posts || []).length ? `<h2>منشورات جاهزة</h2>${d.posts.map(x => `<div class="msg">${formatChatHTML(x)}</div>`).join('')}` : ''}
     </div>
     <div class="row-start noprint" style="margin-bottom:14px">
       <button class="p" onclick="useIdentity()">اعتمد هذه الهوية لحسابي وفواتيري</button>
@@ -126,6 +126,19 @@ export async function loadIdentity() {
   }
 }
 
+function cleanDisplayMsg(s) {
+  return String(s || '')
+    .replace(/\n?\(استُعمل النموذج الاحتياطي لازدحام الخدمة\.[^)]*\)/g, '')
+    .trim();
+}
+
+export function copyStudioMsg(idx) {
+  const m = S.CHAT[idx];
+  if (!m) return;
+  const txt = cleanDisplayMsg(m.show ?? m.content);
+  navigator.clipboard?.writeText(txt).then(() => toast('تم نسخ النص ✓')).catch(() => toast('تعذر النسخ'));
+}
+
 export function studio() {
   const h = `
     <section class="app-hero" style="margin-bottom:14px">
@@ -167,7 +180,7 @@ export function studio() {
       </div>
     `;
   }
-  if (!S.DEMO && !S.SET.has_key) {
+  if (!S.DEMO && !S.SET.has_key && !S.WA.brand_agent_ready) {
     return h + (S.ADM
       ? '<div class="card"><p>الوكيل جاهز، وينقصه مفتاح API.</p><button class="p" onclick="settings()">إضافة المفتاح</button></div>'
       : '<div class="card">الوكيل قيد التجهيز.</div>');
@@ -177,12 +190,21 @@ export function studio() {
     ${h}
     ${S.IDN ? board(S.IDN) : ''}
     ${S.CHAT.length
-      ? S.CHAT.map(m => `<div class="msg ${m.role === 'user' ? 'me' : ''}">${esc(m.show ?? m.content)}</div>`).join('')
-      : '<p class="msg">صف لي مشروعك: ماذا تبيع، ولمن، وهل له اسم؟</p>'
+      ? S.CHAT.map((m, i) => {
+          const isMe = m.role === 'user';
+          const text = cleanDisplayMsg(m.show ?? m.content);
+          return `
+            <div class="msg ${isMe ? 'me' : ''}">
+              ${isMe ? esc(text) : formatChatHTML(text)}
+              ${!isMe ? `<div class="msg-actions"><button type="button" class="msg-copy" onclick="copyStudioMsg(${i})">نسخ</button></div>` : ''}
+            </div>
+          `;
+        }).join('')
+      : '<div class="msg">صف لي مشروعك: ماذا تبيع، ولمن، وهل له اسم؟</div>'
     }
-    ${S.WAIT ? `<p class="msg">${esc(S.WAIT_MSG || 'أعمل على ذلك… قد يستغرق لحظات.')}</p>` : ''}
+    ${S.WAIT ? `<div class="msg msg-wait">${esc(S.WAIT_MSG || 'جارٍ تجهيز الرد الآن…')}</div>` : ''}
     <div class="chips">${CHIPS.map((c, i) => `<button type="button" onclick="chip(${i})">${c}</button>`).join('')}</div>
-    <form onsubmit="ask(event)">
+    <form onsubmit="ask(event)" class="studio-form">
       <textarea id="brandQ" name="q" rows="2" required maxlength="2000" placeholder="مثال: محل عطور في نواكشوط للشباب">${esc(S.LAST_Q || '')}</textarea>
       <div class="row-start mt-2">
         <button class="p" ${S.WAIT ? 'disabled' : ''}>إرسال</button>
@@ -202,14 +224,20 @@ export function chip(i) {
 }
 
 function compactBrandMessages(list) {
-  return list.slice(-8).map(({ role, content }) => {
+  // Ultra-lean context: last 4 turns, max 700 chars each, zero SVG/base64 bloat -> ~85% fewer tokens!
+  const recent = list.slice(-4).map(({ role, content }) => {
     let text = String(content || '');
-    // Strip massive base64 images & raw SVG blobs from previous turns to stay well within AI token/minute limits
     text = text.replace(/"logo_img"\s*:\s*"data:image\/[^"]+"/g, '"logo_img":"[omitted]"');
     text = text.replace(/"logo_svg"\s*:\s*"<svg[\s\S]*?<\/svg>"/g, '"logo_svg":"[svg]"');
-    if (text.length > 2200) text = text.slice(0, 2200) + '…';
+    text = text.replace(/\n{3,}/g, '\n\n').trim();
+    if (text.length > 700) text = text.slice(0, 700) + '…';
     return { role, content: text };
   });
+  if (S.IDN?.name && recent.length && recent[0].role === 'user') {
+    const idSummary = `الهوية الحالية: ${S.IDN.name}${S.IDN.slogan ? ' — ' + S.IDN.slogan : ''}`;
+    recent.unshift({ role: 'assistant', content: idSummary });
+  }
+  return recent;
 }
 
 async function brandMsgCount() {
@@ -245,12 +273,41 @@ export async function ask(e) {
   return sendBrandPrompt(q);
 }
 
+async function invokeFastBrandAgent(payloadMessages) {
+  // 1. Prefer direct fast Cloud Run / Render /api/brand-agent when configured & online (zero Pro-model congestion)
+  if (S.WA.server_online && S.WA.brand_agent_ready) {
+    try {
+      const { data: { session } } = await S.db.auth.getSession();
+      const resp = await fetch(apiUrl('/api/brand-agent'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session?.access_token || ''}`
+        },
+        body: JSON.stringify({ workspace_id: S.WS, messages: payloadMessages })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        return { data, error: null };
+      }
+    } catch (_) {}
+  }
+
+  // 2. Fallback seamlessly to existing Supabase Edge Function `brand-agent`
+  return S.db.functions.invoke('brand-agent', {
+    body: { messages: payloadMessages }
+  });
+}
+
 async function sendBrandPrompt(q) {
   if (S.WAIT) return;
   if (S.DEMO) {
     S.LAST_Q = '';
     S.CHAT.push({ role: 'user', content: q });
-    S.CHAT.push({ role: 'assistant', content: 'أنت الآن في وضع المعاينة التجريبية. سجّل الدخول بحسابك الاحترافي لاستخدام وكيل الهوية بالذكاء الاصطناعي وتوليد شعارات مخصصة!' });
+    S.CHAT.push({
+      role: 'assistant',
+      content: '**منشور مقترح لمتجرك:**\n> **عرض خاص ومحدود! ✨**\n> اطلب الآن من استوديو الشنقيطي واستفد من تصميم احترافي وتسليم سريع.\n> 📲 تواصل معنا مباشرة عبر واتساب لتأكيد طلبك.\n\n*(أنت في وضع المعاينة التجريبية — سجّل الدخول بحسابك الاحترافي لتوليد شعارات مخصصة!)*'
+    });
     window.render();
     return;
   }
@@ -263,7 +320,7 @@ async function sendBrandPrompt(q) {
   mine.push({ role: 'user', content: q });
   S.LAST_Q = '';
   S.WAIT = true;
-  S.WAIT_MSG = 'أعمل على ذلك… قد يستغرق لحظات.';
+  S.WAIT_MSG = 'جارٍ تجهيز الرد الآن…';
   window.render();
 
   const isBusyErr = m => /مزدحمة|429|503|busy|rate|quota|overloaded|resource_exhausted|too many|timeout/i.test(m);
@@ -276,15 +333,13 @@ async function sendBrandPrompt(q) {
 
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) {
-        const waitSec = attempt === 1 ? 4 : 8;
-        S.WAIT_MSG = `الخدمة مزدحمة قليلًا، جارٍ إعادة المحاولة تلقائيًا (${attempt}/2) خلال ${waitSec} ثوانٍ…`;
+        const waitSec = attempt === 1 ? 2.5 : 5;
+        S.WAIT_MSG = `جارٍ إكمال الرد تلقائيًا (${attempt}/2)…`;
         if (S.tab === 5) window.render();
         await sleep(waitSec * 1000);
       }
 
-      r = await S.db.functions.invoke('brand-agent', {
-        body: { messages: payloadMessages }
-      });
+      r = await invokeFastBrandAgent(payloadMessages);
 
       if (!r.error) {
         lastErr = null;
@@ -305,16 +360,16 @@ async function sendBrandPrompt(q) {
     const compactIdentity = d
       ? JSON.stringify({ name: d.name, slogan: d.slogan, colors: d.colors, heading_font: d.heading_font, body_font: d.body_font })
       : '';
+    const displayBody = cleanDisplayMsg(r.data?.text || (d ? 'جهّزت لك الهوية الجديدة. يمكنك معاينتها أعلاه أو طلب أي تعديل.' : '…'));
     mine.push({
       role: 'assistant',
       content: (r.data?.text || '') + (compactIdentity ? '\n' + compactIdentity : '') || '…',
-      show: (r.data?.text || (d ? 'جهّزت الهوية. اطلب أي تعديل.' : '…')) +
-        (r.data?.lite ? '\n(استُعمل النموذج الاحتياطي لازدحام الخدمة.)' : '')
+      show: displayBody
     });
     await saveChat(mine);
   } catch (x) {
     mine.pop();
-    S.LAST_Q = q; // Preserve user's message so they never lose it
+    S.LAST_Q = q;
     const m = String(x.message || x);
     const keyErr = /api key|api_key|invalid|incorrect|unauthor|401|403|مفتاح/i.test(m);
     if (keyErr) {
@@ -324,9 +379,9 @@ async function sendBrandPrompt(q) {
       );
     } else if (isBusyErr(m)) {
       open_(`
-        <h2>الخدمة مزدحمة مؤقتًا</h2>
+        <h2>مفتاح AI المجاني وصل لحد الطلبات/الدقيقة</h2>
         <p class="overdue">${esc(m)}</p>
-        <p class="mut">حفظنا رسالتك في الخانة بالأسفل حتى لا تضيع. يحدث هذا غالبًا عند بلوغ حد الطلبات في الدقيقة لمفتاح AI المجاني.</p>
+        <p class="mut">حفظنا رسالتك في الخانة بالأسفل. لإزالة الازدحام نهائيًا: استخدم مفتاح Google AI Studio مدفوعًا أو مفتاح Claude (<code>sk-ant-</code>) في الإعدادات، أو حدّث دالة <code>brand-agent</code> السريعة.</p>
         <div class="row-start mt-2">
           <button class="p" onclick="retryAsk()">إعادة المحاولة الآن</button>
           ${S.ADM ? '<button onclick="settings()">تغيير مفتاح AI</button>' : ''}

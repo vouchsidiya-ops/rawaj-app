@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } from './lib/crypto.js';
 import { generateWhatsAppReply } from './lib/whatsapp-ai.js';
 import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
+import { generateBrandReply } from './lib/brand-ai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MONTHLY_WA_LIMIT = 40;
@@ -274,6 +275,26 @@ export function createApp() {
     return finalReply;
   });
 
+  // CORS support so static GitHub Pages frontend can also connect to this live Node server
+  app.use((req, res, next) => {
+    const origin = String(req.headers.origin || '');
+    const extra = String(process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+    const allowed = origin && (
+      extra.includes(origin) ||
+      /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin) ||
+      /^https:\/\/[a-z0-9-]+\.(run\.app|cloud\.run|onrender\.com)$/i.test(origin) ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+    );
+    if (allowed) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    }
+    if (req.method === 'OPTIONS') return res.status(204).end();
+    next();
+  });
+
   // Preserve raw body for Meta HMAC-SHA256 webhook signature verification
   app.use(express.json({
     limit: '1mb',
@@ -282,15 +303,41 @@ export function createApp() {
     }
   }));
 
-  // Health check for Google Cloud Run
+  // Health check for Google Cloud Run / Render / frontend auto-detection
   app.get('/health', (_req, res) => {
     res.json({
       ok: true,
       service: 'rawaj-app',
+      cors: true,
       whatsapp_qr_supported: true,
       whatsapp_webhook_configured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.META_APP_SECRET),
-      ai_configured: Boolean(process.env.AI_API_KEY)
+      ai_configured: Boolean(process.env.AI_API_KEY),
+      brand_agent_ready: Boolean(process.env.AI_API_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY)
     });
+  });
+
+  // Fast direct Brand Identity Agent endpoint (zero Pro-model congestion, multi-model instant failover)
+  app.post('/api/brand-agent', async (req, res) => {
+    try {
+      const { workspace_id, messages } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+
+      const { isAdmin } = await authenticateMember(req, workspace_id);
+      const sb = getServiceSupabase();
+      const { data: ws } = await sb.from('workspaces').select('id, plan, active').eq('id', workspace_id).single();
+      if (!ws || ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
+      if (!isAdmin && ws.plan !== 'pro') {
+        return res.status(403).json({ error: 'وكيل الهوية حصري للباقة الاحترافية (PRO)' });
+      }
+
+      const out = await generateBrandReply({
+        apiKey: process.env.AI_API_KEY || '',
+        messages
+      });
+      return res.json(out);
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر الاتصال بوكيل الهوية' });
+    }
   });
 
   // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro only, JWT authenticated)

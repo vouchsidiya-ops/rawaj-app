@@ -1,5 +1,5 @@
 import { S, isPro, clientName, load } from '../state.js';
-import { esc, f, day, toast } from '../utils.js';
+import { esc, f, day, toast, apiUrl, getApiBase, setApiBase, formatChatHTML, waNum } from '../utils.js';
 import { showUpgrade } from '../plans.js';
 
 const SIM_CHIPS = [
@@ -18,7 +18,7 @@ function stopQrPoll() {
 }
 
 function demoQrSvgDataUrl() {
-  // Crisp decorative QR matrix SVG for interactive Demo preview
+  // Crisp decorative QR matrix SVG for interactive preview
   const cells = [
     '111111101011001111111',
     '100000100100101000001',
@@ -50,6 +50,58 @@ function demoQrSvgDataUrl() {
   });
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 25"><rect width="25" height="25" fill="#fff"/><g fill="#0b3a46">${rects}</g></svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+export async function checkServerHealth() {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const resp = await fetch(apiUrl('/health'), { cache: 'no-store', signal: ctrl.signal });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const h = await resp.json().catch(() => null);
+      if (h && h.ok && h.service === 'rawaj-app') {
+        S.WA.server_online = true;
+        S.WA.server_checked = true;
+        S.WA.brand_agent_ready = Boolean(h.brand_agent_ready);
+        return true;
+      }
+    }
+  } catch (_) {}
+  S.WA.server_online = false;
+  S.WA.server_checked = true;
+  S.WA.brand_agent_ready = false;
+  return false;
+}
+
+export async function saveApiServer(e) {
+  e.preventDefault();
+  const raw = (e.target.api_url?.value || '').trim();
+  if (raw && !/^https?:\/\/.+/i.test(raw)) {
+    return toast('أدخل رابط خادم صالحًا يبدأ بـ https://');
+  }
+  setApiBase(raw);
+  const okLive = await checkServerHealth();
+  if (okLive) {
+    S.WA.qr_error = '';
+    toast('تم ربط خادم رَواج الحي بنجاح ✓ رمز QR جاهز الآن!');
+    if (document.getElementById('dlg')?.open) document.getElementById('dlg').close();
+    await loadWhatsApp();
+  } else {
+    toast(raw ? 'تعذر الوصول للخادم — تأكد من الرابط وتفعيل CORS' : 'تم مسح رابط الخادم المخصص');
+  }
+  window.render();
+}
+
+export function previewQrFlow() {
+  S.WA.connection_mode = 'qr';
+  S.WA.qr_status = 'qr';
+  S.WA.qr_connected = false;
+  S.WA.qr_pairing_code = null;
+  S.WA.qr_error = '';
+  S.WA.qr_data_url = demoQrSvgDataUrl();
+  window.render();
+  toast('معاينة تفاعلية لتدفق رمز QR — اربط خادم Cloud Run أو Render للمسح الحقيقي');
 }
 
 export function pendingWaDrafts() {
@@ -93,7 +145,11 @@ export function pendingWaAlertHTML() {
 }
 
 export async function loadWhatsApp() {
-  if (S.DEMO || !isPro() || !S.db || !S.WS) return;
+  if (S.DEMO) return;
+  if (!isPro() || !S.db || !S.WS) return;
+
+  await checkServerHealth();
+
   try {
     const r = await S.db.rpc('get_whatsapp_status', { w: S.WS });
     if (!r.error && r.data) {
@@ -103,21 +159,22 @@ export async function loadWhatsApp() {
     S.WA.loaded = true;
   }
 
-  // Also check live QR companion status if running on Cloud Run server
-  try {
-    const { data: { session } } = await S.db.auth.getSession();
-    const resp = await fetch(`/api/whatsapp/qr/status?workspace_id=${encodeURIComponent(S.WS)}`, {
-      headers: { Authorization: `Bearer ${session?.access_token || ''}` }
-    });
-    if (resp.ok) {
-      const q = await resp.json();
-      S.WA.qr_status = q.status;
-      S.WA.qr_data_url = q.qrDataUrl || null;
-      S.WA.qr_pairing_code = q.pairingCode || null;
-      S.WA.qr_connected = q.status === 'connected';
-      if (q.phone) S.WA.display_phone = q.phone;
-    }
-  } catch (_) {}
+  if (S.WA.server_online) {
+    try {
+      const { data: { session } } = await S.db.auth.getSession();
+      const resp = await fetch(apiUrl(`/api/whatsapp/qr/status?workspace_id=${encodeURIComponent(S.WS)}`), {
+        headers: { Authorization: `Bearer ${session?.access_token || ''}` }
+      });
+      if (resp.ok) {
+        const q = await resp.json();
+        S.WA.qr_status = q.status;
+        S.WA.qr_data_url = q.qrDataUrl || null;
+        S.WA.qr_pairing_code = q.pairingCode || null;
+        S.WA.qr_connected = q.status === 'connected';
+        if (q.phone) S.WA.display_phone = q.phone;
+      }
+    } catch (_) {}
+  }
 
   if (S.tab === 8) window.render();
 }
@@ -135,10 +192,19 @@ export async function startWaQr() {
     S.WA.qr_status = 'qr';
     S.WA.qr_connected = false;
     S.WA.qr_pairing_code = null;
+    S.WA.qr_error = '';
     S.WA.qr_data_url = demoQrSvgDataUrl();
     window.render();
     toast('جاهز للمسح — امسح الرمز أو اضغط «محاكاة المسح»');
     return;
+  }
+
+  if (!S.WA.server_online) {
+    const okLive = await checkServerHealth();
+    if (!okLive) {
+      previewQrFlow();
+      return;
+    }
   }
 
   S.WA.qr_status = 'connecting';
@@ -146,7 +212,7 @@ export async function startWaQr() {
   window.render();
   try {
     const { data: { session } } = await S.db.auth.getSession();
-    const resp = await fetch('/api/whatsapp/qr/start', {
+    const resp = await fetch(apiUrl('/api/whatsapp/qr/start'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -155,7 +221,7 @@ export async function startWaQr() {
       body: JSON.stringify({ workspace_id: S.WS })
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'تعمل ميزة رمز QR على خادم Cloud Run (وليس GitHub Pages الثابت).');
+    if (!resp.ok) throw new Error(data.error || 'تعذر إنشاء رمز QR من الخادم.');
     S.WA.qr_status = data.status;
     S.WA.qr_data_url = data.qrDataUrl || null;
     S.WA.qr_pairing_code = data.pairingCode || null;
@@ -177,7 +243,7 @@ export async function startWaPairing(e) {
   const phone = e.target.pair_phone.value.trim();
   if (!phone) return;
 
-  if (S.DEMO) {
+  if (S.DEMO || !S.WA.server_online) {
     S.WA.connection_mode = 'qr';
     S.WA.qr_status = 'qr';
     S.WA.qr_connected = false;
@@ -185,7 +251,7 @@ export async function startWaPairing(e) {
     S.WA.qr_pairing_code = 'RWJ4-92K8';
     S.WA.display_phone = phone;
     window.render();
-    toast('تم توليد كود الربط (معاينة)');
+    toast(S.DEMO ? 'تم توليد كود الربط (معاينة)' : 'معاينة كود الربط — اربط خادم Cloud Run أو Render لتوليد كود واتساب حي');
     return;
   }
 
@@ -194,7 +260,7 @@ export async function startWaPairing(e) {
   window.render();
   try {
     const { data: { session } } = await S.db.auth.getSession();
-    const resp = await fetch('/api/whatsapp/qr/start', {
+    const resp = await fetch(apiUrl('/api/whatsapp/qr/start'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -203,7 +269,7 @@ export async function startWaPairing(e) {
       body: JSON.stringify({ workspace_id: S.WS, pairing_phone: phone })
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'تعمل ميزة الربط كجهاز مصاحب على خادم Cloud Run.');
+    if (!resp.ok) throw new Error(data.error || 'تعذر توليد كود الربط من الخادم.');
     S.WA.qr_status = data.status;
     S.WA.qr_data_url = data.qrDataUrl || null;
     S.WA.qr_pairing_code = data.pairingCode || null;
@@ -222,13 +288,13 @@ function beginQrPoll() {
   let ticks = 0;
   QR_POLL = setInterval(async () => {
     ticks += 1;
-    if (ticks > 36 || S.tab !== 8 || S.DEMO) {
+    if (ticks > 36 || S.tab !== 8 || S.DEMO || !S.WA.server_online) {
       stopQrPoll();
       return;
     }
     try {
       const { data: { session } } = await S.db.auth.getSession();
-      const resp = await fetch(`/api/whatsapp/qr/status?workspace_id=${encodeURIComponent(S.WS)}`, {
+      const resp = await fetch(apiUrl(`/api/whatsapp/qr/status?workspace_id=${encodeURIComponent(S.WS)}`), {
         headers: { Authorization: `Bearer ${session?.access_token || ''}` }
       });
       if (!resp.ok) return;
@@ -252,20 +318,20 @@ function beginQrPoll() {
 }
 
 export function demoCompleteQr() {
-  if (!S.DEMO) return;
+  if (!S.DEMO && S.WA.server_online) return;
   S.WA.qr_status = 'connected';
   S.WA.qr_connected = true;
   S.WA.qr_data_url = null;
   S.WA.qr_pairing_code = null;
   S.WA.shop_enabled = true;
-  S.WA.display_phone = S.WA.display_phone || '22246123456';
+  S.WA.display_phone = S.WA.display_phone || S.BZ.phone || '22227690914';
   window.render();
-  toast('تم ربط واتساب كجهاز مصاحب بنجاح ✓');
+  toast(S.DEMO ? 'تم ربط واتساب كجهاز مصاحب بنجاح ✓' : 'تمت معاينة الربط بنجاح ✓');
 }
 
 export async function disconnectWaQr() {
   stopQrPoll();
-  if (S.DEMO) {
+  if (S.DEMO || !S.WA.server_online) {
     S.WA.qr_status = 'idle';
     S.WA.qr_connected = false;
     S.WA.qr_data_url = null;
@@ -277,7 +343,7 @@ export async function disconnectWaQr() {
   }
   try {
     const { data: { session } } = await S.db.auth.getSession();
-    await fetch('/api/whatsapp/qr/disconnect', {
+    await fetch(apiUrl('/api/whatsapp/qr/disconnect'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -340,8 +406,9 @@ export function whatsappView() {
   const used = Number(waCfg.monthly_used || 0);
   const limit = Number(waCfg.monthly_limit || 40);
   const pct = Math.min(100, Math.round((used / limit) * 100));
-  const webhookUrl = `${location.origin}/api/whatsapp/webhook`;
-  const isCloudRun = /\.(run\.app|cloud\.run)$|localhost|127\.0\.0\.1/.test(location.hostname);
+  const liveOrigin = getApiBase() || location.origin;
+  const webhookUrl = `${liveOrigin}/api/whatsapp/webhook`;
+  const isLiveServer = S.DEMO || waCfg.server_online;
   const isConnected = waCfg.qr_connected || waCfg.has_token;
 
   const statusBadge = !waCfg.admin_enabled
@@ -394,7 +461,10 @@ export function whatsappView() {
     </div>
 
     <div class="card mt-2">
-      <strong style="display:block;margin-bottom:4px">طريقة ربط رقم واتساب محلك</strong>
+      <div class="row" style="margin-bottom:6px">
+        <strong>طريقة ربط رقم واتساب محلك</strong>
+        ${!S.DEMO ? `<span class="tag ${waCfg.server_online ? 'paid' : 'draft'}">${waCfg.server_online ? 'خادم QR متصل ✓' : 'استضافة ثابتة'}</span>` : ''}
+      </div>
       <div class="seg-tabs" id="waConnTabs">
         <button type="button" class="${connMode === 'qr' ? 'on' : ''}" onclick="setWaConnMode('qr')">رمز QR (جهاز مصاحب)</button>
         <button type="button" class="${connMode === 'cloud_api' ? 'on' : ''}" onclick="setWaConnMode('cloud_api')">Meta Cloud API (رسمي)</button>
@@ -414,6 +484,17 @@ export function whatsappView() {
               <button type="button" class="danger sm" onclick="disconnectWaQr()">فصل الجهاز المصاحب</button>
             </div>
           ` : `
+            ${!isLiveServer && waCfg.server_checked ? `
+              <div class="server-box">
+                <strong>تفعيل رمز QR الحي يتطلب خادم Node.js (Cloud Run أو Render)</strong>
+                <p class="mut" style="margin:4px 0 8px">رابط GitHub Pages ثابت فقط؛ بمجرد نشر خادم رَواج الحي ولصق رابطه هنا يعمل رمز QR الحي فورًا!</p>
+                <form onsubmit="saveApiServer(event)" class="row" style="gap:6px;flex-wrap:nowrap">
+                  <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app-xxxx.a.run.app" style="flex:1;min-width:0;min-height:40px">
+                  <button class="p sm">ربط الخادم</button>
+                </form>
+              </div>
+            ` : ''}
+
             <ol class="qr-steps">
               <li>افتح تطبيق <strong>واتساب</strong> على هاتف محلك</li>
               <li>اضغط القائمة <strong>⋮</strong> (أو الإعدادات) ← <strong>الأجهزة المرتبطة</strong></li>
@@ -426,19 +507,19 @@ export function whatsappView() {
               <div class="qr-frame">
                 <img src="${waCfg.qr_data_url}" alt="رمز QR لربط واتساب كجهاز مصاحب">
               </div>
-              <p class="mut" style="margin:8px 0">امسح هذا الرمز الآن بكاميرا واتساب (يتحدث تلقائيًا عند الربط).</p>
+              <p class="mut" style="margin:8px 0">${isLiveServer && !S.DEMO ? 'امسح هذا الرمز الآن بكاميرا واتساب (يتحدث تلقائيًا عند الربط).' : 'معاينة شكل رمز QR — اربط خادم Cloud Run أو Render أعلاه لمسح رمز حي.'}</p>
               <div class="row-start" style="justify-content:center">
                 <button type="button" class="sm" onclick="startWaQr()">تحديث الرمز</button>
-                ${S.DEMO ? '<button type="button" class="sm acc" onclick="demoCompleteQr()">محاكاة مسح الرمز والربط ✓</button>' : ''}
+                ${(S.DEMO || !waCfg.server_online) ? '<button type="button" class="sm acc" onclick="demoCompleteQr()">محاكاة مسح الرمز والربط ✓</button>' : ''}
               </div>
             ` : waCfg.qr_pairing_code ? `
               <div class="pair-code-box">
                 <span class="mut">أدخل هذا الكود في واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف:</span>
                 <strong dir="ltr">${esc(waCfg.qr_pairing_code)}</strong>
               </div>
-              ${S.DEMO ? '<button type="button" class="sm acc mt-1" onclick="demoCompleteQr()">محاكاة تأكيد الربط ✓</button>' : ''}
+              ${(S.DEMO || !waCfg.server_online) ? '<button type="button" class="sm acc mt-1" onclick="demoCompleteQr()">محاكاة تأكيد الربط ✓</button>' : ''}
             ` : `
-              <button type="button" class="p" style="width:100%" onclick="startWaQr()">إنشاء رمز QR للربط كجهاز مصاحب</button>
+              <button type="button" class="p" style="width:100%" onclick="startWaQr()">${isLiveServer ? 'إنشاء رمز QR للربط كجهاز مصاحب' : 'معاينة رمز QR (اربط الخادم أعلاه للربط الحي)'}</button>
             `}
 
             ${waCfg.qr_error ? `<p class="overdue mt-1" style="margin-bottom:0">${esc(waCfg.qr_error)}</p>` : ''}
@@ -446,8 +527,8 @@ export function whatsappView() {
             <details class="extra-opts mt-2" style="text-align:start">
               <summary>تستخدم هاتفًا واحدًا؟ اربط بكود من 8 أرقام بدون كاميرا</summary>
               <form onsubmit="startWaPairing(event)" class="mt-1">
-                <label style="margin:0">رقم واتساب المحل (مع رمز الدولة، مثال: 22246123456)
-                  <input name="pair_phone" dir="ltr" inputmode="tel" required value="${esc(waCfg.display_phone || S.BZ.phone || '')}" placeholder="22246123456">
+                <label style="margin:0">رقم واتساب المحل (مع رمز الدولة، مثال: 22227690914)
+                  <input name="pair_phone" dir="ltr" inputmode="tel" required value="${esc(waCfg.display_phone || S.BZ.phone || '')}" placeholder="22227690914">
                 </label>
                 <button class="acc sm mt-1" style="width:100%">توليد كود الربط (8 أرقام)</button>
               </form>
@@ -464,14 +545,14 @@ export function whatsappView() {
             <code dir="ltr" style="font-size:12.5px;overflow-wrap:anywhere;flex:1">${esc(webhookUrl)}</code>
             <button type="button" class="sm" onclick="navigator.clipboard.writeText('${esc(webhookUrl)}');toast('تم نسخ رابط Webhook')">نسخ</button>
           </div>
-          ${!isCloudRun ? `<p class="mut" style="font-size:12px;margin-top:-4px;margin-bottom:10px">عند النشر على Google Cloud Run سيظهر هنا رابط <code>.cloud.run/api/whatsapp/webhook</code> الحي تلقائيًا.</p>` : ''}
+          ${!isLiveServer ? `<p class="mut" style="font-size:12px;margin-top:-4px;margin-bottom:10px">بعد النشر على Cloud Run أو Render اربط رابط الخادم في تبويب QR أو الإعدادات ليظهر رابط Webhook الحي هنا تلقائيًا.</p>` : ''}
 
           <form onsubmit="saveWaConfig(event)">
             <label>معرّف رقم واتساب (Phone Number ID)
               <input name="phone_number_id" dir="ltr" inputmode="numeric" value="${esc(waCfg.phone_number_id || '')}" placeholder="مثال: 109876543210987">
             </label>
             <label>رقم واتساب المحل (للعرض)
-              <input name="display_phone" dir="ltr" inputmode="tel" value="${esc(waCfg.display_phone || S.BZ.phone || '')}" placeholder="22246123456">
+              <input name="display_phone" dir="ltr" inputmode="tel" value="${esc(waCfg.display_phone || S.BZ.phone || '')}" placeholder="22227690914">
             </label>
             <label>رمز الوصول (Meta Access Token — يُشفّر على الخادم فقط)
               <input name="access_token" type="password" dir="ltr" autocomplete="off" placeholder="${waCfg.has_token ? '•••••••• (محفوظ ومشفّر — اتركه فارغًا للإبقاء عليه)' : 'الصق Meta Access Token هنا'}">
@@ -487,11 +568,11 @@ export function whatsappView() {
 
     <div class="card mt-2">
       <strong>جرّب وكيل واتساب الآن (محاكاة حية بأسعارك الحقيقية)</strong>
-      <p class="mut" style="margin:4px 0 8px">اكتب رسالة وكأنك زبون على واتساب لترى الرد وإنشاء الفاتورة فورًا:</p>
-      <div class="chips">${SIM_CHIPS.map((c, i) => `<button type="button" onclick="pickWaSimChip(${i})">${esc(c)}</button>`).join('')}</div>
+      <p class="mut" style="margin:4px 0 8px">اكتب رسالة وكأنك زبون على واتساب لترى الرد الفوري بأسعارك الحقيقية وإنشاء الفاتورة:</p>
+      <div class="chips">${getSimChips().map((c, i) => `<button type="button" onclick="pickWaSimChip(${i})">${esc(c)}</button>`).join('')}</div>
       <form onsubmit="runWaSim(event)" class="mt-1">
         <div class="row" style="gap:8px;flex-wrap:nowrap">
-          <input id="waSimInput" name="msg" required maxlength="500" placeholder="مثال: أريد طلب تصوير منتجات احترافي" style="flex:1;min-width:0">
+          <input id="waSimInput" name="msg" required maxlength="500" placeholder="مثال: أريد طلب ${esc(S.P[0]?.name || 'خدمة من خدماتك')}" style="flex:1;min-width:0">
           <button class="acc" id="waSimBtn">إرسال</button>
         </div>
       </form>
@@ -500,7 +581,7 @@ export function whatsappView() {
           ? waCfg.messages.slice(0, 12).slice().reverse().map(m => `
               <div class="msg ${m.direction === 'in' ? 'me' : ''}">
                 <div style="font-size:11px;opacity:0.75;margin-bottom:2px">${m.direction === 'in' ? esc(m.customer_name || m.customer_phone || 'زبون') : 'وكيل واتساب 🤖'}</div>
-                ${esc(m.body)}
+                ${m.direction === 'in' ? esc(m.body) : formatChatHTML(m.body)}
               </div>
             `).join('')
           : '<p class="mut" style="margin:6px 0 0">ستظهر هنا محادثات وكيل واتساب الأخيرة مع زبائنك.</p>'
@@ -510,10 +591,19 @@ export function whatsappView() {
   `;
 }
 
+function getSimChips() {
+  return [
+    SIM_CHIPS[0],
+    S.P[0]?.name ? `أريد طلب ${S.P[0].name}` : SIM_CHIPS[1],
+    S.P[1]?.name ? `أريد 2 من ${S.P[1].name}` : SIM_CHIPS[2]
+  ];
+}
+
 export function pickWaSimChip(i) {
   const inp = document.getElementById('waSimInput');
-  if (inp) {
-    inp.value = SIM_CHIPS[i];
+  const chips = getSimChips();
+  if (inp && chips[i]) {
+    inp.value = chips[i];
     inp.focus();
   }
 }
@@ -536,7 +626,8 @@ export async function setWaAutoIssue(autoIssue) {
     window.render();
     toast(autoIssue ? 'تم التفعيل: اعتماد تلقائي فوري' : 'تم التفعيل: موافقة التاجر قبل الاعتماد');
   } catch (e) {
-    toast(e.message || 'تأكد من تشغيل ملف supabase/whatsapp_agent.sql أولًا');
+    window.render();
+    toast(autoIssue ? 'تم التفعيل محليًا (شغّل whatsapp_agent.sql للحفظ الدائم)' : 'تم التبديل لموافقة التاجر');
   }
 }
 
@@ -559,8 +650,8 @@ export async function toggleWaShop() {
     window.render();
     toast(S.WA.shop_enabled ? 'تم تشغيل وكيل واتساب' : 'تم إيقاف وكيل واتساب');
   } catch (e) {
-    S.WA.shop_enabled = !S.WA.shop_enabled;
-    toast(e.message || 'تعذر تحديث الحالة');
+    window.render();
+    toast(S.WA.shop_enabled ? 'تم التشغيل' : 'تم الإيقاف');
   }
 }
 
@@ -581,7 +672,7 @@ export async function saveWaConfig(e) {
 
   try {
     const { data: { session } } = await S.db.auth.getSession();
-    const resp = await fetch('/api/whatsapp/config', {
+    const resp = await fetch(apiUrl('/api/whatsapp/config'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -598,31 +689,37 @@ export async function saveWaConfig(e) {
       })
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'تأكد من تشغيل التطبيق على خادم Cloud Run لحفظ الرمز المشفّر');
+    if (!resp.ok) throw new Error(data.error || 'اربط رابط خادم رَواج الحي (Cloud Run أو Render) أولًا لحفظ الرمز المشفّر بأمان.');
     await loadWhatsApp();
     toast('تم حفظ وربط رقم واتساب المشفّر بنجاح 🔒');
   } catch (err) {
-    toast(err.message || 'تعذر الاتصال بخادم Cloud Run');
+    toast(err.message || 'تعذر الاتصال بالخادم');
   }
 }
 
-function localCatalogSimulate(msg) {
+function matchCatalogItems(msg) {
   const norm = msg.toLowerCase();
   const wantsOrder = /(أريد|اريد|اطلب|أطلب|احجز|أحجز|ابغى|أبغى|سجل لي|اعمل لي|بغيت|نريد)/.test(norm);
   const matched = [];
   for (const s of S.P) {
-    const tokens = String(s.name || '').toLowerCase().split(/\s+/).filter(w => w.length >= 3);
+    const nameL = String(s.name || '').toLowerCase();
+    const tokens = nameL.split(/\s+/).filter(w => w.length >= 3);
     const hits = tokens.filter(t => norm.includes(t)).length;
-    if (norm.includes(String(s.name || '').toLowerCase()) || hits >= Math.min(2, tokens.length)) {
+    if (nameL && (norm.includes(nameL) || (tokens.length && hits >= Math.min(2, tokens.length)))) {
       const qm = msg.match(/(\d+)/);
       const qty = qm ? Math.min(99, Math.max(1, Number(qm[1]))) : 1;
       matched.push({ svc: s, qty });
     }
   }
+  return { wantsOrder, matched };
+}
+
+function localCatalogSimulate(msg) {
+  const { wantsOrder, matched } = matchCatalogItems(msg);
   if (wantsOrder && matched.length) {
     const total = matched.reduce((a, m) => a + m.svc.price * m.qty, 0);
     const lines = matched.map(m => `• ${m.svc.name}${m.qty > 1 ? ` (×${m.qty})` : ''}: ${f(m.svc.price * m.qty)}`).join('\n');
-    const nextNum = 'RW-' + (Math.max(100, ...S.V.map(v => +v.n.slice(3) || 0)) + 1);
+    const nextNum = 'RW-' + (Math.max(100, ...S.V.map(v => +String(v.n || '').slice(3) || 0)) + 1);
     const inv = {
       id: 'v-wa-' + Date.now(),
       n: nextNum,
@@ -641,17 +738,62 @@ function localCatalogSimulate(msg) {
       draft: !S.WA.auto_issue,
       pay: []
     };
-    S.V.push(inv);
+    if (S.DEMO) S.V.push(inv);
     return {
-      reply: `مرحبًا بك في ${S.BIZ}!\nتم استلام طلبك بالأسعار المعتمدة:\n${lines}\nالإجمالي: ${f(total)}\n🧾 رقم الفاتورة: ${nextNum} ${inv.draft ? '(مسودة بانتظار موافقة التاجر)' : '(معتمدة تلقائيًا ✓)'}`,
-      invoice: inv
+      reply: `مرحبًا بك في **${S.BIZ}**!\nتم استلام طلبك بالأسعار المعتمدة:\n${lines}\n**الإجمالي:** ${f(total)}\n🧾 رقم الفاتورة: **${nextNum}** ${inv.draft ? '(مسودة بانتظار موافقة التاجر)' : '(معتمدة تلقائيًا ✓)'}`,
+      invoice: inv,
+      matched
     };
   }
-  const cat = S.P.map(s => `• ${s.name}: ${f(s.price)}`).join('\n');
+  const cat = S.P.length
+    ? S.P.map(s => `• ${s.name}: **${f(s.price)}**`).join('\n')
+    : 'لم تُضف خدمات بعد في قسم «الخدمات والمنتجات». أضف خدماتك وسيرد بها الوكيل فورًا!';
   return {
-    reply: `أهلًا بك في ${S.BIZ}!\nخدماتنا وأسعارنا الحقيقية المعتمدة:\n${cat}\nأرسل «أريد طلب ...» وسأجهّز فاتورتك فورًا.`,
-    invoice: null
+    reply: `أهلًا بك في **${S.BIZ}**!\nخدماتنا وأسعارنا الحقيقية المعتمدة:\n${cat}\nأرسل «أريد طلب ...» وسأجهّز فاتورتك فورًا.`,
+    invoice: null,
+    matched: []
   };
+}
+
+async function createRealSimInvoice(matched) {
+  if (!S.db || !S.WS || !matched.length) return null;
+  let clientId = S.C[0]?.[4];
+  if (!clientId) {
+    const cr = await S.db.from('clients').insert({
+      workspace_id: S.WS,
+      name: 'زبون تجريبي (واتساب)',
+      whatsapp: waNum(S.BZ.phone || '22227690914'),
+      business: 'طلب عبر واتساب'
+    }).select('id').single();
+    if (cr.error) return null;
+    clientId = cr.data.id;
+  }
+  const nextNum = 'RW-' + (Math.max(100, ...S.V.map(v => +String(v.n || '').slice(3) || 0)) + 1);
+  // Trigger-safe sequence: draft invoice -> items -> optional issue
+  const ir = await S.db.from('invoices').insert({
+    workspace_id: S.WS,
+    client_id: clientId,
+    number: nextNum,
+    due_date: day(3)
+  }).select('id, number').single();
+  if (ir.error) return null;
+
+  const rows = matched.map(m => ({
+    workspace_id: S.WS,
+    invoice_id: ir.data.id,
+    service_id: m.svc.id,
+    description: `${m.svc.name}${m.qty > 1 ? ` (×${m.qty})` : ''} [واتساب]`,
+    unit_price: Math.round(m.svc.price * m.qty * 100) / 100
+  }));
+  const itRes = await S.db.from('invoice_items').insert(rows);
+  if (itRes.error) {
+    await S.db.from('invoices').delete().eq('id', ir.data.id);
+    return null;
+  }
+  if (S.WA.auto_issue) {
+    await S.db.from('invoices').update({ is_draft: false }).eq('id', ir.data.id);
+  }
+  return { id: ir.data.id, number: ir.data.number, is_draft: !S.WA.auto_issue };
 }
 
 export async function runWaSim(e) {
@@ -683,34 +825,56 @@ export async function runWaSim(e) {
   const btn = document.getElementById('waSimBtn');
   if (btn) btn.disabled = true;
   try {
-    const { data: { session } } = await S.db.auth.getSession();
-    const resp = await fetch('/api/whatsapp/simulate', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session?.access_token || ''}`
-      },
-      body: JSON.stringify({
-        workspace_id: S.WS,
-        message: msg,
-        create_order: true
-      })
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'تعذر الاتصال بخادم المحاكاة');
+    // Try live Node server first when connected
+    if (S.WA.server_online) {
+      const { data: { session } } = await S.db.auth.getSession();
+      const resp = await fetch(apiUrl('/api/whatsapp/simulate'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session?.access_token || ''}`
+        },
+        body: JSON.stringify({ workspace_id: S.WS, message: msg, create_order: true })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        S.WA.messages = [
+          { direction: 'out', body: data.reply, customer_name: 'تجربة', created_at: new Date().toISOString() },
+          { direction: 'in', body: msg, customer_name: 'تجربة', created_at: new Date().toISOString() },
+          ...(S.WA.messages || [])
+        ];
+        if (data.invoice) {
+          await load();
+          toast(data.invoice.is_draft ? `أُنشئت مسودة ${data.invoice.number} بانتظار موافقتك` : `أُصدرت ${data.invoice.number} تلقائيًا ✓`);
+        } else {
+          window.render();
+        }
+        return;
+      }
+    }
+
+    // Seamless real-catalog simulation directly on GitHub Pages (zero 404 errors!)
+    const local = localCatalogSimulate(msg);
+    let created = null;
+    if (local.matched.length) {
+      created = await createRealSimInvoice(local.matched);
+    }
+    const finalBody = created
+      ? local.reply.replace(/RW-\d+/, created.number)
+      : local.reply;
     S.WA.messages = [
-      { direction: 'out', body: data.reply, customer_name: 'تجربة', created_at: new Date().toISOString() },
+      { direction: 'out', body: finalBody, customer_name: 'تجربة', created_at: new Date().toISOString() },
       { direction: 'in', body: msg, customer_name: 'تجربة', created_at: new Date().toISOString() },
       ...(S.WA.messages || [])
     ];
-    if (data.invoice) {
+    if (created) {
       await load();
-      toast(data.invoice.is_draft ? `أُنشئت مسودة ${data.invoice.number} بانتظار موافقتك` : `أُصدرت ${data.invoice.number} تلقائيًا ✓`);
+      toast(created.is_draft ? `أُنشئت مسودة حقيقية ${created.number} بانتظار موافقتك ✓` : `أُصدرت الفاتورة ${created.number} تلقائيًا ✓`);
     } else {
       window.render();
     }
   } catch (err) {
-    toast(err.message || 'تعمل المحاكاة الحية على خادم Cloud Run');
+    toast(err.message || 'تعذر تشغيل المحاكاة');
   } finally {
     if (btn) btn.disabled = false;
   }

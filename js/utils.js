@@ -147,5 +147,70 @@ export const opts = (a, sel) =>
 export const kv = (o, sel) =>
   Object.entries(o).map(([k, t]) => `<option value="${k}" ${k == sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
 
-export const head = (t, fn, l) =>
-  `<div class="row" style="margin:6px 0 14px"><h2 style="margin:0">${t}</h2>${fn ? `<button class="p" onclick="${fn}">${l}</button>` : ''}</div>`;
+export const SITE_URL = 'https://vouchsidiya-ops.github.io/rawaj-app/';
+
+export function getApiBase() {
+  const saved = (localStorage.getItem('rawaj_api_base') || '').trim().replace(/\/+$/, '');
+  return saved;
+}
+
+export function setApiBase(url) {
+  const clean = String(url || '').trim().replace(/\/+$/, '');
+  if (!clean) localStorage.removeItem('rawaj_api_base');
+  else localStorage.setItem('rawaj_api_base', clean);
+  return clean;
+}
+
+export function apiUrl(path) {
+  const p = path.startsWith('/') ? path : '/' + path;
+  const base = getApiBase();
+  return base ? base + p : p;
+}
+
+export function formatChatHTML(raw) {
+  const lines = String(raw ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let inQuote = false;
+
+  const fmtInline = s => {
+    let t = esc(s);
+    t = t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+    t = t.replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
+    // Clean up any stray unbalanced * markers emitted by AI
+    t = t.replace(/\*\*/g, '');
+    return t;
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^>\s?/.test(trimmed)) {
+      if (!inQuote) {
+        out.push('<div class="chat-quote">');
+        inQuote = true;
+      }
+      const qBody = trimmed.replace(/^>\s?/, '');
+      out.push(qBody ? `<div>${fmtInline(qBody)}</div>` : '<div style="height:6px"></div>');
+      continue;
+    }
+    if (inQuote) {
+      out.push('</div>');
+      inQuote = false;
+    }
+    if (!trimmed) {
+      out.push('<div style="height:6px"></div>');
+    } else if (/^#{1,3}\s+/.test(trimmed)) {
+      out.push(`<div class="chat-h">${fmtInline(trimmed.replace(/^#{1,3}\s+/, ''))}</div>`);
+    } else if (/^[-*•]\s+/.test(trimmed)) {
+      out.push(`<div class="chat-li">• ${fmtInline(trimmed.replace(/^[-*•]\s+/, ''))}</div>`);
+    } else {
+      out.push(`<div>${fmtInline(line)}</div>`);
+    }
+  }
+  if (inQuote) out.push('</div>');
+  return out.join('');
+}
+
+export function head(t, fn, l) {
+  return `<div class="row" style="margin:6px 0 14px"><h2 style="margin:0">${t}</h2>${fn ? `<button class="p" onclick="${fn}">${l}</button>` : ''}</div>`;
+}

@@ -5,7 +5,7 @@ export const S = {
   ADM: false,
   BIZ: 'رَواج',
   PLAN: 'basic',
-  SET: { pro_price: '1,500 أوقية / شهر', whatsapp: '22236000000', has_key: false },
+  SET: { pro_price: '1,500 أوقية / شهر', whatsapp: '22227690914', has_key: false },
   WS: null,
   db: null,
   busy: false,
@@ -37,6 +37,9 @@ export const S = {
   WA: {
     loaded: false,
     configured: false,
+    server_checked: false,
+    server_online: false,
+    brand_agent_ready: false,
     connection_mode: 'qr',
     qr_connected: false,
     qr_status: 'idle',
@@ -110,6 +113,9 @@ export function resetApp() {
   S.WA = {
     loaded: false,
     configured: false,
+    server_checked: false,
+    server_online: false,
+    brand_agent_ready: false,
     connection_mode: 'qr',
     qr_connected: false,
     qr_status: 'idle',
@@ -373,6 +379,9 @@ export function enterDemo(startPlan = 'pro') {
   S.WA = {
     loaded: true,
     configured: true,
+    server_checked: true,
+    server_online: true,
+    brand_agent_ready: false,
     connection_mode: 'qr',
     qr_connected: false,
     qr_status: 'idle',

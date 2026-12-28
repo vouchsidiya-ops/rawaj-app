@@ -1,15 +1,15 @@
 import { S, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from './state.js';
-import { fail, ok, day, cycleTheme, toast } from './utils.js';
+import { fail, ok, day, cycleTheme, toast, SITE_URL } from './utils.js';
 import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan } from './plans.js';
 import { dash } from './views/dashboard.js';
 import { list, setInvFilter, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
 import { clients, waTemplates, statement, record, clientForm, delClient, saveClient } from './views/clients.js';
 import { pages, itemForm, delService, saveItem, pageForm, savePage } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
-import { studio, loadIdentity, board, printBoard, logoPNG, chip, ask, retryAsk, history_, openChat, delChat, newChat, applyBrand, useIdentity } from './views/studio.js';
-import { more, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand, reloadSet, settings, saveSettings, saveKey, loadAcc, toggleAdminWa, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
+import { studio, loadIdentity, board, printBoard, logoPNG, chip, ask, retryAsk, copyStudioMsg, history_, openChat, delChat, newChat, applyBrand, useIdentity } from './views/studio.js';
+import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand, reloadSet, settings, testBrandSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
 import { quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
-import { whatsappView, loadWhatsApp, setWaConnMode, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim } from './views/whatsapp.js';
+import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaConnMode, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim } from './views/whatsapp.js';
 
 const VIEWS = [dash, list, pages, clients, accounts, studio, more, reports, whatsappView];
 
@@ -108,6 +108,13 @@ export function login() {
 
       <h2 style="text-align:center;font-size:22px;margin-top:30px">الباقة الأساسية مقابل الاحترافية (بلا قيود)</h2>
       ${plansComparisonHTML(false)}
+
+      <div class="card mt-2" style="text-align:center">
+        <span class="mut">الموقع الرسمي: </span>
+        <a href="${SITE_URL}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none">رواج</a>
+        <span class="mut"> · للتواصل والترقية عبر واتساب: </span>
+        <a href="https://wa.me/22227690914" target="_blank" rel="noopener" dir="ltr" style="font-weight:700;color:var(--pri);text-decoration:none">+222 27 69 09 14</a>
+      </div>
     </div>
   `;
 }
@@ -186,6 +193,7 @@ async function enter() {
     S.PLAN = w[0].plan;
     brand();
     await reloadSet();
+    checkServerHealth().catch(() => {});
     S.tab = 0;
     await load();
     if (S.ADM) await loadAcc();
@@ -212,11 +220,11 @@ Object.assign(window, {
   clients, waTemplates, statement, record, clientForm, delClient, saveClient,
   itemForm, delService, saveItem, pageForm, savePage,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
-  board, printBoard, logoPNG, chip, ask, retryAsk, history_, openChat, delChat, newChat, applyBrand, useIdentity,
-  exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand,
-  settings, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
+  board, printBoard, logoPNG, chip, ask, retryAsk, copyStudioMsg, history_, openChat, delChat, newChat, applyBrand, useIdentity,
+  siteLinkModal, exportBackup, plans, bizForm, saveBiz, brandForm, pickLogo, saveBrand,
+  settings, testBrandSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
   quickPOS, posTap, posQty, posCheckout, paymentCardModal, downloadPayCardPNG, goalForm, saveGoal,
-  setWaConnMode, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim
+  saveApiServer, previewQrFlow, setWaConnMode, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim
 });
 
 (async () => {
@@ -235,6 +243,7 @@ Object.assign(window, {
     return;
   }
   S.db = window.supabase.createClient(c.u, c.k);
+  checkServerHealth().catch(() => {});
   const { data } = await S.db.auth.getSession();
   const t = location.hash.match(/^#t=([\w-]+)$/);
   t ? welcome(t[1]) : data.session ? enter() : login();
