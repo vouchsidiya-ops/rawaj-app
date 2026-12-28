@@ -357,7 +357,7 @@ export function createApp() {
   async function buildInvoiceMedia({ invoiceData, mediaMode, formatOverride = null }) {
     const mode = formatOverride || mediaMode || 'image';
     if (mode === 'none') return { imageBuffer: null, pdfBuffer: null };
-    const { pngBuffer } = renderInvoicePng(invoiceData);
+    const { pngBuffer } = await renderInvoicePng(invoiceData);
     const wantImage = mode === 'image' || mode === 'both';
     const wantPdf = mode === 'pdf' || mode === 'both';
     const pdfBuffer = wantPdf ? await renderInvoicePdf(invoiceData, pngBuffer) : null;

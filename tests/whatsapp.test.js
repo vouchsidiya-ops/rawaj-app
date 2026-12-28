@@ -111,7 +111,7 @@ test('Server-side Arabic RTL Invoice PNG and PDF renderer produces valid PNG & P
     isDraft: false,
     transferAccounts: { bankily: '22227690914' }
   };
-  const { pngBuffer, width, height } = renderInvoicePng(sample);
+  const { pngBuffer, width, height } = await renderInvoicePng(sample);
   assert.equal(pngBuffer.slice(0, 4).toString('hex'), '89504e47'); // PNG magic header
   assert.equal(width, 1080);
   assert.ok(height >= 700);
