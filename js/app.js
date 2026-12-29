@@ -6,10 +6,10 @@ import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTri
 import { dash, openNotifications, dismissOnboarding } from './views/dashboard.js';
 import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
 import { clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient } from './views/clients.js';
-import { pages, setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, confirmDelPage, doDelPage, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction } from './views/services.js';
+import { pages, setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, confirmDelPage, doDelPage, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, retryInvAi, runInvAiAction } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
-import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
+import { more, ownerProfileForm, saveOwnerProfile, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
 import { quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
 import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec } from './views/whatsapp.js';
 
@@ -272,6 +272,9 @@ export function login() {
 
           ${isSignup ? `
             <form onsubmit="signup(event)">
+              <label>${tr('اسم صاحب المحل', 'Nom du propriétaire', 'Shop owner name')}
+                <input name="owner_name" required maxlength="80" placeholder="${esc(tr('مثال: محمد ولد أحمد', 'Ex : Mohamed Ould Ahmed', 'e.g. Mohamed Ould Ahmed'))}">
+              </label>
               <label>${t('shop_name_lbl')}
                 <input name="shop_name" required maxlength="80" placeholder="${esc(tr('متجر النور', 'Boutique Al-Nour', 'Al-Nour Shop'))}">
               </label>
@@ -619,13 +622,28 @@ export async function saveRecoveryPass(e) {
   enter();
 }
 
-async function provisionSelfWorkspace(shopName, whatsapp) {
+async function provisionSelfWorkspace(shopName, whatsapp, ownerName = '') {
   const cleanName = String(shopName || '').trim().slice(0, 80) || tr('متجري الجديد', 'Ma boutique', 'My Shop');
+  const cleanOwner = String(ownerName || '').trim().slice(0, 80);
   const cleanWa = normWaDigits(whatsapp);
 
   try {
-    const r = await S.db.rpc('self_register_workspace', { p_name: cleanName, p_whatsapp: cleanWa });
-    if (!r.error && r.data?.workspace_id) return r.data.workspace_id;
+    let r = await S.db.rpc('self_register_workspace', { p_name: cleanName, p_whatsapp: cleanWa, p_owner_name: cleanOwner });
+    if (r.error && /p_owner_name|function|signature/i.test(String(r.error.message || ''))) {
+      r = await S.db.rpc('self_register_workspace', { p_name: cleanName, p_whatsapp: cleanWa });
+    }
+    if (!r.error && r.data?.workspace_id) {
+      if (cleanOwner) {
+        try {
+          const { data: wsRow } = await S.db.from('workspaces').select('transfer_accounts').eq('id', r.data.workspace_id).maybeSingle();
+          const curTa = wsRow?.transfer_accounts || {};
+          if (!curTa._owner_name) {
+            await S.db.from('workspaces').update({ transfer_accounts: { ...curTa, _owner_name: cleanOwner } }).eq('id', r.data.workspace_id);
+          }
+        } catch (_) {}
+      }
+      return r.data.workspace_id;
+    }
   } catch (_) {}
 
   try {
@@ -633,6 +651,7 @@ async function provisionSelfWorkspace(shopName, whatsapp) {
     if (!user) return null;
     const ta = {
       phone: cleanWa,
+      ...(cleanOwner ? { _owner_name: cleanOwner } : {}),
       _signup_source: 'self',
       _signup_at: new Date().toISOString(),
       _signup_email: user.email || '',
@@ -663,13 +682,14 @@ export async function signup(e) {
   const btn = document.getElementById('signupBtn');
   if (errEl) errEl.textContent = '';
 
+  const ownerName = String(x.owner_name || '').trim().slice(0, 80);
   const shopName = String(x.shop_name || '').trim();
   const phone = normWaDigits(x.whatsapp || '');
   const optEmail = String(x.email || '').trim().toLowerCase();
   const password = String(x.password || '');
 
-  if (!shopName || phone.length < 8 || password.length < 6) {
-    if (errEl) errEl.textContent = tr('أدخل اسم المحل ورقم واتساب صحيح وكلمة سر بسيطة من 6 أحرف أو أرقام.', 'Entrez le nom de la boutique, un numéro WhatsApp valide et un mot de passe (6 car. min.).', 'Enter shop name, a valid WhatsApp number, and a simple password (6+ chars).');
+  if (!ownerName || !shopName || phone.length < 8 || password.length < 6) {
+    if (errEl) errEl.textContent = tr('أدخل اسم صاحب المحل واسم المحل ورقم واتساب صحيح وكلمة سر بسيطة من 6 أحرف أو أرقام.', 'Entrez votre nom, le nom de la boutique, un numéro WhatsApp valide et un mot de passe (6 car. min.).', 'Enter owner name, shop name, a valid WhatsApp number, and a simple password (6+ chars).');
     return;
   }
 
@@ -682,7 +702,7 @@ export async function signup(e) {
       const regResp = await fetch(apiUrl('/api/auth/whatsapp/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shop_name: shopName, whatsapp: phone, password, email: optEmail })
+        body: JSON.stringify({ owner_name: ownerName, shop_name: shopName, whatsapp: phone, password, email: optEmail })
       });
       const regData = await regResp.json().catch(() => ({}));
       if (regResp.status === 409) {
@@ -692,6 +712,7 @@ export async function signup(e) {
         serverCreated = true;
         const signRes = await S.db.auth.signInWithPassword({ email: regData.auth_email || authEmail, password });
         if (signRes.error) throw signRes.error;
+        S.USER = { email: regData.auth_email || authEmail, phone, ownerName };
         toast(tr('مرحبًا بك في رواج! بدأت فترة الشهر المجاني لـ Pro ✓', 'Bienvenue sur Rawaj ! Votre mois gratuit Pro a démarré ✓', 'Welcome to Rawaj! Your 1-month free Pro trial started ✓'));
         await enter();
         return;
@@ -707,13 +728,14 @@ export async function signup(e) {
         password,
         options: {
           emailRedirectTo: redirectTo,
-          data: { shop_name: shopName, whatsapp: phone, self_signup: true }
+          data: { owner_name: ownerName, shop_name: shopName, whatsapp: phone, self_signup: true }
         }
       });
       if (error) throw error;
 
       if (data?.session) {
-        await provisionSelfWorkspace(shopName, phone);
+        S.USER = { email: authEmail, phone, ownerName };
+        await provisionSelfWorkspace(shopName, phone, ownerName);
         toast(tr('مرحبًا بك في رواج! جرّب Pro مجاناً شهراً كاملاً ✓', 'Bienvenue sur Rawaj ! Essayez Pro gratuitement 1 mois complet ✓', 'Welcome to Rawaj! Try Pro free for 1 full month ✓'));
         await enter();
         return;
@@ -721,7 +743,7 @@ export async function signup(e) {
 
       open_(`
         <h2>${tr('تم إنشاء حسابك بنجاح ✓', 'Compte créé avec succès ✓', 'Account created ✓')}</h2>
-        <p class="paid">${esc(shopName)} — <bdi dir="ltr">+${esc(phone)}</bdi></p>
+        <p class="paid">${esc(ownerName)} · ${esc(shopName)} — <bdi dir="ltr">+${esc(phone)}</bdi></p>
         <p class="mut">${t('trial_banner_cta')} — ${t('trial_no_card_note')}</p>
         <button class="p mt-1" style="width:100%" onclick="dlg.close();setLoginMethod('password');setAuthMode('login')">${t('login_tab')}</button>
       `);
@@ -817,11 +839,22 @@ async function auth(e) {
 
 async function enter() {
   try {
+    try {
+      const { data: { user } } = await S.db.auth.getUser();
+      if (user) {
+        const meta = user.user_metadata || {};
+        S.USER = {
+          email: user.email || '',
+          phone: meta.whatsapp || S.USER?.phone || '',
+          ownerName: meta.owner_name || S.USER?.ownerName || ''
+        };
+      }
+    } catch (_) {}
     let m = ok(await S.db.from('workspace_members').select('workspace_id').limit(1));
     if (!m.length) {
       const { data: { user } } = await S.db.auth.getUser();
       const meta = user?.user_metadata || {};
-      const newWsId = await provisionSelfWorkspace(meta.shop_name || user?.email?.split('@')[0] || tr('متجري', 'Ma boutique', 'My Shop'), meta.whatsapp || '');
+      const newWsId = await provisionSelfWorkspace(meta.shop_name || user?.email?.split('@')[0] || tr('متجري', 'Ma boutique', 'My Shop'), meta.whatsapp || '', meta.owner_name || '');
       if (newWsId) {
         m = [{ workspace_id: newWsId }];
       }
@@ -877,10 +910,10 @@ Object.assign(window, {
   setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
   addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
   clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient,
-  setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, confirmDelPage, doDelPage, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction,
+  setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, confirmDelPage, doDelPage, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, retryInvAi, runInvAiAction,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction,
-  siteLinkModal, exportBackup, plans, bizForm, saveBiz,
+  ownerProfileForm, saveOwnerProfile, siteLinkModal, exportBackup, plans, bizForm, saveBiz,
   settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
   quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal,
   saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec

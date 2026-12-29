@@ -5,6 +5,7 @@ export const S = {
   DEMO: false,
   ADM: false,
   BIZ: 'رواج',
+  USER: { email: '', phone: '', ownerName: '' },
   PLAN: 'basic',
   SET: { pro_price: '1,100 أوقية / شهر', whatsapp: '22227690914', has_key: false },
   WS: null,
@@ -115,7 +116,8 @@ export function resetApp() {
   S.LAST_Q = '';
   S.PLAN = 'basic';
   S.ADM = false;
-  S.BIZ = 'رَواج';
+  S.BIZ = 'رواج';
+  S.USER = { email: '', phone: '', ownerName: '' };
   S.A = [];
   S.C = [];
   S.P = [];
@@ -223,10 +225,23 @@ export async function deductStockForItems(items) {
   }
 }
 
+export function getOwnerName() {
+  return String(S.BZ?._owner_name || S.USER?.ownerName || '').trim();
+}
+
+export function getLoginWhatsApp() {
+  const fromEmail = String(S.USER?.email || '').match(/^wa(\d{8,15})@rawaj\.app$/i)?.[1] || '';
+  const raw = S.BZ?.phone || S.USER?.phone || fromEmail || '';
+  const d = String(raw).replace(/\D/g, '').replace(/^00+/, '');
+  return d.length === 8 ? '222' + d : d;
+}
+
 export function brand(reset) {
   applyLangToShell();
-  const titleText = t('brand');
-  const subText = t('slogan_short');
+  const inShop = !reset && Boolean(S.WS || S.DEMO) && !S.ADM;
+  const shopTitle = inShop && S.BIZ && S.BIZ.trim() && S.BIZ.trim() !== t('brand') ? S.BIZ.trim() : '';
+  const titleText = shopTitle || t('brand');
+  const subText = shopTitle ? `${t('brand')} · ${t('slogan_short')}` : t('slogan_short');
   for (const id of ['topBrand', 'sideBrand']) {
     const b = document.getElementById(id);
     if (!b) continue;
@@ -317,6 +332,21 @@ export async function load() {
   S.BR = wsRow?.brand || null;
   S.BIZ = (S.BR?.name && isPro()) ? S.BR.name : (S.ADM ? t('brand') : wsRow?.name || S.BIZ);
   S.BZ = wsRow?.transfer_accounts || {};
+  if (!S.USER?.email && S.db?.auth?.getUser) {
+    try {
+      const { data: { user } } = await S.db.auth.getUser();
+      if (user) {
+        const meta = user.user_metadata || {};
+        S.USER = {
+          email: user.email || '',
+          phone: meta.whatsapp || S.BZ?.phone || '',
+          ownerName: S.BZ?._owner_name || meta.owner_name || ''
+        };
+      }
+    } catch (_) {}
+  } else if (S.BZ?._owner_name) {
+    S.USER = { ...(S.USER || {}), ownerName: S.BZ._owner_name };
+  }
   const invStore = readInvStore(S.BZ);
   S.STOCK_INVS = invStore.stock_invoices;
 
@@ -381,14 +411,23 @@ function populateDemoData(startPlan) {
   const p4Name = tr('طقم هدايا فاخر (بوكس)', 'Coffret cadeau luxe', 'Luxury Gift Box');
   const p5Name = tr('دفتر ملاحظات جلدي وقلم', 'Carnet cuir & stylo', 'Leather Notebook & Pen');
 
+  const demoOwner = tr('محمد ولد الشنقيطي', 'Mohamed Ould Chinguetti', 'Mohamed Ould Chinguetti');
+  const prevOwner = String(S.BZ?._owner_name || '').trim();
+  const isDefaultDemoOwner = !prevOwner || prevOwner === 'محمد ولد الشنقيطي' || prevOwner === 'Mohamed Ould Chinguetti';
   S.BIZ = shopName;
   S.BZ = {
     ...(S.BZ || {}),
+    _owner_name: isDefaultDemoOwner ? demoOwner : prevOwner,
     phone: '22246123456',
     address: tr('تفرغ زينة، نواكشوط', 'Tevragh Zeina, Nouakchott', 'Tevragh Zeina, Nouakchott'),
     bankily: '46123456',
     sedad: '46123456',
     masrvi: '46123456'
+  };
+  S.USER = {
+    email: 'wa22246123456@rawaj.app',
+    phone: '22246123456',
+    ownerName: S.BZ._owner_name
   };
   S.BR = {
     name: shopName,

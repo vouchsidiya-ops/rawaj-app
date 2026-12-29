@@ -76,9 +76,17 @@ Deno.serve(async req => {
     let lastStatus = 500;
     let lastMsg = 'الخدمة مزدحمة مؤقتًا';
 
+    const fetchT = async (url: string, init: RequestInit, ms = 22000) => {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), ms);
+      try { return await fetch(url, { ...init, signal: ctrl.signal }); }
+      finally { clearTimeout(t); }
+    };
+
     for (const model of models) {
+      const t0 = Date.now();
       if (isClaude) {
-        const resp = await fetch('https://api.anthropic.com/v1/messages', {
+        const resp = await fetchT('https://api.anthropic.com/v1/messages', {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -87,6 +95,7 @@ Deno.serve(async req => {
           },
           body: JSON.stringify({ model, max_tokens: 1800, system: SYSTEM_PROMPT, messages: clean })
         });
+        console.log(`[brand-agent] model=${model} status=${resp.status} ms=${Date.now() - t0}`);
         const data = await resp.json().catch(() => ({}));
         if (resp.ok) {
           const out = parseJsonReply(data?.content?.[0]?.text || '');
@@ -94,22 +103,37 @@ Deno.serve(async req => {
         }
         lastStatus = resp.status;
         lastMsg = data?.error?.message || lastMsg;
-        if (![429, 500, 503, 529, 404].includes(resp.status)) break;
+        if (![408, 429, 500, 502, 503, 504, 529, 404].includes(resp.status)) break;
       } else {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const resp = await fetch(url, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-            contents: clean.map((m: { role: string; content: string }) => ({
-              role: m.role === 'assistant' ? 'model' : 'user',
-              parts: [{ text: m.content }]
-            })),
-            generationConfig: { temperature: 0.7, responseMimeType: 'application/json' }
-          })
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        const isG3 = /gemini-3/i.test(model);
+        const makeBody = (useThink: boolean) => JSON.stringify({
+          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: clean.map((m: { role: string; content: string }) => ({
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: m.content }]
+          })),
+          generationConfig: {
+            temperature: 0.7,
+            responseMimeType: 'application/json',
+            ...(useThink && isG3 ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {})
+          }
         });
-        const data = await resp.json().catch(() => ({}));
+        let resp = await fetchT(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+          body: makeBody(true)
+        });
+        let data = await resp.json().catch(() => ({}));
+        if (!resp.ok && resp.status === 400 && isG3 && /thinking/i.test(JSON.stringify(data))) {
+          resp = await fetchT(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+            body: makeBody(false)
+          });
+          data = await resp.json().catch(() => ({}));
+        }
+        console.log(`[brand-agent] model=${model} status=${resp.status} ms=${Date.now() - t0}`);
         if (resp.ok) {
           const parts = data?.candidates?.[0]?.content?.parts || [];
           const txt = parts.filter((p: { thought?: boolean; text?: string }) => p && !p.thought && typeof p.text === 'string').map((p: { text: string }) => p.text).join('');
@@ -118,7 +142,7 @@ Deno.serve(async req => {
         }
         lastStatus = resp.status;
         lastMsg = data?.error?.message || lastMsg;
-        if (![429, 500, 503, 404].includes(resp.status)) break;
+        if (![408, 429, 500, 502, 503, 504, 404].includes(resp.status)) break;
       }
     }
 

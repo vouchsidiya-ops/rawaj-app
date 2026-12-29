@@ -293,7 +293,9 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v41');
+    assert.equal(hj.version, 'v42');
+    assert.equal(hj.ai_primary_model, 'gemini-3.8-flash');
+    assert.equal(hj.ai_timeout_ms, 55000);
 
     const opt = await fetch(`${base}/api/whatsapp/qr/start`, {
       method: 'OPTIONS',
@@ -485,18 +487,20 @@ test('WhatsApp-only Registration, OTP Login, OTP Password Reset, and unconfigure
     assert.equal(h.whatsapp_otp_configured, true);
     assert.equal(h.service_role_configured, true);
 
-    // Register with WhatsApp ONLY (no email!)
+    // Register with WhatsApp ONLY (no email!) + Shop Owner Name
     const reg = await fetch(`${base}/api/auth/whatsapp/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ shop_name: 'متجر السلام', whatsapp: '36112233', password: '123456' })
+      body: JSON.stringify({ owner_name: 'أحمد ولد سيدي', shop_name: 'متجر السلام', whatsapp: '36112233', password: '123456' })
     });
     assert.equal(reg.status, 200);
     const regJ = await reg.json();
     assert.equal(regJ.ok, true);
+    assert.equal(regJ.owner_name, 'أحمد ولد سيدي');
     assert.equal(regJ.auth_email, 'wa22236112233@rawaj.app');
     assert.equal(mockWorkspaces.length, 1);
     assert.equal(mockWorkspaces[0].transfer_accounts._trial_days, 30);
+    assert.equal(mockWorkspaces[0].transfer_accounts._owner_name, 'أحمد ولد سيدي');
     assert.equal(mockMembers.length, 1);
 
     // Duplicate phone registration blocked with 409
@@ -605,4 +609,54 @@ test('AI agents route to models/gemini-3.8-flash first (never retired gemini-2.0
     globalThis.fetch = origFetch;
   }
 });
+
+test('Inventory AI enforces timeout fallback, rejects malformed keys, and handles concurrent multi-user requests in parallel', async () => {
+  // 1. Invalid key prefix rejected cleanly with 503
+  await assert.rejects(
+    () => generateInventoryReply({ apiKey: 'invalid-non-gemini-key-123456789', message: 'هاتف ردمي 12 السعر 3000' }),
+    (err) => err.status === 503
+  );
+
+  // 2. Timeout on primary model cleanly falls back to gemini-3.6-flash without hanging
+  const tried = [];
+  const fbRes = await generateInventoryReply({
+    apiKey: 'AIzaSyTestDummyKeyForUnitTest12345',
+    message: 'هاتف ردمي 12 السعر 3000',
+    imageBase64: 'AAAA',
+    caller: async (_key, model) => {
+      tried.push(model);
+      if (model === 'gemini-3.8-flash') {
+        const te = new Error('timeout');
+        te.status = 504;
+        throw te;
+      }
+      return JSON.stringify({
+        text: 'تم تحليل صورة هاتف ردمي 12 ✓',
+        actions: [{ type: 'add_product', name: 'هاتف ردمي 12', cat: 'هواتف', qty: 1, cost: 2500, price: 3000, min_qty: 2 }]
+      });
+    }
+  });
+  assert.deepEqual(tried, ['gemini-3.8-flash', 'gemini-3.6-flash']);
+  assert.equal(fbRes.model, 'gemini-3.6-flash');
+  assert.equal(fbRes.actions[0].name, 'هاتف ردمي 12');
+
+  // 3. 6 concurrent requests run completely in parallel (not serialized)
+  const t0 = Date.now();
+  const batch = await Promise.all(
+    Array.from({ length: 6 }, (_, idx) =>
+      generateInventoryReply({
+        apiKey: 'AIzaSyTestDummyKeyForUnitTest12345',
+        message: `منتج ${idx}`,
+        caller: async () => {
+          await new Promise(r => setTimeout(r, 80));
+          return JSON.stringify({ text: `رد ${idx}`, actions: [] });
+        }
+      })
+    )
+  );
+  const elapsed = Date.now() - t0;
+  assert.equal(batch.length, 6);
+  assert.ok(elapsed < 350, `6 concurrent 80ms calls should run in parallel (<350ms), took ${elapsed}ms`);
+});
+
 

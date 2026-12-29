@@ -1,4 +1,4 @@
-import { S, isPro, clientName, clientWa, rem, st, due, payLines } from '../state.js';
+import { S, isPro, clientName, clientWa, rem, st, due, payLines, getOwnerName } from '../state.js';
 import { esc, f, day, ym, wa, sum, open_ } from '../utils.js';
 import { t, tr, getLang, payMethodLabel } from '../i18n.js';
 import { ico } from '../icons.js';
@@ -267,10 +267,19 @@ export function dash() {
   const displayOverdue = overdueClients || debtorClients;
 
   const recent = S.V.slice(-3).reverse();
-  const greeting = new Date().getHours() < 12 ? t('greeting_morning') : t('greeting_evening');
+  const ownerName = getOwnerName();
+  const isMorning = new Date().getHours() < 12;
+  const greeting = ownerName
+    ? (isMorning
+        ? tr(`صباح الخير، ${esc(ownerName)}`, `Bonjour, ${esc(ownerName)}`, `Good morning, ${esc(ownerName)}`)
+        : tr(`مساء الخير، ${esc(ownerName)}`, `Bonsoir, ${esc(ownerName)}`, `Good evening, ${esc(ownerName)}`))
+    : (isMorning ? t('greeting_morning') : t('greeting_evening'));
 
   return `
-    <div class="home-greeting">${greeting}</div>
+    <div class="row" style="align-items:center;margin-bottom:8px">
+      <div class="home-greeting" style="margin:0">${greeting}</div>
+      ${!ownerName && !S.ADM ? `<button type="button" class="link-btn" style="font-size:12.5px" onclick="ownerProfileForm()">+ ${tr('أضف اسمك', 'Ajouter votre nom', 'Add your name')}</button>` : ''}
+    </div>
 
     ${onboardingCardHTML()}
 

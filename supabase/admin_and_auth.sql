@@ -4,7 +4,8 @@
 -- 1. Self-service workspace creation for newly signed-up visitors
 create or replace function public.self_register_workspace(
   p_name text,
-  p_whatsapp text default ''
+  p_whatsapp text default '',
+  p_owner_name text default ''
 )
 returns jsonb
 language plpgsql
@@ -17,6 +18,7 @@ declare
   existing_ws uuid;
   new_ws uuid;
   clean_name text := left(coalesce(nullif(trim(p_name), ''), 'متجري الجديد'), 80);
+  clean_owner text := left(trim(coalesce(p_owner_name, '')), 80);
   clean_wa text := regexp_replace(coalesce(p_whatsapp, ''), '[^0-9]', '', 'g');
   ta jsonb;
 begin
@@ -41,9 +43,11 @@ begin
 
   ta := jsonb_build_object(
     'phone', clean_wa,
+    '_owner_name', clean_owner,
     '_signup_source', 'self',
     '_signup_at', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-    '_signup_email', uemail
+    '_signup_email', uemail,
+    '_trial_days', 30
   );
 
   insert into public.workspaces (name, plan, active, transfer_accounts)
@@ -58,7 +62,7 @@ begin
 end;
 $$;
 
-grant execute on function public.self_register_workspace(text, text) to authenticated;
+grant execute on function public.self_register_workspace(text, text, text) to authenticated;
 
 -- 2. Admin RPC: Grant, extend (e.g. 30 or 60 days), or revoke Free Month on any merchant account
 create or replace function public.admin_set_trial(

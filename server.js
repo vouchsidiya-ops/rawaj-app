@@ -716,6 +716,7 @@ export function createApp(opts = {}) {
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Expose-Headers', 'X-Response-Time-Ms, X-AI-Model');
     }
     if (req.method === 'OPTIONS') return res.status(204).end();
     next();
@@ -777,24 +778,32 @@ export function createApp(opts = {}) {
     return users.find(u => normalizePhone(u.user_metadata?.whatsapp || u.phone || '') === phone) || null;
   }
 
+  let aiInFlight = 0;
+
   // Health check for Google Cloud Run / Render / frontend auto-detection
   app.get('/health', (_req, res) => {
     const srk = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+    const aiKey = String(process.env.AI_API_KEY || '').trim();
+    const aiKeyValidFormat = aiKey.length >= 20 && (aiKey.startsWith('AIza') || aiKey.startsWith('AQ.') || aiKey.startsWith('sk-ant-'));
     const otpMeta = Boolean(process.env.OTP_META_PHONE_NUMBER_ID && process.env.OTP_META_ACCESS_TOKEN);
     const otpQr = Boolean(process.env.OTP_WA_WORKSPACE_ID && qrManager?.getStatus?.(process.env.OTP_WA_WORKSPACE_ID)?.status === 'connected');
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v41',
+      version: 'v42',
       cors: true,
       whatsapp_qr_supported: true,
-      whatsapp_voice_supported: Boolean(process.env.AI_API_KEY),
+      whatsapp_voice_supported: Boolean(aiKey),
       whatsapp_webhook_configured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.META_APP_SECRET),
       whatsapp_otp_configured: Boolean(opts.otpSender || otpMeta || otpQr),
-      ai_configured: Boolean(process.env.AI_API_KEY),
+      ai_configured: Boolean(aiKey),
+      ai_key_valid_format: aiKeyValidFormat,
+      ai_primary_model: 'gemini-3.8-flash',
+      ai_timeout_ms: 55000,
+      ai_in_flight: aiInFlight,
       service_role_configured: Boolean(opts.serviceSupabaseFactory || (srk && !srk.startsWith('sb_publishable_'))),
-      invoice_agent_ready: Boolean(process.env.AI_API_KEY),
-      inventory_agent_ready: Boolean(process.env.AI_API_KEY),
+      invoice_agent_ready: Boolean(aiKey),
+      inventory_agent_ready: Boolean(aiKey),
       trial_days: TRIAL_DAYS,
       monthly_wa_limit: MONTHLY_WA_LIMIT
     });
@@ -803,7 +812,8 @@ export function createApp(opts = {}) {
   // WhatsApp-only Account Registration (email optional, simple password >= 6 chars)
   app.post('/api/auth/whatsapp/register', async (req, res) => {
     try {
-      const { shop_name, whatsapp, password, email } = req.body || {};
+      const { owner_name, shop_name, whatsapp, password, email } = req.body || {};
+      const cleanOwner = String(owner_name || '').trim().slice(0, 80);
       const cleanShop = String(shop_name || '').trim().slice(0, 80);
       const phone = normalizePhone(whatsapp);
       const pass = String(password || '');
@@ -816,7 +826,7 @@ export function createApp(opts = {}) {
       const authEmail = optEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optEmail) ? optEmail : phoneToSynthEmail(phone);
       const sb = getAdminSb();
       if (!sb) {
-        return res.json({ ok: false, fallback: 'client_signup', auth_email: authEmail, phone });
+        return res.json({ ok: false, fallback: 'client_signup', auth_email: authEmail, phone, owner_name: cleanOwner });
       }
 
       const existing = await findAuthUserByPhone(sb, phone).catch(() => null);
@@ -828,7 +838,7 @@ export function createApp(opts = {}) {
         email: authEmail,
         password: pass,
         email_confirm: true,
-        user_metadata: { shop_name: cleanShop, whatsapp: phone, self_signup: true }
+        user_metadata: { owner_name: cleanOwner, shop_name: cleanShop, whatsapp: phone, self_signup: true }
       });
       if (createErr) {
         return res.status(400).json({ error: createErr.message || 'تعذر إنشاء الحساب' });
@@ -838,6 +848,7 @@ export function createApp(opts = {}) {
       if (uid) {
         const ta = {
           phone,
+          ...(cleanOwner ? { _owner_name: cleanOwner } : {}),
           _signup_source: 'self',
           _signup_at: new Date().toISOString(),
           _signup_email: authEmail,
@@ -852,7 +863,7 @@ export function createApp(opts = {}) {
         }
       }
 
-      return res.json({ ok: true, auth_email: authEmail, phone });
+      return res.json({ ok: true, auth_email: authEmail, phone, owner_name: cleanOwner });
     } catch (err) {
       return res.status(500).json({ error: err.message || 'تعذر إنشاء الحساب' });
     }
@@ -1037,6 +1048,8 @@ export function createApp(opts = {}) {
 
   // Invoice Assistant agent endpoint (Pro 100/mo, Basic 1-month (30-day) free trial)
   app.post('/api/invoice-agent', async (req, res) => {
+    const t0 = Date.now();
+    aiInFlight += 1;
     try {
       const { workspace_id, messages, context } = req.body || {};
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
@@ -1055,16 +1068,29 @@ export function createApp(opts = {}) {
       const out = await generateInvoiceReply({
         apiKey: process.env.AI_API_KEY || '',
         messages,
-        context
+        context,
+        timeoutMs: 36000
       });
-      return res.json(out);
+      const ms = Date.now() - t0;
+      res.setHeader('X-Response-Time-Ms', String(ms));
+      if (out?.model) res.setHeader('X-AI-Model', String(out.model));
+      console.log(`[api/invoice-agent] status=200 ms=${ms} model=${out?.model || 'unknown'} inFlight=${aiInFlight}`);
+      return res.json({ ...out, elapsed_ms: ms });
     } catch (err) {
-      return res.status(err.status || 500).json({ error: err.message || 'تعذر الاتصال بمساعد الفواتير' });
+      const status = err.status || 500;
+      const ms = Date.now() - t0;
+      res.setHeader('X-Response-Time-Ms', String(ms));
+      console.log(`[api/invoice-agent] status=${status} ms=${ms} inFlight=${aiInFlight}`);
+      return res.status(status).json({ error: err.message || 'تعذر الاتصال بمساعد الفواتير' });
+    } finally {
+      aiInFlight = Math.max(0, aiInFlight - 1);
     }
   });
 
   // Inventory & Product Vision AI Assistant (photo + cost/selling price/qty extraction & inventory Q&A)
   app.post('/api/inventory-agent', async (req, res) => {
+    const t0 = Date.now();
+    aiInFlight += 1;
     try {
       const { workspace_id, message, messages, image_base64, image_mime, context } = req.body || {};
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
@@ -1087,11 +1113,26 @@ export function createApp(opts = {}) {
         message: String(message || '').slice(0, 1000),
         imageBase64: cleanImg,
         imageMime: String(image_mime || 'image/jpeg'),
-        context
+        context,
+        timeoutMs: 52000
       });
-      return res.json(out);
+      const ms = Date.now() - t0;
+      res.setHeader('X-Response-Time-Ms', String(ms));
+      if (out?.model) res.setHeader('X-AI-Model', String(out.model));
+      console.log(`[api/inventory-agent] status=200 ms=${ms} model=${out?.model || 'unknown'} img=${cleanImg ? 1 : 0} inFlight=${aiInFlight}`);
+      return res.json({ ...out, elapsed_ms: ms });
     } catch (err) {
-      return res.status(err.status || 500).json({ error: err.message || 'تعذر الاتصال بوكيل المنتجات' });
+      const status = err.status || 500;
+      const ms = Date.now() - t0;
+      res.setHeader('X-Response-Time-Ms', String(ms));
+      console.log(`[api/inventory-agent] status=${status} ms=${ms} inFlight=${aiInFlight}`);
+      return res.status(status).json({
+        error: status === 504
+          ? 'تعذّر تحليل الصورة ضمن المهلة الزمنية، تحقق من الاتصال ومفتاح الذكاء الاصطناعي وحاول مجدداً.'
+          : (err.message || 'تعذّر تحليل الصورة، تحقق من الاتصال ومفتاح الذكاء الاصطناعي وحاول مجدداً.')
+      });
+    } finally {
+      aiInFlight = Math.max(0, aiInFlight - 1);
     }
   });
 

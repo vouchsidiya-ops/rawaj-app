@@ -1,8 +1,8 @@
-import { S, isPro, run, resetApp } from '../state.js';
+import { S, isPro, run, resetApp, brand, getOwnerName, getLoginWhatsApp } from '../state.js';
 import { esc, f, L, PAYK, payKeyLabel, open_, fail, ok, sum, toast, SITE_URL, APP_VERSION, getApiBase, apiUrl, pwInput } from '../utils.js';
 import { t, tr, getLang, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
-import { plansComparisonHTML, requirePro, proTag, supportWaLink, SUPPORT_PHONE_DISPLAY } from '../plans.js';
+import { plansComparisonHTML, requirePro, proTag, supportWaLink, SUPPORT_PHONE_DISPLAY, getTrialStatus, getTrialStartIso, TRIAL_DAYS } from '../plans.js';
 
 function setRow(iconName, label, fn, endHtml = '', icoTone = '') {
   return `
@@ -17,6 +17,144 @@ function setRow(iconName, label, fn, endHtml = '', icoTone = '') {
       </span>
     </button>
   `;
+}
+
+function getSubscriptionExpiryLabel() {
+  if (S.ADM) return tr('حساب إدارة دائم', 'Compte Admin', 'Admin account');
+  if (S.BZ?._pro_expires_at) {
+    const dt = String(S.BZ._pro_expires_at).slice(0, 10);
+    if (dt) return dt;
+  }
+  if (isPro()) return tr('مفعّل (بدون تاريخ انتهاء محدد)', 'Actif (sans date limite)', 'Active (no fixed expiry)');
+  const trial = getTrialStatus();
+  const startIso = getTrialStartIso();
+  if (trial.active && trial.started && startIso) {
+    const startMs = Date.parse(startIso);
+    if (Number.isFinite(startMs)) {
+      const days = Number(S.BZ?._trial_days || TRIAL_DAYS) || TRIAL_DAYS;
+      const endDate = new Date(startMs + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      return `${endDate} (${tr('الشهر المجاني', 'mois gratuit', 'free month')})`;
+    }
+  }
+  if (trial.active && !trial.started) {
+    return tr('شهر مجاني متاح (30 يوماً)', '1 mois gratuit disponible', '1 free month available');
+  }
+  return tr('باقة مجانية دائمة', 'Forfait gratuit illimité', 'Free forever plan');
+}
+
+function ownerProfileSectionHTML() {
+  const ownerName = getOwnerName();
+  const loginWa = getLoginWhatsApp();
+  const rawEmail = String(S.USER?.email || '').trim();
+  const isLegacyEmail = rawEmail && !/^wa\d+@rawaj\.app$/i.test(rawEmail);
+  const trial = getTrialStatus();
+  const planName = S.ADM
+    ? tr('إدارة رواج (Admin)', 'Admin Rawaj', 'Rawaj Admin')
+    : isPro()
+      ? tr('الباقة الاحترافية (Pro ✦)', 'Forfait Pro ✦', 'Pro Plan ✦')
+      : (trial.active && trial.started)
+        ? tr('الأساسية + شهر Pro مجاني', 'Basic + mois Pro gratuit', 'Basic + Free Pro Month')
+        : tr('الباقة الأساسية (مجانية)', 'Forfait Basic (Gratuit)', 'Basic Plan (Free)');
+  const expiryLbl = getSubscriptionExpiryLabel();
+
+  return `
+    <div class="set-group-title" style="margin-top:2px">${tr('بيانات صاحب المحل', 'Profil du propriétaire', 'Shop Owner Profile')}</div>
+    <div class="card" id="ownerProfileCard" style="margin-top:0;margin-bottom:14px;padding:14px">
+      <div class="row" style="margin-bottom:10px">
+        <div class="row-start" style="gap:10px;min-width:0;flex:1">
+          <span class="set-ico acc">${ico('store', 18)}</span>
+          <div style="min-width:0">
+            <strong style="display:block;font-size:15.5px;line-height:1.25">${esc(ownerName || tr('صاحب المحل', 'Propriétaire', 'Shop Owner'))}</strong>
+            <span class="mut" style="font-size:12.5px">${esc(S.BIZ || t('brand'))}</span>
+          </div>
+        </div>
+        <button type="button" class="sm p" onclick="ownerProfileForm()">${t('btn_edit')}</button>
+      </div>
+      <div style="display:grid;gap:7px;font-size:13.5px;border-top:1px solid var(--line);padding-top:10px">
+        <div class="row">
+          <span class="mut">${tr('اسم صاحب المحل', 'Nom du propriétaire', 'Owner name')}</span>
+          <strong>${ownerName ? esc(ownerName) : `<span class="mut">${tr('غير محدد', 'Non défini', 'Not set')}</span>`}</strong>
+        </div>
+        <div class="row">
+          <span class="mut">${tr('اسم المحل', 'Nom de la boutique', 'Shop name')}</span>
+          <strong>${esc(S.BIZ || t('brand'))}</strong>
+        </div>
+        <div class="row">
+          <span class="mut">${tr('واتساب المحل / الدخول', 'WhatsApp (connexion)', 'Shop / Login WhatsApp')}</span>
+          <strong dir="ltr">${loginWa ? `+${esc(loginWa)}` : `<span class="mut">—</span>`}</strong>
+        </div>
+        ${isLegacyEmail ? `
+          <div class="row">
+            <span class="mut">${tr('البريد الإلكتروني للدخول', 'E-mail de connexion', 'Login email')}</span>
+            <strong dir="ltr" style="font-size:12.5px">${esc(rawEmail)}</strong>
+          </div>
+        ` : ''}
+        <div class="row">
+          <span class="mut">${tr('نوع الحساب', 'Type de compte', 'Account plan')}</span>
+          <strong class="${isPro() ? 'paid' : ''}">${planName}</strong>
+        </div>
+        <div class="row">
+          <span class="mut">${tr('انتهاء الاشتراك', 'Fin d’abonnement', 'Subscription expiry')}</span>
+          <strong style="font-size:12.5px">${esc(expiryLbl)}</strong>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function ownerProfileForm() {
+  const ownerName = getOwnerName();
+  const loginWa = getLoginWhatsApp();
+  open_(`
+    <h2>${tr('بيانات صاحب المحل', 'Profil du propriétaire', 'Shop Owner Profile')}</h2>
+    <p class="mut">${tr('يظهر اسمك في تحية الشاشة الرئيسية، واسم محلك أعلى التطبيق وعلى الفواتير.', 'Votre nom apparaît sur l’accueil, et le nom de votre boutique en haut de l’application.', 'Your name appears in the Home greeting, and your shop name at the top of the app.')}</p>
+    <form onsubmit="saveOwnerProfile(event)">
+      <label>${tr('اسم صاحب المحل', 'Nom du propriétaire', 'Owner name')}
+        <input name="owner_name" maxlength="80" required placeholder="${esc(tr('مثال: محمد ولد أحمد', 'Ex : Mohamed Ould Ahmed', 'e.g. Mohamed Ould Ahmed'))}" value="${esc(ownerName)}">
+      </label>
+      <label>${tr('اسم المحل', 'Nom de la boutique', 'Shop name')}
+        <input name="shop_name" maxlength="80" required placeholder="${esc(tr('مثال: متجر النور', 'Ex : Boutique Al-Nour', 'e.g. Al-Nour Shop'))}" value="${esc(S.BIZ || '')}">
+      </label>
+      <label>${tr('رقم واتساب المحل', 'Numéro WhatsApp de la boutique', 'Shop WhatsApp number')}
+        <input name="phone" dir="ltr" inputmode="tel" maxlength="20" placeholder="22246123456" value="${esc(loginWa)}">
+      </label>
+      <button class="p mt-1" style="width:100%">${tr('حفظ البيانات ✓', 'Enregistrer ✓', 'Save Profile ✓')}</button>
+    </form>
+  `);
+}
+
+export function saveOwnerProfile(e) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  const cleanOwner = String(x.owner_name || '').trim().slice(0, 80);
+  const cleanShop = String(x.shop_name || '').trim().slice(0, 80) || S.BIZ;
+  const rawPhone = String(x.phone || '').replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0)).replace(/\D/g, '').replace(/^00+/, '');
+  const cleanPhone = rawPhone.length === 8 ? '222' + rawPhone : rawPhone;
+
+  const nextBz = {
+    ...(S.BZ || {}),
+    _owner_name: cleanOwner,
+    ...(cleanPhone ? { phone: cleanPhone } : {})
+  };
+
+  run(async () => {
+    S.BIZ = cleanShop;
+    S.BZ = nextBz;
+    S.USER = { ...(S.USER || {}), ownerName: cleanOwner, ...(cleanPhone ? { phone: cleanPhone } : {}) };
+    if (S.DEMO) {
+      brand();
+      return;
+    }
+    const upd = { transfer_accounts: nextBz };
+    if (!S.ADM && cleanShop) upd.name = cleanShop;
+    ok(await S.db.from('workspaces').update(upd).eq('id', S.WS));
+    try {
+      await S.db.auth.updateUser({
+        data: { owner_name: cleanOwner, shop_name: cleanShop, ...(cleanPhone ? { whatsapp: cleanPhone } : {}) }
+      });
+    } catch (_) {}
+    brand();
+  }, tr('تم حفظ بيانات صاحب المحل ✓', 'Profil enregistré ✓', 'Owner profile saved ✓'));
 }
 
 export function siteLinkModal() {
@@ -40,7 +178,9 @@ export function more() {
   const planBadge = S.ADM ? 'Admin' : isPro() ? 'PRO' : 'Basic';
 
   return `
-    <div class="set-group-title" style="margin-top:2px">${t('set_grp_lang')}</div>
+    ${ownerProfileSectionHTML()}
+
+    <div class="set-group-title">${t('set_grp_lang')}</div>
     <div class="set-group">
       <div style="padding:13px 14px;border-bottom:1px solid var(--line)">
         <div class="row-start" style="gap:10px">

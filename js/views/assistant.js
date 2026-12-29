@@ -388,11 +388,26 @@ async function callAgent(history) {
     } catch (_) {}
   }
   const { data: { session } } = await S.db.auth.getSession();
-  const resp = await fetch(apiUrl('/api/invoice-agent'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
-    body: JSON.stringify({ workspace_id: S.WS, messages: history, context: buildContext() })
-  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 32000);
+  let resp;
+  try {
+    resp = await fetch(apiUrl('/api/invoice-agent'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+      body: JSON.stringify({ workspace_id: S.WS, messages: history, context: buildContext() }),
+      signal: ctrl.signal
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const te = new Error(tr('انتهت مهلة مساعد الفواتير — حاول مجددًا.', 'Délai dépassé — réessayez.', 'Request timed out — please retry.'));
+      te.status = 504;
+      throw te;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     const err = new Error(data.error || `HTTP ${resp.status}`);
@@ -417,10 +432,21 @@ async function sendPrompt(q) {
   mine.push({ role: 'user', content: q });
   S.LAST_Q = '';
   S.WAIT = true;
-  S.WAIT_MSG = tr('جارٍ تحليل فواتيرك…', 'Analyse de vos factures…', 'Analyzing your invoices…');
+  const startTs = Date.now();
+  const baseWait = tr('جارٍ تحليل فواتيرك…', 'Analyse de vos factures…', 'Analyzing your invoices…');
+  S.WAIT_MSG = baseWait;
   window.render();
 
-  const isBusy = m => /مزدحمة|429|503|busy|rate|quota|overloaded|resource_exhausted|too many|timeout/i.test(m);
+  const waitTimer = setInterval(() => {
+    const sec = Math.floor((Date.now() - startTs) / 1000);
+    S.WAIT_MSG = sec >= 8
+      ? tr(`يوجد ضغط بسيط — جارٍ إتمام الرد… (${sec} ثانية)`, `Forte demande — finalisation… (${sec}s)`, `High load — finishing reply… (${sec}s)`)
+      : `${baseWait} (${sec}s)`;
+    const el = document.querySelector('#chat .msg-wait');
+    if (el) el.textContent = S.WAIT_MSG;
+  }, 1000);
+
+  const isBusy = m => /مزدحمة|429|503|504|busy|rate|quota|overloaded|resource_exhausted|too many|timeout/i.test(m);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   try {
@@ -434,7 +460,7 @@ async function sendPrompt(q) {
         if (attempt) {
           S.WAIT_MSG = tr('جارٍ إكمال الرد تلقائيًا…', 'Finalisation de la réponse…', 'Completing reply…');
           if (S.tab === 5) window.render();
-          await sleep(2500);
+          await sleep(1500);
         }
         try {
           out = await callAgent(compactHistory(mine));
@@ -462,6 +488,7 @@ async function sendPrompt(q) {
     const m = String(x.message || x);
     open_(`<p class="overdue">${esc(m)}</p><p class="mt-2"><button class="p" onclick="retryAsk()">${tr('إعادة المحاولة', 'Réessayer', 'Retry')}</button></p>`);
   } finally {
+    clearInterval(waitTimer);
     S.WAIT = false;
     S.WAIT_MSG = '';
     if (S.tab === 5) window.render();

@@ -21,23 +21,35 @@ function hasConfiguredBackend() {
 /** Compress uploaded/captured product image to lightweight crisp JPEG data URL (~15-25KB). */
 function compressImageFile(file, maxDim = 320, quality = 0.74) {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(val);
+    };
+    const timer = setTimeout(() => done(reject, new Error(tr('استغرقت قراءة الصورة وقتًا طويلًا، حاول بصورة أخرى', 'Lecture de l’image trop longue, réessayez', 'Image loading timed out, try another photo'))), 15000);
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error(tr('تعذر قراءة الصورة', 'Impossible de lire l’image', 'Failed to read image')));
+    reader.onerror = () => done(reject, new Error(tr('تعذر قراءة الصورة', 'Impossible de lire l’image', 'Failed to read image')));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error(tr('ملف الصورة غير صالح', 'Fichier image invalide', 'Invalid image file')));
+      img.onerror = () => done(reject, new Error(tr('ملف الصورة غير صالح', 'Fichier image invalide', 'Invalid image file')));
       img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const cv = document.createElement('canvas');
-        cv.width = w;
-        cv.height = h;
-        const ctx = cv.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(cv.toDataURL('image/jpeg', quality));
+        try {
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const cv = document.createElement('canvas');
+          cv.width = w;
+          cv.height = h;
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          done(resolve, cv.toDataURL('image/jpeg', quality));
+        } catch (err) {
+          done(reject, err);
+        }
       };
       img.src = reader.result;
     };
@@ -342,11 +354,16 @@ function inventoryAiView() {
                     }).join('')}
                   </div>
                 ` : ''}
+                ${m.isError ? `
+                  <div class="row-start mt-1" style="margin-top:8px">
+                    <button type="button" class="sm acc" onclick="retryInvAi()">${tr('إعادة المحاولة', 'Réessayer', 'Retry')}</button>
+                  </div>
+                ` : ''}
               </div>
             `).join('')
           : `<div class="msg">${tr('أهلًا بك! 👋 صوّر أي منتج عندك أو اكتب لي مثلًا: «عندي 20 عطر عود، شريته بـ 3500 وأبيعه بـ 5500» — وسأرتب لك اسمه وكميته وسعره الصافي وربحك تلقائيًا!', 'Bienvenue ! 👋 Prenez un produit en photo ou écrivez : « J’ai 20 parfums Oud, coût 3500, vente 5500 » — je calcule et j’organise tout automatiquement !', 'Welcome! 👋 Snap a product photo or type: "I have 20 Oud perfumes, cost 3500, sell 5500" — I’ll organize name, stock, cost & profit automatically!')}</div>`
         }
-        ${ai.wait ? `<div class="msg msg-wait">${tr('جارٍ تحليل الصورة وحساب الأسعار والأرباح…', 'Analyse de l’image et calcul des marges…', 'Analyzing photo and calculating profits…')}</div>` : ''}
+        ${ai.wait ? `<div class="msg msg-wait"><span id="invAiWaitTxt">${esc(ai.waitMsg || tr('جارٍ تحليل الصورة وحساب الأسعار والأرباح…', 'Analyse de l’image et calcul des marges…', 'Analyzing photo and calculating profits…'))}</span></div>` : ''}
       </div>
 
       <div class="chips">${chips.map((c, i) => `<button type="button" onclick="pickInvAiChip(${i})">${esc(c)}</button>`).join('')}</div>
@@ -488,8 +505,7 @@ function localInventoryAiFallback(msg, hasPhoto) {
   };
 }
 
-export async function sendInvAi(e) {
-  e.preventDefault();
+async function executeInvAi(userContent, photoDataUrl, imageMime, isRetry = false) {
   if (S.INV_AI.wait) return;
   if (!isPro() && !hasProTrial()) {
     return showUpgrade(
@@ -498,43 +514,67 @@ export async function sendInvAi(e) {
     );
   }
 
-  const msg = (e.target.msg?.value || '').trim();
-  const photoDataUrl = S.INV_AI.pendingImg || '';
-  if (!msg && !photoDataUrl) return toast(tr('اكتب رسالة أو التقط صورة للمنتج أولًا', 'Écrivez un message ou prenez une photo d’abord', 'Type a message or take a product photo first'));
+  S.INV_AI.lastReq = { userContent, photoDataUrl, imageMime };
+  const prevHistory = S.INV_AI.chat.filter(m => !m.isError).slice(-8).map(m => ({ role: m.role, content: m.content }));
+  if (!isRetry) {
+    S.INV_AI.chat.push({ role: 'user', content: userContent, photo: photoDataUrl });
+  } else if (S.INV_AI.chat.length && S.INV_AI.chat[S.INV_AI.chat.length - 1]?.isError) {
+    S.INV_AI.chat.pop();
+  }
 
-  e.target.msg.value = '';
-  S.INV_AI.pendingImg = null;
-  const userContent = msg || tr('تعرّف على هذا المنتج من الصورة وجهّز بياناته للمخزون', 'Identifie ce produit sur la photo et prépare sa fiche stock', 'Identify this product from the photo and prepare stock details');
-  const prevHistory = S.INV_AI.chat.slice(-8).map(m => ({ role: m.role, content: m.content }));
-  S.INV_AI.chat.push({ role: 'user', content: userContent, photo: photoDataUrl });
+  const startTs = Date.now();
+  const baseWait = photoDataUrl
+    ? tr('جارٍ تحليل الصورة وحساب الأسعار والأرباح…', 'Analyse de l’image et calcul des marges…', 'Analyzing photo and calculating profits…')
+    : tr('جارٍ تجهيز رد وكيل المنتجات…', 'Préparation de la réponse…', 'Preparing Product AI reply…');
   S.INV_AI.wait = true;
+  S.INV_AI.waitMsg = baseWait;
   window.render();
+
+  const waitTimer = setInterval(() => {
+    const sec = Math.floor((Date.now() - startTs) / 1000);
+    const busyNote = sec >= 10
+      ? tr(`يوجد ضغط بسيط — جارٍ إتمام التحليل… (${sec} ثانية)`, `Forte demande — finalisation en cours… (${sec}s)`, `High load — finishing analysis… (${sec}s)`)
+      : `${baseWait} (${sec}s)`;
+    S.INV_AI.waitMsg = busyNote;
+    const el = document.getElementById('invAiWaitTxt');
+    if (el) el.textContent = busyNote;
+  }, 1000);
 
   try {
     if (!S.DEMO && hasConfiguredBackend()) {
       const { data: { session } } = await S.db.auth.getSession();
-      const imageBase64 = photoDataUrl.includes(',') ? photoDataUrl.split(',')[1] : '';
+      const imageBase64 = photoDataUrl && photoDataUrl.includes(',') ? photoDataUrl.split(',')[1] : '';
       const payload = {
         workspace_id: S.WS,
         message: userContent,
         messages: prevHistory,
         image_base64: imageBase64,
-        image_mime: S.INV_AI.pendingMime || 'image/jpeg',
+        image_mime: imageMime || 'image/jpeg',
         context: { business: S.BIZ, products: S.P.map(p => ({ name: p.name, cat: p.cat, qty: p.qty, cost: p.cost, price: p.price, minQty: p.minQty, soldQty: p.soldQty })) }
       };
-      const attempt = () => fetch(apiUrl('/api/inventory-agent'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
-        body: JSON.stringify(payload)
-      });
+      const ctrl = new AbortController();
+      const hardTimeout = setTimeout(() => ctrl.abort(), 58000);
       let resp;
-      try { resp = await attempt(); } catch (_) {
-        await new Promise(r => setTimeout(r, 2500));
-        resp = await attempt();
+      try {
+        resp = await fetch(apiUrl('/api/inventory-agent'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+          body: JSON.stringify(payload),
+          signal: ctrl.signal
+        });
+      } catch (fetchErr) {
+        if (fetchErr?.name === 'AbortError') {
+          const te = new Error(tr('تعذّر تحليل الصورة ضمن المهلة الزمنية، تحقق من الاتصال ومفتاح الذكاء الاصطناعي وحاول مجدداً.', 'Délai dépassé pour l’analyse — vérifiez la connexion et la clé IA puis réessayez.', 'Photo analysis timed out — check connection and AI key, then retry.'));
+          te.status = 504;
+          throw te;
+        }
+        throw fetchErr;
+      } finally {
+        clearTimeout(hardTimeout);
       }
       const data = await resp.json().catch(() => ({}));
       if (resp.status === 403) throw new Error(data.error || tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'));
-      if (!resp.ok) throw new Error(data.error || tr('تعذر الاتصال بوكيل المنتجات', 'Impossible de joindre l’Agent Produits', 'Could not reach Product AI'));
+      if (!resp.ok) throw new Error(data.error || tr('تعذّر تحليل الصورة، تحقق من الاتصال ومفتاح الذكاء الاصطناعي وحاول مجدداً.', 'Impossible d’analyser la photo — vérifiez la connexion et la clé IA puis réessayez.', 'Could not analyze image — check connection and AI key, then retry.'));
       if (!isPro()) consumeProTrial(tr('وكيل المنتجات الذكي', 'Agent Produits', 'Product AI'));
       S.INV_AI.chat.push({
         role: 'assistant',
@@ -552,11 +592,42 @@ export async function sendInvAi(e) {
       actions: local.actions.map(a => ({ ...a, photo: photoDataUrl }))
     });
   } catch (err) {
-    S.INV_AI.chat.push({ role: 'assistant', content: `${tr('تنبيه', 'Note', 'Notice')}: ${err.message || tr('تعذر الاتصال بالوكيل، أعد المحاولة.', 'Connexion impossible, réessayez.', 'Connection failed, please retry.')}`, actions: [] });
+    const rawMsg = String(err?.message || '').trim();
+    const friendly = tr(
+      'تعذّر تحليل الصورة، تحقق من الاتصال ومفتاح الذكاء الاصطناعي وحاول مجدداً.',
+      'Impossible d’analyser l’image — vérifiez votre connexion et la clé IA puis réessayez.',
+      'Could not analyze the image — check your connection and AI key, then try again.'
+    );
+    const displayMsg = rawMsg && !/^Failed to fetch|NetworkError|Load failed/i.test(rawMsg)
+      ? (rawMsg.includes('تعذّر تحليل الصورة') ? rawMsg : `${friendly}\n(${rawMsg})`)
+      : friendly;
+    S.INV_AI.chat.push({ role: 'assistant', content: displayMsg, actions: [], isError: true });
   } finally {
+    clearInterval(waitTimer);
     S.INV_AI.wait = false;
+    S.INV_AI.waitMsg = '';
     window.render();
   }
+}
+
+export async function sendInvAi(e) {
+  e.preventDefault();
+  if (S.INV_AI.wait) return;
+  const msg = (e.target.msg?.value || '').trim();
+  const photoDataUrl = S.INV_AI.pendingImg || '';
+  const imageMime = S.INV_AI.pendingMime || 'image/jpeg';
+  if (!msg && !photoDataUrl) return toast(tr('اكتب رسالة أو التقط صورة للمنتج أولًا', 'Écrivez un message ou prenez une photo d’abord', 'Type a message or take a product photo first'));
+
+  e.target.msg.value = '';
+  S.INV_AI.pendingImg = null;
+  const userContent = msg || tr('تعرّف على هذا المنتج من الصورة وجهّز بياناته للمخزون', 'Identifie ce produit sur la photo et prépare sa fiche stock', 'Identify this product from the photo and prepare stock details');
+  await executeInvAi(userContent, photoDataUrl, imageMime, false);
+}
+
+export async function retryInvAi() {
+  const last = S.INV_AI.lastReq;
+  if (!last || S.INV_AI.wait) return;
+  await executeInvAi(last.userContent, last.photoDataUrl, last.imageMime, true);
 }
 
 export async function runInvAiAction(msgIdx, actIdx) {
