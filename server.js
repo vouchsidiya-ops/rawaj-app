@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
@@ -12,19 +13,25 @@ import { renderInvoicePng, renderInvoicePdf } from './lib/invoice-render.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TRAIN_DIR = process.env.WA_TRAIN_DIR || '/tmp/rawaj-wa-training';
-export const MONTHLY_WA_LIMIT = 40;
-export const TRIAL_DAYS = 2;
+export const MONTHLY_WA_LIMIT = 100;
+export const TRIAL_DAYS = 14;
 export const TRIAL_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
 export const BASIC_TRIAL_LIMIT = TRIAL_DAYS;
 const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v22.0';
+const SUPPORT_WA = '22227690914';
+
+export function phoneToSynthEmail(raw) {
+  const d = normalizePhone(raw);
+  return d ? `wa${d}@rawaj.app` : '';
+}
 
 export function getPlanQuotaLimit(plan, isAdmin = false) {
   return (isAdmin || plan === 'pro') ? MONTHLY_WA_LIMIT : MONTHLY_WA_LIMIT;
 }
 
 /**
- * Evaluate the 2-day (48-hour) free PRO trial for Basic accounts.
- * Once 48 hours pass (or if revoked), expired=true and PRO access is automatically revoked.
+ * Evaluate the 14-day free PRO trial for Basic accounts.
+ * Once 14 days pass (or if revoked), expired=true and PRO access ends automatically with zero charges.
  */
 export function evaluateTrial(ws, isAdmin = false, nowMs = Date.now()) {
   if (isAdmin || ws?.plan === 'pro') {
@@ -32,7 +39,7 @@ export function evaluateTrial(ws, isAdmin = false, nowMs = Date.now()) {
   }
   const ta = ws?.transfer_accounts || {};
   const customDays = Number(ta._trial_days || 0);
-  const days = customDays >= 1 && customDays <= 30 ? customDays : TRIAL_DAYS;
+  const days = customDays >= 1 && customDays <= 60 ? customDays : TRIAL_DAYS;
   const durMs = days * 24 * 60 * 60 * 1000;
   if (ta._trial_revoked) {
     return { isTrial: true, active: false, started: true, expired: true, remainingMs: 0, days };
@@ -289,9 +296,12 @@ async function authenticateMember(req, workspaceId) {
   return { user: userData.user, isAdmin, userSb };
 }
 
-export function createApp() {
+export function createApp(opts = {}) {
   const app = express();
   app.disable('x-powered-by');
+  const otpStore = new Map();
+  const otpSecret = process.env.WHATSAPP_ENCRYPTION_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || crypto.randomBytes(32).toString('hex');
+  const getAdminSb = () => (typeof opts.serviceSupabaseFactory === 'function' ? opts.serviceSupabaseFactory() : tryGetServiceSupabase());
 
   // Persist WhatsApp companion credentials in Supabase so a Render restart does not force a re-scan
   const waStore = {
@@ -444,7 +454,7 @@ export function createApp() {
     }
     if (!ws || ws.active === false) return null;
 
-    // Enforce 2-day free trial automatically even without service_role!
+    // Enforce 14-day free trial automatically even without service_role!
     const trialCheck = evaluateTrial(ws, false);
     if (trialCheck.isTrial && trialCheck.expired) {
       qrManager.disconnect(ws.id).catch(() => {});
@@ -719,9 +729,59 @@ export function createApp() {
     }
   }));
 
+  function hashOtp(purpose, phone, code) {
+    return crypto.createHmac('sha256', otpSecret).update(`${purpose}:${phone}:${code}`).digest('hex');
+  }
+
+  async function sendWhatsAppOtp(phone, text) {
+    if (typeof opts.otpSender === 'function') {
+      await opts.otpSender(phone, text);
+      return { sent: true, channel: 'custom' };
+    }
+    const metaId = process.env.OTP_META_PHONE_NUMBER_ID || '';
+    const metaTok = process.env.OTP_META_ACCESS_TOKEN || '';
+    if (metaId && metaTok) {
+      await sendMetaWhatsAppText({ phoneNumberId: metaId, accessToken: metaTok, to: phone, body: text });
+      return { sent: true, channel: 'meta' };
+    }
+    const qrWsId = process.env.OTP_WA_WORKSPACE_ID || '';
+    if (qrWsId && qrManager?.getStatus?.(qrWsId)?.status === 'connected') {
+      await qrManager.sendMediaToPhone(qrWsId, phone, { text });
+      return { sent: true, channel: 'qr' };
+    }
+    return { sent: false, channel: null };
+  }
+
+  async function findAuthUserByPhone(sb, phone) {
+    const synthEmail = phoneToSynthEmail(phone);
+    // 1. Check workspaces matching phone in transfer_accounts to resolve any user who added an optional email
+    let candidateEmails = [synthEmail];
+    try {
+      const { data: wsRows } = await sb.from('workspaces').select('id, transfer_accounts').limit(500);
+      for (const w of (wsRows || [])) {
+        const ta = w.transfer_accounts || {};
+        if (normalizePhone(ta.phone) === phone && ta._signup_email) {
+          candidateEmails.unshift(String(ta._signup_email).trim().toLowerCase());
+        }
+      }
+    } catch (_) {}
+
+    // 2. Look up user in Supabase Auth admin list
+    const { data, error } = await sb.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    if (error) throw error;
+    const users = data?.users || [];
+    for (const em of candidateEmails) {
+      const hit = users.find(u => String(u.email || '').toLowerCase() === em);
+      if (hit) return hit;
+    }
+    return users.find(u => normalizePhone(u.user_metadata?.whatsapp || u.phone || '') === phone) || null;
+  }
+
   // Health check for Google Cloud Run / Render / frontend auto-detection
   app.get('/health', (_req, res) => {
     const srk = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+    const otpMeta = Boolean(process.env.OTP_META_PHONE_NUMBER_ID && process.env.OTP_META_ACCESS_TOKEN);
+    const otpQr = Boolean(process.env.OTP_WA_WORKSPACE_ID && qrManager?.getStatus?.(process.env.OTP_WA_WORKSPACE_ID)?.status === 'connected');
     res.json({
       ok: true,
       service: 'rawaj-app',
@@ -729,15 +789,252 @@ export function createApp() {
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(process.env.AI_API_KEY),
       whatsapp_webhook_configured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.META_APP_SECRET),
+      whatsapp_otp_configured: Boolean(opts.otpSender || otpMeta || otpQr),
       ai_configured: Boolean(process.env.AI_API_KEY),
-      service_role_configured: Boolean(srk && !srk.startsWith('sb_publishable_')),
+      service_role_configured: Boolean(opts.serviceSupabaseFactory || (srk && !srk.startsWith('sb_publishable_'))),
       invoice_agent_ready: Boolean(process.env.AI_API_KEY),
       inventory_agent_ready: Boolean(process.env.AI_API_KEY),
-      trial_days: TRIAL_DAYS
+      trial_days: TRIAL_DAYS,
+      monthly_wa_limit: MONTHLY_WA_LIMIT
     });
   });
 
-  // Invoice Assistant agent endpoint (Pro 40/mo, Basic 2-day auto-revoking free trial)
+  // WhatsApp-only Account Registration (email optional, simple password >= 6 chars)
+  app.post('/api/auth/whatsapp/register', async (req, res) => {
+    try {
+      const { shop_name, whatsapp, password, email } = req.body || {};
+      const cleanShop = String(shop_name || '').trim().slice(0, 80);
+      const phone = normalizePhone(whatsapp);
+      const pass = String(password || '');
+      const optEmail = String(email || '').trim().toLowerCase();
+
+      if (!cleanShop) return res.status(400).json({ error: 'أدخل اسم المحل أو النشاط' });
+      if (phone.length < 8) return res.status(400).json({ error: 'أدخل رقم واتساب صحيحًا (8 أرقام على الأقل)' });
+      if (pass.length < 6) return res.status(400).json({ error: 'اختر كلمة سر بسيطة من 6 أحرف أو أرقام على الأقل' });
+
+      const authEmail = optEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optEmail) ? optEmail : phoneToSynthEmail(phone);
+      const sb = getAdminSb();
+      if (!sb) {
+        return res.json({ ok: false, fallback: 'client_signup', auth_email: authEmail, phone });
+      }
+
+      const existing = await findAuthUserByPhone(sb, phone).catch(() => null);
+      if (existing) {
+        return res.status(409).json({ error: 'رقم الواتساب هذا مسجّل بالفعل — استخدم «تسجيل الدخول» أو «نسيت كلمة السر؟».' });
+      }
+
+      const { data: created, error: createErr } = await sb.auth.admin.createUser({
+        email: authEmail,
+        password: pass,
+        email_confirm: true,
+        user_metadata: { shop_name: cleanShop, whatsapp: phone, self_signup: true }
+      });
+      if (createErr) {
+        return res.status(400).json({ error: createErr.message || 'تعذر إنشاء الحساب' });
+      }
+
+      const uid = created.user?.id;
+      if (uid) {
+        const ta = {
+          phone,
+          _signup_source: 'self',
+          _signup_at: new Date().toISOString(),
+          _signup_email: authEmail,
+          _trial_days: TRIAL_DAYS
+        };
+        const { data: ws } = await sb.from('workspaces')
+          .insert({ name: cleanShop, plan: 'basic', active: true, transfer_accounts: ta })
+          .select('id')
+          .single();
+        if (ws?.id) {
+          await sb.from('workspace_members').insert({ workspace_id: ws.id, user_id: uid, role: 'owner' });
+        }
+      }
+
+      return res.json({ ok: true, auth_email: authEmail, phone });
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'تعذر إنشاء الحساب' });
+    }
+  });
+
+  // Send 6-digit OTP to WhatsApp (for login or password reset — NEVER via email)
+  app.post('/api/auth/whatsapp/send-otp', async (req, res) => {
+    try {
+      const { whatsapp, purpose = 'login' } = req.body || {};
+      const cleanPurpose = purpose === 'reset' ? 'reset' : 'login';
+      const phone = normalizePhone(whatsapp);
+      if (phone.length < 8) {
+        return res.status(400).json({ error: 'أدخل رقم واتساب صحيحًا (8 أرقام على الأقل)' });
+      }
+
+      const key = `${cleanPurpose}:${phone}`;
+      const prev = otpStore.get(key);
+      if (prev && Date.now() - prev.sentAt < 25000) {
+        return res.status(429).json({ error: 'انتظر قليلًا قبل طلب رمز جديد.' });
+      }
+
+      const code = String(crypto.randomInt(100000, 999999));
+      const msg = cleanPurpose === 'reset'
+        ? `رمز استعادة كلمة السر في تطبيق رواج: ${code}\nصالح لمدة 10 دقائق. لا تشارك هذا الرمز مع أحد.`
+        : `رمز الدخول إلى حسابك في تطبيق رواج: ${code}\nصالح لمدة 10 دقائق. لا تشارك هذا الرمز مع أحد.`;
+
+      const delivery = await sendWhatsAppOtp(phone, msg);
+      if (!delivery.sent) {
+        const supportMsg = cleanPurpose === 'reset'
+          ? `السلام عليكم، نسيت كلمة سر حسابي في رواج ورقم واتساب الحساب هو +${phone}. أرجو المساعدة في إعادة التعيين.`
+          : `السلام عليكم، أريد الدخول لحسابي في رواج برقم +${phone}.`;
+        return res.json({
+          ok: false,
+          code: 'otp_sender_unconfigured',
+          wa_support_url: `https://wa.me/${SUPPORT_WA}?text=${encodeURIComponent(supportMsg)}`,
+          error: cleanPurpose === 'reset'
+            ? 'خدمة إرسال رموز واتساب التلقائية غير مربوطة بالخادم بعد. تواصل مع الدعم (+222 27 69 09 14) لاستعادة كلمة السر فورًا عبر واتساب.'
+            : 'خدمة إرسال رموز واتساب التلقائية غير مربوطة بالخادم بعد. يمكنك الدخول فورًا بكلمة السر أو التواصل مع الدعم (+222 27 69 09 14).'
+        });
+      }
+
+      otpStore.set(key, {
+        hash: hashOtp(cleanPurpose, phone, code),
+        expiresAt: Date.now() + 10 * 60 * 1000,
+        attempts: 0,
+        sentAt: Date.now()
+      });
+
+      return res.json({ ok: true, channel: delivery.channel, phone, expires_in: 600 });
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'تعذر إرسال رمز التحقق عبر واتساب' });
+    }
+  });
+
+  // Verify 6-digit WhatsApp OTP for instant passwordless login
+  app.post('/api/auth/whatsapp/verify-otp', async (req, res) => {
+    try {
+      const { whatsapp, code } = req.body || {};
+      const phone = normalizePhone(whatsapp);
+      const cleanCode = String(code || '').replace(/\D/g, '');
+      if (phone.length < 8 || cleanCode.length !== 6) {
+        return res.status(400).json({ error: 'أدخل رقم الواتساب ورمز التحقق المكوّن من 6 أرقام' });
+      }
+
+      const key = `login:${phone}`;
+      const rec = otpStore.get(key);
+      if (!rec || Date.now() > rec.expiresAt) {
+        otpStore.delete(key);
+        return res.status(400).json({ error: 'انتهت صلاحية الرمز — اطلب رمزًا جديدًا على واتساب.' });
+      }
+      if (rec.attempts >= 5) {
+        otpStore.delete(key);
+        return res.status(429).json({ error: 'تم تجاوز عدد المحاولات — اطلب رمزًا جديدًا.' });
+      }
+      rec.attempts += 1;
+
+      if (!timingSafeEqualStr(rec.hash, hashOtp('login', phone, cleanCode))) {
+        return res.status(400).json({ error: 'رمز التحقق غير صحيح، حاول مرة أخرى.' });
+      }
+      otpStore.delete(key);
+
+      const sb = getAdminSb();
+      if (!sb) {
+        return res.status(503).json({ error: 'الخادم يحتاج مفتاح SUPABASE_SERVICE_ROLE_KEY لإتمام الدخول التلقائي برمز OTP.' });
+      }
+
+      const user = await findAuthUserByPhone(sb, phone);
+      if (!user || !user.email) {
+        return res.status(404).json({ error: 'لا يوجد حساب مسجّل بهذا الرقم — أنشئ حسابًا جديدًا أولًا.' });
+      }
+
+      const { data: linkData, error: linkErr } = await sb.auth.admin.generateLink({
+        type: 'magiclink',
+        email: user.email
+      });
+      if (linkErr) throw linkErr;
+
+      const tokenHash = linkData?.properties?.hashed_token;
+      if (!tokenHash) throw new Error('تعذر توليد جلسة الدخول');
+
+      return res.json({ ok: true, token_hash: tokenHash, email: user.email, phone });
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'تعذر التحقق من الرمز' });
+    }
+  });
+
+  // Reset Password using 6-digit WhatsApp OTP (NEVER via email)
+  app.post('/api/auth/whatsapp/reset-password', async (req, res) => {
+    try {
+      const { whatsapp, code, new_password } = req.body || {};
+      const phone = normalizePhone(whatsapp);
+      const cleanCode = String(code || '').replace(/\D/g, '');
+      const pass = String(new_password || '');
+      if (phone.length < 8 || cleanCode.length !== 6) {
+        return res.status(400).json({ error: 'أدخل رقم الواتساب ورمز التحقق المكوّن من 6 أرقام' });
+      }
+      if (pass.length < 6) {
+        return res.status(400).json({ error: 'اختر كلمة سر جديدة من 6 أحرف أو أرقام على الأقل' });
+      }
+
+      const key = `reset:${phone}`;
+      const rec = otpStore.get(key);
+      if (!rec || Date.now() > rec.expiresAt) {
+        otpStore.delete(key);
+        return res.status(400).json({ error: 'انتهت صلاحية الرمز — اطلب رمزًا جديدًا على واتساب.' });
+      }
+      if (rec.attempts >= 5) {
+        otpStore.delete(key);
+        return res.status(429).json({ error: 'تم تجاوز عدد المحاولات — اطلب رمزًا جديدًا.' });
+      }
+      rec.attempts += 1;
+
+      if (!timingSafeEqualStr(rec.hash, hashOtp('reset', phone, cleanCode))) {
+        return res.status(400).json({ error: 'رمز التحقق غير صحيح، حاول مرة أخرى.' });
+      }
+      otpStore.delete(key);
+
+      const sb = getAdminSb();
+      if (!sb) {
+        return res.status(503).json({ error: 'الخادم يحتاج مفتاح SUPABASE_SERVICE_ROLE_KEY لتحديث كلمة السر تلقائيًا.' });
+      }
+
+      const user = await findAuthUserByPhone(sb, phone);
+      if (!user) {
+        return res.status(404).json({ error: 'لا يوجد حساب مسجّل بهذا الرقم.' });
+      }
+
+      const { error: updErr } = await sb.auth.admin.updateUserById(user.id, { password: pass });
+      if (updErr) throw updErr;
+
+      return res.json({ ok: true, email: user.email, phone });
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'تعذر تحديث كلمة السر' });
+    }
+  });
+
+  // In-app Pro subscription payment submission (Bankily / Sedad / Masrvi)
+  app.post('/api/billing/submit', async (req, res) => {
+    try {
+      const { workspace_id, cycle, method, ref, phone, amount } = req.body || {};
+      if (!workspace_id || !ref) return res.status(400).json({ error: 'بيانات الدفع ناقصة' });
+
+      const { userSb } = await authenticateMember(req, workspace_id);
+      const { ws, db } = await loadWorkspace(getAdminSb(), workspace_id, userSb);
+      const nextTa = {
+        ...(ws.transfer_accounts || {}),
+        _pro_payment_request: {
+          cycle: cycle === 'annual' ? 'annual' : 'monthly',
+          amount: String(amount || '').slice(0, 60),
+          method: String(method || 'Bankily').slice(0, 30),
+          ref: String(ref || '').trim().slice(0, 60),
+          phone: normalizePhone(phone || ws.transfer_accounts?.phone || ''),
+          submitted_at: new Date().toISOString()
+        }
+      };
+      await db.from('workspaces').update({ transfer_accounts: nextTa }).eq('id', ws.id);
+      return res.json({ ok: true });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر تسجيل طلب الاشتراك' });
+    }
+  });
+
+  // Invoice Assistant agent endpoint (Pro 100/mo, Basic 14-day free trial)
   app.post('/api/invoice-agent', async (req, res) => {
     try {
       const { workspace_id, messages, context } = req.body || {};
@@ -749,7 +1046,7 @@ export function createApp() {
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial) {
         if (trial.expired) {
-          return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.' });
+          return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.' });
         }
         await ensureTrialStarted(ws, db);
       }
@@ -777,7 +1074,7 @@ export function createApp() {
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial) {
         if (trial.expired) {
-          return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.' });
+          return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.' });
         }
         await ensureTrialStarted(ws, db);
       }
@@ -797,7 +1094,7 @@ export function createApp() {
     }
   });
 
-  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 40/mo, Basic 2-day free trial)
+  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 100/mo, Basic 14-day free trial)
   app.post('/api/whatsapp/qr/start', async (req, res) => {
     try {
       const { workspace_id, pairing_phone, force } = req.body || {};
@@ -812,8 +1109,8 @@ export function createApp() {
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.expired
-            ? 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.'
-            : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
+            ? 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
+            : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);
@@ -1097,8 +1394,8 @@ export function createApp() {
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.expired || allowance.isTrial
-            ? 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.'
-            : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
+            ? 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
+            : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);
@@ -1139,7 +1436,7 @@ export function createApp() {
     }
   });
 
-  // 4. Authenticated Merchant: Test/Simulate WhatsApp Agent against real catalog (Pro or Basic 2-day trial)
+  // 4. Authenticated Merchant: Test/Simulate WhatsApp Agent against real catalog (Pro or Basic 14-day trial)
   app.post('/api/whatsapp/simulate', async (req, res) => {
     try {
       const { workspace_id, message, customer_name, customer_phone, create_order } = req.body || {};
@@ -1156,8 +1453,8 @@ export function createApp() {
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.expired || allowance.isTrial
-            ? 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. ارتقِ إلى PRO للمتابعة.'
-            : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
+            ? 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
+            : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);
@@ -1364,7 +1661,7 @@ export function createApp() {
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
-        return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.' });
+        return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم.' });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 
@@ -1434,7 +1731,7 @@ export function createApp() {
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
-        return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.' });
+        return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم.' });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 
@@ -1521,8 +1818,8 @@ export function createApp() {
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.expired
-            ? 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.'
-            : 'وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.'
+            ? 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم.'
+            : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);
@@ -1601,7 +1898,7 @@ export function createApp() {
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
-        return res.status(403).json({ error: 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.' });
+        return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم.' });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 

@@ -3799,3 +3799,106 @@ dialog#dlg::before {
   justify-content: center;
   flex-shrink: 0;
 }
+
+/* Password input with clean eye visibility toggle (RTL & LTR safe) */
+.pw-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.pw-wrap input {
+  width: 100%;
+  margin: 0;
+  padding-left: 14px;
+  padding-right: 48px;
+}
+
+.pw-toggle {
+  position: absolute;
+  right: 6px;
+  left: auto;
+  top: 0;
+  bottom: 0;
+  margin: auto;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--mut);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none;
+  transform: none;
+}
+
+.pw-toggle:hover {
+  background: var(--surface-2);
+  color: var(--pri);
+  transform: none;
+}
+
+.pw-toggle:active {
+  transform: scale(0.95);
+}
+
+/* Mobile-safe plan grid & buttons (zero horizontal overflow at 360px-390px) */
+.plans-grid > *,
+.plan {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.plan button,
+.plan .btn,
+dialog button,
+dialog .btn {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
+  max-width: 100%;
+}
+
+/* 3-Tile Bankily / Sedad / Masrvi grid for in-app PRO subscription */
+.pay-3-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.pay-3-grid .pay-tile {
+  padding: 10px 6px 8px;
+  min-height: 98px;
+}
+
+.pay-3-grid .pay-logo-box {
+  height: 52px;
+  padding: 5px;
+}
+
+.pay-3-grid .pay-logo-box img {
+  max-height: 40px;
+}
+
+.pay-3-grid .pay-tile[data-method="bankily"] .pay-logo-box img {
+  max-height: 48px;
+}
+
+.bill-save-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: #F5A623;
+  color: #13232A;
+  margin-inline-start: 4px;
+}
+

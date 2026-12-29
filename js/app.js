@@ -1,8 +1,8 @@
 import { S, st, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from './state.js';
-import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, esc } from './utils.js';
+import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, esc, apiUrl, pwInput, togglePw } from './utils.js';
 import { t, setLang, applyLangToShell } from './i18n.js';
 import { ico } from './icons.js';
-import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction } from './plans.js';
+import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction, setBillingCycle, proSubscribeModal, submitProPayment, supportWaLink, SUPPORT_PHONE_DISPLAY } from './plans.js';
 import { dash, openNotifications, dismissOnboarding } from './views/dashboard.js';
 import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
 import { clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient } from './views/clients.js';
@@ -15,6 +15,9 @@ import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQr
 
 const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView, newInvoiceView];
 let AUTH_MODE = 'login';
+let LOGIN_METHOD = 'otp';
+let LOGIN_OTP_PHONE = '';
+let RESET_OTP_PHONE = '';
 let DEFERRED_INSTALL_PROMPT = null;
 
 function isPwaInstalled() {
@@ -196,8 +199,30 @@ export function go(i) {
   if (i === 4 && S.ADM) loadAcc();
 }
 
+function normWaDigits(raw) {
+  const d = String(raw || '').replace(/\D/g, '');
+  return d.length === 8 ? '222' + d : d;
+}
+
+function waSynthEmail(rawPhone) {
+  const d = normWaDigits(rawPhone);
+  return d ? `wa${d}@rawaj.app` : '';
+}
+
 export function setAuthMode(mode) {
   AUTH_MODE = mode === 'signup' ? 'signup' : 'login';
+  LOGIN_OTP_PHONE = '';
+  login();
+}
+
+export function setLoginMethod(method) {
+  LOGIN_METHOD = method === 'password' ? 'password' : 'otp';
+  LOGIN_OTP_PHONE = '';
+  login();
+}
+
+export function resetWaOtpFlow() {
+  LOGIN_OTP_PHONE = '';
   login();
 }
 
@@ -211,6 +236,7 @@ export function login() {
   document.getElementById('demoBanner').hidden = true;
 
   const isSignup = AUTH_MODE === 'signup';
+  const isOtpLogin = LOGIN_METHOD !== 'password';
 
   document.getElementById('view').innerHTML = `
     <div class="landing-wrap">
@@ -219,10 +245,10 @@ export function login() {
           <div>
             <div class="row-start" style="margin-bottom:10px">
               <img src="assets/rawaj-mark.png" alt="رواج" style="height:36px;width:auto;object-fit:contain">
-              <span class="pro-pill lg">${t('slogan')}</span>
+              <span class="pro-pill lg">${t('trial_banner_cta')}</span>
             </div>
             <h2 style="margin-top:6px;font-size:clamp(22px,4.5vw,30px)">${t('slogan')}</h2>
-            <p>فواتير فورية، تتبّع العملاء والديون، طرق الدفع Bankily وSedad وMasrvi ونقداً، المخزون والأرباح، والتقارير في مكان واحد.</p>
+            <p>فواتير فورية، تتبّع العملاء والديون، طرق الدفع Bankily وSedad وMasrvi ونقداً، المخزون والأرباح، والتقارير في مكان واحد. ${t('trial_no_card_note')}</p>
             <div class="row-start" style="flex-wrap:wrap">
               <button type="button" class="acc" onclick="setAuthMode('signup');document.getElementById('authCard')?.scrollIntoView({behavior:'smooth'})">${t('signup_btn')}</button>
               <button type="button" class="sm" style="background:#144B59;color:#FFFFFF;border-color:#266373" onclick="installApp()">${ico('download', 16)}<span>${t('install_cta')}</span></button>
@@ -252,28 +278,67 @@ export function login() {
               <label>${t('field_whatsapp')}
                 <input name="whatsapp" dir="ltr" inputmode="tel" pattern="[+0-9 ]{8,16}" required placeholder="46123456">
               </label>
-              <label>${t('email_lbl')}
-                <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
+              <label>${t('simple_pass_lbl')}
+                ${pwInput({ name: 'password', minlength: 6, required: true, autocomplete: 'new-password', placeholder: 'مثال: 123456' })}
               </label>
-              <label>${t('password_lbl')}
-                <input name="password" type="password" dir="ltr" minlength="8" autocomplete="new-password" required placeholder="••••••••">
+              <label>${t('email_optional_lbl')}
+                <input name="email" type="email" dir="ltr" placeholder="اختياري — اتركه فارغًا إن شئت">
               </label>
               <p id="authErr" class="overdue" style="margin:4px 0"></p>
               <button class="acc mt-1" id="signupBtn" style="width:100%">${t('signup_btn')}</button>
+              <p class="mut" style="text-align:center;font-size:12px;margin:6px 0 0">${t('trial_no_card_note')}</p>
             </form>
           ` : `
-            <form onsubmit="auth(event)">
-              <label>${t('email_lbl')}
-                <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
-              </label>
-              <label>${t('password_lbl')}
-                <input name="password" type="password" dir="ltr" minlength="8" required placeholder="••••••••">
-              </label>
-              <div style="text-align:end;margin:-4px 0 8px">
-                <button type="button" class="link-btn" onclick="forgotPassForm()">${t('forgot_pass')}</button>
-              </div>
-              <button class="p mt-1" style="width:100%">${t('login_btn')}</button>
-            </form>
+            <div class="seg-tabs" id="loginMethodTabs" style="margin-bottom:10px">
+              <button type="button" class="${isOtpLogin ? 'on' : ''}" onclick="setLoginMethod('otp')">${t('login_otp_tab')}</button>
+              <button type="button" class="${!isOtpLogin ? 'on' : ''}" onclick="setLoginMethod('password')">${t('login_pass_tab')}</button>
+            </div>
+
+            ${isOtpLogin ? (
+              !LOGIN_OTP_PHONE ? `
+                <form onsubmit="sendWaLoginOtp(event)">
+                  <label>${t('field_whatsapp')}
+                    <input name="whatsapp" dir="ltr" inputmode="tel" pattern="[+0-9 ]{8,16}" required placeholder="46123456">
+                  </label>
+                  <p id="otpLoginErr" class="overdue" style="margin:4px 0"></p>
+                  <div id="otpFallbackBox" hidden style="margin:8px 0"></div>
+                  <button class="p mt-1" id="sendOtpBtn" style="width:100%">${ico('whatsapp', 17)}<span>${t('send_otp_btn')}</span></button>
+                  <div style="text-align:end;margin-top:8px">
+                    <button type="button" class="link-btn" onclick="forgotPassForm()">${t('forgot_pass')}</button>
+                  </div>
+                </form>
+              ` : `
+                <form onsubmit="verifyWaLoginOtp(event)">
+                  <div class="card" style="background:var(--ok-bg);border-color:var(--ok);padding:9px 12px;margin-bottom:10px;font-size:13px">
+                    تم إرسال رمز تحقق من 6 أرقام على واتساب إلى <strong dir="ltr">+${esc(LOGIN_OTP_PHONE)}</strong>
+                  </div>
+                  <input type="hidden" name="whatsapp" value="${esc(LOGIN_OTP_PHONE)}">
+                  <label>${t('otp_code_lbl')}
+                    <input name="code" dir="ltr" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" style="letter-spacing:4px;font-weight:800;text-align:center">
+                  </label>
+                  <p id="otpLoginErr" class="overdue" style="margin:4px 0"></p>
+                  <button class="acc mt-1" id="verifyOtpBtn" style="width:100%">${t('verify_otp_btn')}</button>
+                  <div class="row mt-1" style="margin-top:8px">
+                    <button type="button" class="link-btn" onclick="resetWaOtpFlow()">تغيير الرقم</button>
+                    <button type="button" class="link-btn" onclick="setLoginMethod('password')">الدخول بكلمة السر</button>
+                  </div>
+                </form>
+              `
+            ) : `
+              <form onsubmit="auth(event)">
+                <label>${t('wa_or_email_lbl')}
+                  <input name="identifier" type="text" dir="ltr" required placeholder="46123456">
+                </label>
+                <label>${t('password_lbl')}
+                  ${pwInput({ name: 'password', minlength: 6, required: true, autocomplete: 'current-password', placeholder: '••••••' })}
+                </label>
+                <div style="text-align:end;margin:-4px 0 8px">
+                  <button type="button" class="link-btn" onclick="forgotPassForm()">${t('forgot_pass')}</button>
+                </div>
+                <p id="authErr" class="overdue" style="margin:4px 0"></p>
+                <button class="p mt-1" style="width:100%">${t('login_btn')}</button>
+              </form>
+            `}
           `}
 
           <div class="landing-demo-split">
@@ -304,49 +369,208 @@ export function login() {
 
       <div class="card mt-2" style="text-align:center">
         <a href="${SITE_URL}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none">${t('brand')} · <bdi dir="ltr" style="font-weight:700">rawaj-app.onrender.com</bdi></a>
-        <div class="mut" style="margin-top:4px">WhatsApp: <a href="https://wa.me/22227690914" target="_blank" rel="noopener" dir="ltr" style="font-weight:700;color:var(--pri);text-decoration:none">+222 27 69 09 14</a></div>
+        <div class="mut" style="margin-top:6px">
+          ${t('contact_support')}: <a href="${esc(supportWaLink())}" target="_blank" rel="noopener" dir="ltr" style="font-weight:700;color:var(--pri);text-decoration:none">${SUPPORT_PHONE_DISPLAY}</a>
+        </div>
       </div>
     </div>
   `;
 }
 
-export function forgotPassForm() {
+export async function sendWaLoginOtp(e) {
+  e.preventDefault();
+  const raw = e.target.whatsapp?.value || '';
+  const phone = normWaDigits(raw);
+  const errEl = document.getElementById('otpLoginErr');
+  const fbBox = document.getElementById('otpFallbackBox');
+  const btn = document.getElementById('sendOtpBtn');
+  if (errEl) errEl.textContent = '';
+  if (fbBox) fbBox.hidden = true;
+  if (phone.length < 8) {
+    if (errEl) errEl.textContent = 'أدخل رقم واتساب صحيحًا (8 أرقام على الأقل).';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch(apiUrl('/api/auth/whatsapp/send-otp'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ whatsapp: phone, purpose: 'login' })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data.ok) {
+      LOGIN_OTP_PHONE = phone;
+      toast('تم إرسال رمز التحقق على واتساب ✓');
+      login();
+      return;
+    }
+    if (errEl) errEl.textContent = data.error || 'تعذر إرسال الرمز عبر واتساب حاليًا.';
+    if (fbBox) {
+      fbBox.innerHTML = `
+        <div class="grid" style="margin-top:4px">
+          <button type="button" class="sm acc" onclick="setLoginMethod('password')">الدخول بكلمة السر الآن</button>
+          <a class="btn sm p" target="_blank" rel="noopener" href="${esc(data.wa_support_url || supportWaLink('أريد الدخول لحسابي في رواج برقم +' + phone))}">${t('contact_support')}</a>
+        </div>
+      `;
+      fbBox.hidden = false;
+    }
+  } catch (_) {
+    if (errEl) errEl.textContent = 'تعذر الاتصال بخادم إرسال رموز واتساب. يمكنك الدخول بكلمة السر الآن.';
+    if (fbBox) {
+      fbBox.innerHTML = `<button type="button" class="sm acc" style="width:100%" onclick="setLoginMethod('password')">الدخول بكلمة السر الآن</button>`;
+      fbBox.hidden = false;
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+export async function verifyWaLoginOtp(e) {
+  e.preventDefault();
+  const phone = normWaDigits(e.target.whatsapp?.value || LOGIN_OTP_PHONE);
+  const code = String(e.target.code?.value || '').replace(/\D/g, '');
+  const errEl = document.getElementById('otpLoginErr');
+  const btn = document.getElementById('verifyOtpBtn');
+  if (errEl) errEl.textContent = '';
+  if (code.length !== 6) {
+    if (errEl) errEl.textContent = 'أدخل الرمز المكوّن من 6 أرقام.';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch(apiUrl('/api/auth/whatsapp/verify-otp'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ whatsapp: phone, code })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok || !data.token_hash) {
+      throw new Error(data.error || 'رمز التحقق غير صحيح');
+    }
+    const r = await S.db.auth.verifyOtp({ token_hash: data.token_hash, type: 'magiclink' });
+    if (r.error) throw r.error;
+    LOGIN_OTP_PHONE = '';
+    resetApp();
+    await enter();
+  } catch (err) {
+    if (errEl) errEl.textContent = err?.message || 'تعذر التحقق من الرمز، حاول مرة أخرى.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+export function forgotPassForm(stepPhone = '') {
+  RESET_OTP_PHONE = stepPhone ? normWaDigits(stepPhone) : '';
+  if (!RESET_OTP_PHONE) {
+    open_(`
+      <h2>استعادة كلمة السر عبر واتساب</h2>
+      <p class="mut">أدخل رقم الواتساب الخاص بحسابك وسنرسل لك رمز تحقق (كود) على واتساب لاختيار كلمة سر جديدة:</p>
+      <form onsubmit="sendWaResetOtp(event)">
+        <label>${t('field_whatsapp')}
+          <input name="whatsapp" type="tel" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required placeholder="46123456">
+        </label>
+        <p id="resetErr" class="overdue"></p>
+        <div id="resetFallbackBox" hidden style="margin:8px 0"></div>
+        <button class="p mt-1" id="resetSendBtn" style="width:100%">${ico('whatsapp', 17)}<span>إرسال رمز التحقق على واتساب</span></button>
+      </form>
+    `);
+    return;
+  }
+
   open_(`
-    <h2>إعادة تعيين كلمة السر</h2>
-    <p class="mut">أدخل بريدك الإلكتروني المسجّل في رَواج وسنرسل لك رابطًا آمنًا لتعيين كلمة سر جديدة:</p>
-    <form onsubmit="sendResetEmail(event)">
-      <label>البريد الإلكتروني
-        <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
+    <h2>أدخل رمز واتساب وكلمة السر الجديدة</h2>
+    <div class="card" style="background:var(--ok-bg);border-color:var(--ok);padding:9px 12px;margin-bottom:10px;font-size:13px">
+      تم إرسال رمز التحقق على واتساب إلى <strong dir="ltr">+${esc(RESET_OTP_PHONE)}</strong>
+    </div>
+    <form onsubmit="submitWaResetPass(event)">
+      <input type="hidden" name="whatsapp" value="${esc(RESET_OTP_PHONE)}">
+      <label>${t('otp_code_lbl')}
+        <input name="code" dir="ltr" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" style="letter-spacing:4px;font-weight:800;text-align:center">
+      </label>
+      <label>كلمة السر الجديدة (6 أحرف أو أرقام على الأقل)
+        ${pwInput({ name: 'a', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}
+      </label>
+      <label>أعد كتابة كلمة السر الجديدة
+        ${pwInput({ name: 'b', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}
       </label>
       <p id="resetErr" class="overdue"></p>
-      <button class="p mt-1" style="width:100%">إرسال رابط إعادة كلمة السر</button>
+      <button class="acc mt-1" id="resetSaveBtn" style="width:100%">حفظ كلمة السر الجديدة ✓</button>
     </form>
   `);
 }
 
-export async function sendResetEmail(e) {
+export async function sendWaResetOtp(e) {
   e.preventDefault();
-  const email = e.target.email.value.trim();
-  const errEl = e.target.querySelector('#resetErr');
-  if (!email) return;
-  if (!S.db) {
-    if (errEl) errEl.textContent = 'الخدمة غير متاحة حاليًا.';
+  const phone = normWaDigits(e.target.whatsapp?.value || '');
+  const errEl = document.getElementById('resetErr');
+  const fbBox = document.getElementById('resetFallbackBox');
+  const btn = document.getElementById('resetSendBtn');
+  if (errEl) errEl.textContent = '';
+  if (fbBox) fbBox.hidden = true;
+  if (phone.length < 8) {
+    if (errEl) errEl.textContent = 'أدخل رقم واتساب صحيحًا (8 أرقام على الأقل).';
     return;
   }
-  const btn = e.target.querySelector('button');
   if (btn) btn.disabled = true;
   try {
-    const redirectTo = location.origin + location.pathname;
-    const { error } = await S.db.auth.resetPasswordForEmail(email, { redirectTo });
-    if (error) throw error;
+    const resp = await fetch(apiUrl('/api/auth/whatsapp/send-otp'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ whatsapp: phone, purpose: 'reset' })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data.ok) {
+      toast('تم إرسال رمز استعادة كلمة السر على واتساب ✓');
+      forgotPassForm(phone);
+      return;
+    }
+    if (errEl) errEl.textContent = data.error || 'تعذر إرسال الرمز على واتساب حاليًا.';
+    if (fbBox) {
+      fbBox.innerHTML = `<a class="btn acc" style="width:100%" target="_blank" rel="noopener" href="${esc(data.wa_support_url || supportWaLink('السلام عليكم، نسيت كلمة سر حسابي في رواج ورقمي هو +' + phone))}">${ico('whatsapp', 16)}<span>استعادة فورية عبر الدعم (${SUPPORT_PHONE_DISPLAY})</span></a>`;
+      fbBox.hidden = false;
+    }
+  } catch (_) {
+    if (errEl) errEl.textContent = 'تعذر الاتصال بالخادم — تواصل مع الدعم عبر واتساب للاستعادة الفورية.';
+    if (fbBox) {
+      fbBox.innerHTML = `<a class="btn acc" style="width:100%" target="_blank" rel="noopener" href="${esc(supportWaLink('السلام عليكم، نسيت كلمة سر حسابي في رواج ورقمي هو +' + phone))}">${ico('whatsapp', 16)}<span>تواصل مع الدعم (${SUPPORT_PHONE_DISPLAY})</span></a>`;
+      fbBox.hidden = false;
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+export async function submitWaResetPass(e) {
+  e.preventDefault();
+  const x = Object.fromEntries(new FormData(e.target));
+  const errEl = document.getElementById('resetErr');
+  const btn = document.getElementById('resetSaveBtn');
+  if (errEl) errEl.textContent = '';
+  if (x.a !== x.b) {
+    if (errEl) errEl.textContent = 'كلمتا السر غير متطابقتين.';
+    return;
+  }
+  if (String(x.a || '').length < 6) {
+    if (errEl) errEl.textContent = 'اختر كلمة سر من 6 أحرف أو أرقام على الأقل.';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch(apiUrl('/api/auth/whatsapp/reset-password'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ whatsapp: x.whatsapp, code: x.code, new_password: x.a })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'تعذر تحديث كلمة السر');
+    RESET_OTP_PHONE = '';
     open_(`
-      <h2>تم إرسال الرابط ✓</h2>
-      <p class="paid">أرسلنا رابط إعادة تعيين كلمة السر إلى <bdi dir="ltr">${esc(email)}</bdi>.</p>
-      <p class="mut">افتح بريدك الإلكتروني (وتفقّد مجلد الرسائل غير المرغوب فيها إن لم تجده) واضغط الرابط لتعيين كلمة سر جديدة فورًا.</p>
-      <button class="p mt-1" onclick="dlg.close()">حسنًا</button>
+      <h2>تم تحديث كلمة السر بنجاح ✓</h2>
+      <p class="paid">يمكنك الآن تسجيل الدخول بكلمة السر الجديدة.</p>
+      <button class="p mt-1" style="width:100%" onclick="dlg.close();setLoginMethod('password')">تسجيل الدخول الآن</button>
     `);
   } catch (err) {
-    if (errEl) errEl.textContent = err?.message || 'تعذر إرسال رابط إعادة التعيين، تأكد من البريد الإلكتروني.';
+    if (errEl) errEl.textContent = err?.message || 'تعذر تحديث كلمة السر، تأكد من الرمز.';
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -355,13 +579,13 @@ export async function sendResetEmail(e) {
 export function recoveryPassForm() {
   open_(`
     <h2>تعيين كلمة سر جديدة</h2>
-    <p class="mut">أدخل كلمة السر الجديدة لحسابك في رَواج (8 أحرف على الأقل):</p>
+    <p class="mut">أدخل كلمة السر الجديدة لحسابك في رواج (6 أحرف أو أرقام على الأقل):</p>
     <form onsubmit="saveRecoveryPass(event)">
       <label>كلمة السر الجديدة
-        <input name="a" type="password" dir="ltr" minlength="8" autocomplete="new-password" required>
+        ${pwInput({ name: 'a', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}
       </label>
       <label>أعد كتابة كلمة السر
-        <input name="b" type="password" dir="ltr" minlength="8" autocomplete="new-password" required>
+        ${pwInput({ name: 'b', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}
       </label>
       <p id="recErr" class="overdue"></p>
       <button class="p mt-1" style="width:100%">حفظ كلمة السر الجديدة</button>
@@ -390,16 +614,13 @@ export async function saveRecoveryPass(e) {
 
 async function provisionSelfWorkspace(shopName, whatsapp) {
   const cleanName = String(shopName || '').trim().slice(0, 80) || 'متجري الجديد';
-  let cleanWa = String(whatsapp || '').replace(/\D/g, '');
-  if (cleanWa.length === 8) cleanWa = '222' + cleanWa;
+  const cleanWa = normWaDigits(whatsapp);
 
-  // 1. Preferred: security-definer RPC `self_register_workspace`
   try {
     const r = await S.db.rpc('self_register_workspace', { p_name: cleanName, p_whatsapp: cleanWa });
     if (!r.error && r.data?.workspace_id) return r.data.workspace_id;
   } catch (_) {}
 
-  // 2. Fallback: direct insert if user has workspace insert policy
   try {
     const { data: { user } } = await S.db.auth.getUser();
     if (!user) return null;
@@ -407,7 +628,8 @@ async function provisionSelfWorkspace(shopName, whatsapp) {
       phone: cleanWa,
       _signup_source: 'self',
       _signup_at: new Date().toISOString(),
-      _signup_email: user.email || ''
+      _signup_email: user.email || '',
+      _trial_days: 14
     };
     const wsRes = await S.db.from('workspaces').insert({
       name: cleanName,
@@ -435,47 +657,75 @@ export async function signup(e) {
   if (errEl) errEl.textContent = '';
 
   const shopName = String(x.shop_name || '').trim();
-  const whatsapp = String(x.whatsapp || '').trim();
-  const email = String(x.email || '').trim().toLowerCase();
+  const phone = normWaDigits(x.whatsapp || '');
+  const optEmail = String(x.email || '').trim().toLowerCase();
   const password = String(x.password || '');
 
-  if (!shopName || !email || password.length < 8) {
-    if (errEl) errEl.textContent = 'أكمل جميع الحقول (كلمة السر 8 أحرف على الأقل).';
+  if (!shopName || phone.length < 8 || password.length < 6) {
+    if (errEl) errEl.textContent = 'أدخل اسم المحل ورقم واتساب صحيح وكلمة سر بسيطة من 6 أحرف أو أرقام.';
     return;
   }
 
+  const authEmail = optEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optEmail) ? optEmail : waSynthEmail(phone);
   if (btn) btn.disabled = true;
-  try {
-    const redirectTo = location.origin + location.pathname;
-    const { data, error } = await S.db.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: redirectTo,
-        data: { shop_name: shopName, whatsapp, self_signup: true }
-      }
-    });
-    if (error) throw error;
 
-    if (data?.session) {
-      await provisionSelfWorkspace(shopName, whatsapp);
-      toast('مرحبًا بك في رَواج! تم إنشاء حسابك بنجاح ✓');
-      await enter();
-      return;
+  try {
+    // 1. Preferred: Instant WhatsApp-only backend signup (no email verification needed)
+    let serverCreated = false;
+    try {
+      const regResp = await fetch(apiUrl('/api/auth/whatsapp/register'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shop_name: shopName, whatsapp: phone, password, email: optEmail })
+      });
+      const regData = await regResp.json().catch(() => ({}));
+      if (regResp.status === 409) {
+        throw new Error(regData.error || 'رقم الواتساب هذا مسجّل بالفعل.');
+      }
+      if (regResp.ok && regData.ok) {
+        serverCreated = true;
+        const signRes = await S.db.auth.signInWithPassword({ email: regData.auth_email || authEmail, password });
+        if (signRes.error) throw signRes.error;
+        toast('مرحبًا بك في رواج! بدأت تجربتك المجانية لـ Pro لمدة 14 يوماً ✓');
+        await enter();
+        return;
+      }
+    } catch (srvErr) {
+      if (String(srvErr?.message || '').includes('مسجّل بالفعل')) throw srvErr;
     }
 
-    // Email confirmation required by Supabase Auth settings
-    open_(`
-      <h2>تم إنشاء حسابك بنجاح ✓</h2>
-      <p class="paid">أهلًا بمتجر <strong>${esc(shopName)}</strong> في منصة رَواج!</p>
-      <p class="mut">أرسلنا رسالة تفعيل إلى بريدك <bdi dir="ltr">${esc(email)}</bdi>. افتح الرابط في بريدك ثم سجّل دخولك وسيُفتح متجرك فورًا مع تجربة مجانية لباقة PRO لمدة يومين.</p>
-      <button class="p mt-1" onclick="dlg.close();setAuthMode('login')">الانتقال لتسجيل الدخول</button>
-    `);
+    // 2. Fallback: Direct Supabase client signup using WhatsApp-mapped identifier (email remains optional)
+    if (!serverCreated) {
+      const redirectTo = location.origin + location.pathname;
+      const { data, error } = await S.db.auth.signUp({
+        email: authEmail,
+        password,
+        options: {
+          emailRedirectTo: redirectTo,
+          data: { shop_name: shopName, whatsapp: phone, self_signup: true }
+        }
+      });
+      if (error) throw error;
+
+      if (data?.session) {
+        await provisionSelfWorkspace(shopName, phone);
+        toast('مرحبًا بك في رواج! جرّب Pro مجاناً 14 يوماً ✓');
+        await enter();
+        return;
+      }
+
+      open_(`
+        <h2>تم إنشاء حسابك بنجاح ✓</h2>
+        <p class="paid">أهلًا بمتجر <strong>${esc(shopName)}</strong> — رقم الواتساب: <bdi dir="ltr">+${esc(phone)}</bdi></p>
+        <p class="mut">حسابك جاهز بتجربة مجانية لـ Pro لمدة 14 يوماً (بدون بطاقة وبدون دفع).${optEmail ? ` إذا وصلك رابط تفعيل على ${esc(optEmail)} اضغطه ثم سجّل دخولك.` : ' سجّل دخولك الآن برقم واتساب وكلمة السر.'}</p>
+        <button class="p mt-1" style="width:100%" onclick="dlg.close();setLoginMethod('password');setAuthMode('login')">الانتقال لتسجيل الدخول</button>
+      `);
+    }
   } catch (err) {
     const msg = String(err?.message || err || '');
     if (errEl) {
       errEl.textContent = /already registered/i.test(msg)
-        ? 'هذا البريد مسجّل بالفعل — اضغط «تسجيل الدخول» أو «نسيت كلمة السر؟».'
+        ? 'هذا الرقم أو البريد مسجّل بالفعل — اضغط «تسجيل الدخول» أو «نسيت كلمة السر؟».'
         : (msg || 'تعذر إنشاء الحساب، حاول مرة أخرى.');
     }
   } finally {
@@ -520,7 +770,7 @@ async function enterLink(t) {
   history.replaceState(null, '', location.pathname);
   if (r.error) {
     const werr = document.getElementById('werr');
-    if (werr) werr.textContent = 'انتهت صلاحية الرابط أو استُعمل. ادخل بالبريد وكلمة السر.';
+    if (werr) werr.textContent = 'انتهت صلاحية الرابط أو استُعمل. ادخل برقم الواتساب أو البريد وكلمة السر.';
     return;
   }
   resetApp();
@@ -530,8 +780,23 @@ async function enterLink(t) {
 async function auth(e) {
   e.preventDefault();
   const x = Object.fromEntries(new FormData(e.target));
-  const r = await S.db.auth.signInWithPassword(x);
-  if (r.error) return fail(r.error);
+  const rawId = String(x.identifier || x.email || '').trim();
+  const password = String(x.password || '');
+  const errEl = document.getElementById('authErr');
+  if (errEl) errEl.textContent = '';
+
+  const loginEmail = rawId.includes('@') ? rawId.toLowerCase() : waSynthEmail(rawId);
+  if (!loginEmail) {
+    if (errEl) errEl.textContent = 'أدخل رقم واتساب أو بريدًا إلكترونيًا صحيحًا.';
+    return;
+  }
+
+  const r = await S.db.auth.signInWithPassword({ email: loginEmail, password });
+  if (r.error) {
+    if (errEl) errEl.textContent = 'بيانات الدخول غير صحيحة — تأكد من الرقم/البريد وكلمة السر أو اضغط «نسيت كلمة السر؟».';
+    else fail(r.error);
+    return;
+  }
   enter();
 }
 
@@ -539,7 +804,6 @@ async function enter() {
   try {
     let m = ok(await S.db.from('workspace_members').select('workspace_id').limit(1));
     if (!m.length) {
-      // Auto-provision workspace for self-registered users on first login
       const { data: { user } } = await S.db.auth.getUser();
       const meta = user?.user_metadata || {};
       const newWsId = await provisionSelfWorkspace(meta.shop_name || user?.email?.split('@')[0] || 'متجري', meta.whatsapp || '');
@@ -548,7 +812,7 @@ async function enter() {
       }
     }
     if (!m.length) {
-      throw 'تم تسجيل دخولك بنجاح، وبانتظار تفعيل مساحة متجرك من إدارة رَواج (تواصل عبر واتساب +22227690914 أو شغّل ملف admin_and_auth.sql).';
+      throw 'تم تسجيل دخولك بنجاح، وبانتظار تفعيل مساحة متجرك من إدارة رواج (تواصل عبر واتساب +222 27 69 09 14).';
     }
     S.WS = m[0].workspace_id;
     let w;
@@ -591,8 +855,10 @@ async function enter() {
 }
 
 Object.assign(window, {
-  S, brand, setLang, render, go, goBack, openNotifications, dismissOnboarding, login, setAuthMode, installApp, triggerNativeInstall, copyInstallLink, auth, signup, forgotPassForm, sendResetEmail, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
-  showUpgrade, requirePro, toggleDemoPlan, runProTrialAction,
+  S, brand, setLang, render, go, goBack, openNotifications, dismissOnboarding, togglePw, supportWaLink,
+  login, setAuthMode, setLoginMethod, resetWaOtpFlow, sendWaLoginOtp, verifyWaLoginOtp,
+  installApp, triggerNativeInstall, copyInstallLink, auth, signup, forgotPassForm, sendWaResetOtp, submitWaResetPass, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
+  showUpgrade, requirePro, toggleDemoPlan, runProTrialAction, setBillingCycle, proSubscribeModal, submitProPayment,
   setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
   addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
   clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient,

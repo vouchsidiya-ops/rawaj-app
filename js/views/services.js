@@ -476,7 +476,7 @@ export async function sendInvAi(e) {
   e.preventDefault();
   if (S.INV_AI.wait) return;
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد اليومين. اشترك في PRO للمتابعة!');
+    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة التجربة المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
   }
 
   const msg = (e.target.msg?.value || '').trim();
@@ -514,7 +514,7 @@ export async function sendInvAi(e) {
         resp = await attempt();
       }
       const data = await resp.json().catch(() => ({}));
-      if (resp.status === 403) throw new Error(data.error || 'انتهت التجربة المجانية (يومان)');
+      if (resp.status === 403) throw new Error(data.error || 'انتهت التجربة المجانية (14 يوماً)');
       if (!resp.ok) throw new Error(data.error || 'تعذر الاتصال بوكيل المنتجات');
       if (!isPro()) consumeProTrial('وكيل المنتجات الذكي');
       S.INV_AI.chat.push({

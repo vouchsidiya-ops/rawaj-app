@@ -240,10 +240,10 @@ export function assistantView() {
   const h = `
     <section class="app-hero" style="margin-bottom:14px">
       <div>
-        <span class="pro-pill lg">${isPro() ? 'الباقة الاحترافية · PRO' : isTrial ? `🎁 تجربة مجانية (يومان) · ${esc(proTrialLabel())}` : 'انتهت التجربة المجانية (يومان) · PRO'}</span>
+        <span class="pro-pill lg">${isPro() ? 'الباقة الاحترافية · PRO' : isTrial ? `جرّب Pro مجاناً 14 يوماً · ${esc(proTrialLabel())}` : 'انتهت التجربة المجانية (14 يوماً) · PRO'}</span>
         <h2 style="margin-top:8px">${AI_NAME} بالذكاء الاصطناعي</h2>
         <p>ينظّم ويرتّب فواتيرك داخل التطبيق، يكشف المتأخرات والديون، ويجيب عن أي سؤال يخص فواتيرك وعملائك فورًا.</p>
-        ${blocked ? '<button class="acc" onclick="showUpgrade(\'مساعد الفواتير بالذكاء الاصطناعي\',\'انتهت التجربة المجانية لمدة يومين وتم سحب ميزات PRO تلقائيًا. اشترك في PRO للمتابعة.\')">افتح مساعد الفواتير في PRO</button>' : ''}
+        ${blocked ? '<button class="acc" onclick="showUpgrade(\'مساعد الفواتير بالذكاء الاصطناعي\',\'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.\')">افتح مساعد الفواتير في PRO</button>' : ''}
       </div>
       <div class="hero-art-stage" style="display:flex;justify-content:center">
         <div class="tile-3d" style="width:128px;height:128px;border-radius:30px;padding:10px">
@@ -256,15 +256,15 @@ export function assistantView() {
   if (blocked) {
     return h + `
       <div class="grid">
-        <div class="card"><strong>🗂️ ترتيب وتنظيم الفواتير</strong><p class="mut" style="margin:6px 0 0">يرتّب فواتيرك حسب الأولوية والاستحقاق والديون بضغطة واحدة.</p></div>
-        <div class="card"><strong>💬 اسأله أي شيء عن فواتيرك</strong><p class="mut" style="margin:6px 0 0">«كم المتبقي على أحمد؟» «ما الفواتير المتأخرة؟» ويجيبك فورًا من بياناتك.</p></div>
-        <div class="card"><strong>⚡ ينفّذ أوامرك بضغطة</strong><p class="mut" style="margin:6px 0 0">ينشئ فاتورة أو يسجّل دفعة أو يعتمد مسودة أو يجهّز تذكير واتساب.</p></div>
-        <div class="card"><strong>🚀 40 رسالة شهريًا</strong><p class="mut" style="margin:6px 0 0">للباقة الاحترافية، مع كل ميزات رَواج.</p></div>
+        <div class="card"><strong>ترتيب وتنظيم الفواتير</strong><p class="mut" style="margin:6px 0 0">يرتّب فواتيرك حسب الأولوية والاستحقاق والديون بضغطة واحدة.</p></div>
+        <div class="card"><strong>اسأله أي شيء عن فواتيرك</strong><p class="mut" style="margin:6px 0 0">«كم المتبقي على أحمد؟» «ما الفواتير المتأخرة؟» ويجيبك فورًا من بياناتك.</p></div>
+        <div class="card"><strong>ينفّذ أوامرك بضغطة</strong><p class="mut" style="margin:6px 0 0">ينشئ فاتورة أو يسجّل دفعة أو يعتمد مسودة أو يجهّز تذكير واتساب.</p></div>
+        <div class="card"><strong>100 رسالة شهريًا</strong><p class="mut" style="margin:6px 0 0">للباقة الاحترافية Pro، مع كل ميزات رواج.</p></div>
       </div>
       <div class="card mt-2" style="text-align:center">
-        <strong>انتهت تجربتك المجانية (يومان) وتم سحب ميزات PRO</strong>
-        <p class="mut">ارتقِ إلى الباقة الاحترافية وافتح مساعد الفواتير + وكيل واتساب بلا قيود.</p>
-        <button class="acc" onclick="plans()">عرض تفاصيل الترقية لـ PRO</button>
+        <strong>انتهت تجربتك المجانية (14 يوماً) بدون أي خصم</strong>
+        <p class="mut">اشترك في Pro داخل التطبيق ببانكيلي أو سداد أو مصرفي للمتابعة.</p>
+        <button class="acc" onclick="proSubscribeModal('monthly')">اشترك في Pro الآن</button>
       </div>
     `;
   }
@@ -274,8 +274,8 @@ export function assistantView() {
     ${isTrial ? `
       <div class="trial-pill-bar mb-1">
         <div class="row" style="gap:8px">
-          <span>🎁 <strong>تجربة مجانية لـ PRO (يومان):</strong> ${esc(proTrialLabel())} — وتُسحب تلقائيًا بعد انتهاء اليومين</span>
-          <button type="button" class="sm acc" onclick="plans()">ترقية لـ PRO</button>
+          <span><strong>جرّب Pro مجاناً 14 يوماً:</strong> ${esc(proTrialLabel())} — بدون بطاقة وتنتهي تلقائيًا بلا خصم</span>
+          <button type="button" class="sm acc" onclick="plans()">باقة Pro</button>
         </div>
       </div>` : ''}
 
@@ -392,10 +392,10 @@ async function sendPrompt(q) {
   if (S.WAIT) return;
   if (!isPro() && proTrialLeft() <= 0) {
     window.render();
-    return open_('<p class="overdue">انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا. اشترك في PRO للمتابعة بلا قيود.</p><p class="mt-2"><button class="acc" onclick="dlg.close();plans()">عرض باقة PRO</button></p>');
+    return open_('<p class="overdue">انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.</p><p class="mt-2"><button class="acc" onclick="dlg.close();proSubscribeModal(\'monthly\')">اشترك في Pro الآن</button></p>');
   }
-  if (isPro() && !S.DEMO && await monthMsgCount() >= 40) {
-    return open_('<p class="overdue">وصلت إلى حد 40 رسالة للمساعد هذا الشهر. جرّب الشهر القادم.</p>');
+  if (isPro() && !S.DEMO && await monthMsgCount() >= 100) {
+    return open_('<p class="overdue">وصلت إلى حد 100 رسالة للمساعد هذا الشهر. يتجدد الحد بداية الشهر القادم.</p>');
   }
 
   const mine = S.CHAT;

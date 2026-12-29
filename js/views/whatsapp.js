@@ -276,7 +276,7 @@ async function fetchQrStart(bodyPayload) {
 export async function startWaQr(force = false) {
   if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من الإدارة');
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'مضى يومان (48 ساعة) على تجربتك المجانية وتم سحب صلاحيات PRO تلقائيًا. اشترك في PRO للاستمرار!');
+    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
   }
   if (!isPro()) consumeProTrial('وكيل واتساب');
 
@@ -326,7 +326,7 @@ export async function startWaPairing(e) {
   e.preventDefault();
   if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من الإدارة');
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'مضى يومان (48 ساعة) على تجربتك المجانية وتم سحب صلاحيات PRO تلقائيًا. اشترك في PRO للاستمرار!');
+    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
   }
   if (!isPro()) consumeProTrial('وكيل واتساب');
   const phone = e.target.pair_phone.value.trim();
@@ -404,7 +404,7 @@ function beginQrPoll() {
 export function demoCompleteQr() {
   if (!S.DEMO && S.WA.server_online) return;
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
+    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
   }
   if (!isPro()) consumeProTrial('وكيل واتساب');
   S.WA.qr_status = 'connected';
@@ -457,16 +457,15 @@ export function whatsappView() {
   const trialExpired = isTrialMode && Boolean(trialSt?.expired);
 
   if (trialExpired) {
-    const upgLink = upgradeWaLink('فتح وكيل واتساب الذكي بعد انتهاء التجربة المجانية (يومان)');
     return `
       <section class="app-hero" style="margin-bottom:14px">
         <div>
-          <span class="pro-pill lg">انتهت التجربة المجانية (يومان)</span>
-          <h2 style="margin-top:8px">تم سحب صلاحيات PRO تلقائيًا</h2>
-          <p>انتهت مدة تجربتك المجانية (<strong>يومان / 48 ساعة</strong>) وتم إيقاف وكيل واتساب تلقائيًا. اشترك في <strong>PRO</strong> الآن لربط دائم عبر <strong>ميتا الرسمي</strong> أو <strong>QR</strong> مع دعم الفويس أوفر والفواتير!</p>
+          <span class="pro-pill lg">انتهت التجربة المجانية (14 يوماً)</span>
+          <h2 style="margin-top:8px">انتهت التجربة تلقائيًا بدون أي خصم</h2>
+          <p>انتهت مدة تجربتك المجانية (<strong>14 يوماً</strong>) تلقائيًا دون خصم أي مبلغ. اشترك في <strong>Pro</strong> داخل التطبيق ببانكيلي أو سداد أو مصرفي لربط دائم وحصة <strong>100 رسالة شهريًا</strong>!</p>
           <div class="row-start">
-            <a class="btn acc" target="_blank" rel="noopener" href="${esc(upgLink)}">اشترك في PRO الآن عبر واتساب</a>
-            ${S.DEMO ? '<button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="toggleDemoPlan(\'pro\')">تفعيل PRO في المعاينة</button>' : ''}
+            <button type="button" class="acc" onclick="proSubscribeModal('monthly')">اشترك وادفع داخل التطبيق</button>
+            ${S.DEMO ? '<button type="button" class="sm" style="background:#144B59;color:#fff;border-color:#266373" onclick="toggleDemoPlan(\'pro\')">تفعيل PRO في المعاينة</button>' : ''}
           </div>
         </div>
         <div class="hero-art-stage" style="display:flex;justify-content:center">
@@ -478,12 +477,12 @@ export function whatsappView() {
 
       <div class="grid">
         <div class="card">
-          <strong>🎙️ يسمع الفويس أوفر ويرد بذكاء</strong>
-          <p class="mut" style="margin:6px 0 0">يفهم رسائل الزبائن الصوتية وتدرّبه أنت أيضًا بصوتك بدون أي قوالب.</p>
+          <strong>يسمع الفويس أوفر ويرد بذكاء</strong>
+          <p class="mut" style="margin:6px 0 0">يفهم رسائل العملاء الصوتية وتدرّبه أنت أيضًا بصوتك بدون أي قوالب.</p>
         </div>
         <div class="card">
-          <strong>🧾 يرسل الفواتير صورة وPDF</strong>
-          <p class="mut" style="margin:6px 0 0">يرد بأسعارك الحقيقية ويرسل الفاتورة للزبون تلقائيًا أو بموافقتك.</p>
+          <strong>يرسل الفواتير صورة وPDF</strong>
+          <p class="mut" style="margin:6px 0 0">يرد بأسعارك الحقيقية ويرسل الفاتورة للعميل تلقائيًا أو بموافقتك.</p>
         </div>
       </div>
     `;
@@ -495,7 +494,7 @@ export function whatsappView() {
   const trainChat = Array.isArray(waCfg.train_chat) ? waCfg.train_chat : [];
   const connMode = waCfg.connection_mode || 'qr';
   const used = Number(waCfg.monthly_used || 0);
-  const limit = Number(waCfg.monthly_limit || 40);
+  const limit = Number(waCfg.monthly_limit || 100);
   const pct = isTrialMode
     ? (trialSt?.started ? Math.min(100, Math.max(4, Math.round(((TRIAL_MS - trialSt.remainingMs) / TRIAL_MS) * 100))) : 0)
     : Math.min(100, Math.round((used / limit) * 100));
@@ -509,7 +508,7 @@ export function whatsappView() {
     : isTrialMode
       ? `<span class="pro-pill">${esc(proTrialLabel())}</span>`
       : waCfg.shop_enabled && (isConnected || S.DEMO)
-        ? '<span class="tag paid">شغّال ويرد على الزبائن ✓</span>'
+        ? '<span class="tag paid">شغّال ويرد على العملاء ✓</span>'
         : '<span class="tag draft">غير مربوط / متوقف</span>';
 
   const mediaMode = training.invoice_media || 'image';
@@ -519,14 +518,14 @@ export function whatsappView() {
   const connectSection = `
     <div class="card mt-2">
       <div class="row">
-        <strong>${isTrialMode ? 'مدة التجربة المجانية (يومان)' : 'الاستهلاك الشهري للوكيل'}</strong>
+        <strong>${isTrialMode ? 'جرّب Pro مجاناً 14 يوماً' : 'الاستهلاك الشهري للوكيل'}</strong>
         <strong class="${!isTrialMode && used >= limit ? 'overdue' : 'paid'}">${isTrialMode ? esc(proTrialLabel()) : `${used} / ${limit} رسالة`}</strong>
       </div>
       <div class="bar-wrap" style="margin-bottom:4px">
         <div class="bar"><i style="width:${pct}%;${!isTrialMode && used >= limit ? 'background:var(--bad)' : ''}"></i></div>
         <span class="bar-pct">${pct}%</span>
       </div>
-      <div class="mut">${isTrialMode ? 'التجربة المجانية تمنحك كل مزايا PRO لمدة يومين كاملين (48 ساعة)، وبعدها تُسحب الصلاحيات تلقائيًا.' : `يتجدد الحد تلقائيًا بداية كل شهر ميلادي (${limit} رسالة/شهر).`}</div>
+      <div class="mut">${isTrialMode ? 'جرّب Pro مجاناً 14 يوماً — بدون بطاقة وبدون دفع، وتنتهي وحدها ولا تخصم أي مبلغ بعد انتهائها.' : `يتجدد الحد تلقائيًا بداية كل شهر ميلادي (${limit} رسالة/شهر).`}</div>
     </div>
 
     <div class="card mt-2">
@@ -671,7 +670,7 @@ export function whatsappView() {
               <input name="display_phone" dir="ltr" inputmode="tel" value="${esc(waCfg.display_phone || S.BZ.phone || '')}" placeholder="22227690914">
             </label>
             <label>رمز الوصول الرسمي (Meta Access Token)
-              <input name="access_token" type="password" dir="ltr" autocomplete="off" placeholder="${waCfg.has_token ? '•••••••• (محفوظ)' : 'الصق الرمز هنا'}">
+              ${pwInput({ name: 'access_token', minlength: 0, required: false, autocomplete: 'off', placeholder: waCfg.has_token ? '•••••••• (محفوظ)' : 'الصق الرمز هنا' })}
             </label>
             <label>ترحيب المتجر (اختياري)
               <textarea name="greeting" rows="2" maxlength="400" placeholder="مثال: نعمل يوميًا من 9 صباحًا حتى 10 مساءً">${esc(waCfg.greeting || '')}</textarea>
@@ -814,7 +813,7 @@ export function whatsappView() {
     ${isTrialMode ? `
       <div class="trial-pill-bar mt-2">
         <div class="row" style="gap:8px">
-          <span>🎁 <strong>تجربة مجانية لمدة يومين:</strong> ${esc(proTrialLabel())} (تُسحب تلقائيًا بعدها)</span>
+          <span><strong>جرّب Pro مجاناً 14 يوماً:</strong> ${esc(proTrialLabel())} — بدون بطاقة وتنتهي تلقائيًا</span>
           <button type="button" class="sm acc" onclick="plans()">ترقية لـ PRO</button>
         </div>
       </div>
@@ -900,7 +899,7 @@ export async function toggleWaShop() {
 export async function saveWaConfig(e) {
   e.preventDefault();
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
+    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
   }
   if (!isPro()) consumeProTrial('وكيل واتساب');
   const x = Object.fromEntries(new FormData(e.target));
@@ -1145,10 +1144,10 @@ export async function runWaSim(e) {
   if (!isPro()) {
     if (!hasProTrial()) {
       window.render();
-      return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
+      return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
     }
-  } else if ((S.WA.monthly_used || 0) >= (S.WA.monthly_limit || 40)) {
-    return toast('وصلت إلى حد 40 رسالة لوكيل واتساب هذا الشهر.');
+  } else if ((S.WA.monthly_used || 0) >= (S.WA.monthly_limit || 100)) {
+    return toast('وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.');
   }
 
   e.target.msg.value = '';
@@ -1210,7 +1209,7 @@ export async function runWaSim(e) {
       }
       if (resp.status === 403) {
         const errData = await resp.json().catch(() => ({}));
-        toast(errData.error || 'انتهت التجربة المجانية (يومان)');
+        toast(errData.error || 'انتهت التجربة المجانية (14 يوماً)');
         window.render();
         return;
       }
@@ -1351,7 +1350,7 @@ async function submitRecordedVoice(mode, blob, mimeType) {
 
 export async function toggleWaVoiceRec(mode = 'train') {
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
+    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
   }
 
   // Stop existing recording and submit
@@ -1447,7 +1446,7 @@ export async function sendWaTrain(e) {
   e.preventDefault();
   if (S.WA.train_wait) return;
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت تجربتك المجانية (يومان)', 'تم سحب صلاحيات PRO تلقائيًا بعد انتهاء اليومين. اشترك في PRO للاستمرار!');
+    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
   }
   const msg = e.target.tmsg.value.trim();
   if (!msg) return;
@@ -1478,7 +1477,7 @@ export async function sendWaTrain(e) {
       }
       if (resp.status === 403) {
         const errData = await resp.json().catch(() => ({}));
-        toast(errData.error || 'انتهت التجربة المجانية (يومان)');
+        toast(errData.error || 'انتهت التجربة المجانية (14 يوماً)');
         return;
       }
       const errData = await resp.json().catch(() => ({}));

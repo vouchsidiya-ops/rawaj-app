@@ -65,7 +65,7 @@ export const S = {
     auto_issue: false,
     greeting: '',
     monthly_used: 0,
-    monthly_limit: 40,
+    monthly_limit: 100,
     messages: []
   },
   WA_ADM: {}
@@ -148,7 +148,7 @@ export function resetApp() {
     auto_issue: false,
     greeting: '',
     monthly_used: 0,
-    monthly_limit: 40,
+    monthly_limit: 100,
     messages: []
   };
   S.WA_ADM = {};
@@ -503,7 +503,7 @@ export function enterDemo(startPlan = 'pro') {
     greeting: 'مرحبًا بك في متجر الشنقيطي! التوصيل والتسليم متاح داخل نواكشوط.',
     trial_used: 0,
     monthly_used: startPlan === 'basic' ? 0 : 4,
-    monthly_limit: 40,
+    monthly_limit: 100,
     messages: [
       { direction: 'out', body: 'أهلًا بك في متجر الشنقيطي! طقم الهدايا الفاخر سعره 6,000 أوقية. هل ترغب بتأكيد الطلب؟', customer_name: 'سيدي', created_at: new Date().toISOString() },
       { direction: 'in', body: 'السلام عليكم، بكم طقم الهدايا الفاخر؟', customer_name: 'سيدي', created_at: new Date().toISOString() }

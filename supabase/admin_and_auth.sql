@@ -60,11 +60,11 @@ $$;
 
 grant execute on function public.self_register_workspace(text, text) to authenticated;
 
--- 2. Admin RPC: Grant, extend (e.g. 2 or 7 days), or revoke Free Trial on any merchant account
+-- 2. Admin RPC: Grant, extend (e.g. 14 or 30 days), or revoke Free Trial on any merchant account
 create or replace function public.admin_set_trial(
   w uuid,
   p_action text, -- 'grant' or 'revoke'
-  p_days int default 2
+  p_days int default 14
 )
 returns jsonb
 language plpgsql
@@ -74,7 +74,7 @@ as $$
 declare
   cur_ta jsonb;
   next_ta jsonb;
-  safe_days int := greatest(1, least(30, coalesce(p_days, 2)));
+  safe_days int := greatest(1, least(60, coalesce(p_days, 14)));
 begin
   if not public.is_admin() then
     raise exception 'للمشرف فقط';

@@ -14,49 +14,50 @@ const SECRET = 'rawaj-test-encryption-key-32-chars-min';
 const META_SECRET = 'meta-app-secret-for-unit-tests';
 const VERIFY_TOKEN = 'rawaj-verify-token-test';
 
-test('Basic accounts get a 2-day (48h) auto-revoking free PRO trial; Admin can extend to 7 days or revoke', () => {
-  assert.equal(TRIAL_DAYS, 2);
-  assert.equal(TRIAL_MS, 48 * 60 * 60 * 1000);
-  assert.equal(MONTHLY_WA_LIMIT, 40);
-  assert.equal(getPlanQuotaLimit('basic', false), 40);
-  assert.equal(getPlanQuotaLimit('pro', false), 40);
-  assert.equal(getPlanQuotaLimit('basic', true), 40);
+test('Basic accounts get a 14-day auto-revoking free PRO trial & 100 WA msgs/month; Admin can extend or revoke', () => {
+  assert.equal(TRIAL_DAYS, 14);
+  assert.equal(TRIAL_MS, 14 * 24 * 60 * 60 * 1000);
+  assert.equal(MONTHLY_WA_LIMIT, 100);
+  assert.equal(getPlanQuotaLimit('basic', false), 100);
+  assert.equal(getPlanQuotaLimit('pro', false), 100);
+  assert.equal(getPlanQuotaLimit('basic', true), 100);
 
   const now = Date.parse('2026-12-28T18:00:00.000Z');
   // Unstarted basic account → trial eligible & not expired
   const fresh = evaluateTrial({ plan: 'basic', transfer_accounts: {} }, false, now);
   assert.equal(fresh.isTrial, true);
   assert.equal(fresh.expired, false);
+  assert.equal(fresh.days, 14);
 
-  // 12 hours elapsed → still active
+  // 13 days elapsed → still active
   const mid = evaluateTrial({
     plan: 'basic',
-    transfer_accounts: { _trial_started_at: new Date(now - 12 * 3600 * 1000).toISOString() }
+    transfer_accounts: { _trial_started_at: new Date(now - 13 * 24 * 3600 * 1000).toISOString() }
   }, false, now);
   assert.equal(mid.isTrial, true);
   assert.equal(mid.expired, false);
-  assert.ok(mid.remainingMs > 30 * 3600 * 1000);
+  assert.ok(mid.remainingMs >= 23 * 3600 * 1000);
 
-  // 49 hours elapsed → automatically expired/revoked!
+  // 15 days elapsed → automatically expired/revoked!
   const over = evaluateTrial({
     plan: 'basic',
-    transfer_accounts: { _trial_started_at: new Date(now - 49 * 3600 * 1000).toISOString() }
+    transfer_accounts: { _trial_started_at: new Date(now - 15 * 24 * 3600 * 1000).toISOString() }
   }, false, now);
   assert.equal(over.isTrial, true);
   assert.equal(over.expired, true);
   assert.equal(over.remainingMs, 0);
 
-  // Admin extends to 7 days → 5 days elapsed is STILL active, 8 days elapsed expires!
+  // Admin extends to 30 days → 20 days elapsed is STILL active, 31 days elapsed expires!
   const extActive = evaluateTrial({
     plan: 'basic',
-    transfer_accounts: { _trial_started_at: new Date(now - 5 * 24 * 3600 * 1000).toISOString(), _trial_days: 7 }
+    transfer_accounts: { _trial_started_at: new Date(now - 20 * 24 * 3600 * 1000).toISOString(), _trial_days: 30 }
   }, false, now);
   assert.equal(extActive.expired, false);
-  assert.equal(extActive.days, 7);
+  assert.equal(extActive.days, 30);
 
   const extOver = evaluateTrial({
     plan: 'basic',
-    transfer_accounts: { _trial_started_at: new Date(now - 8 * 24 * 3600 * 1000).toISOString(), _trial_days: 7 }
+    transfer_accounts: { _trial_started_at: new Date(now - 31 * 24 * 3600 * 1000).toISOString(), _trial_days: 30 }
   }, false, now);
   assert.equal(extOver.expired, true);
 
@@ -289,7 +290,9 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(hj.cors, true);
     assert.equal(hj.whatsapp_qr_supported, true);
     assert.equal(typeof hj.whatsapp_voice_supported, 'boolean');
-    assert.equal(hj.trial_days, 2);
+    assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
+    assert.equal(hj.trial_days, 14);
+    assert.equal(hj.monthly_wa_limit, 100);
 
     const opt = await fetch(`${base}/api/whatsapp/qr/start`, {
       method: 'OPTIONS',
@@ -336,12 +339,13 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
       '/api/whatsapp/simulate-voice',
       '/api/whatsapp/send-invoice',
       '/api/invoice-agent',
-      '/api/inventory-agent'
+      '/api/inventory-agent',
+      '/api/billing/submit'
     ]) {
       const r = await fetch(`${base}${ep}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ workspace_id: 'ws-1', message: 'test', audio_base64: 'AAAA' })
+        body: JSON.stringify({ workspace_id: 'ws-1', message: 'test', audio_base64: 'AAAA', ref: 'BNK-99' })
       });
       assert.equal(r.status, 401, `Expected 401 for unauthenticated POST ${ep}`);
     }
@@ -386,3 +390,170 @@ test('Inventory Vision AI parser validates add/restock actions and computes exac
   assert.equal(cleanMsgs.length, 1);
   assert.equal(cleanMsgs[0].role, 'user');
 });
+
+test('WhatsApp-only Registration, OTP Login, OTP Password Reset, and unconfigured fallback', async () => {
+  // 1) Unconfigured server fallback (no service role, no OTP channel)
+  const appUnconf = createApp({ serviceSupabaseFactory: () => null });
+  const srvUnconf = appUnconf.listen(0);
+  const baseUnconf = `http://127.0.0.1:${srvUnconf.address().port}`;
+  try {
+    const regFb = await fetch(`${baseUnconf}/api/auth/whatsapp/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ shop_name: 'متجر التجربة', whatsapp: '36112233', password: '123456' })
+    }).then(r => r.json());
+    assert.equal(regFb.ok, false);
+    assert.equal(regFb.fallback, 'client_signup');
+    assert.equal(regFb.auth_email, 'wa22236112233@rawaj.app');
+
+    const otpFb = await fetch(`${baseUnconf}/api/auth/whatsapp/send-otp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ whatsapp: '36112233', purpose: 'reset' })
+    }).then(r => r.json());
+    assert.equal(otpFb.ok, false);
+    assert.equal(otpFb.code, 'otp_sender_unconfigured');
+    assert.ok(otpFb.wa_support_url.startsWith('https://wa.me/22227690914'));
+  } finally {
+    await new Promise(resolve => srvUnconf.close(resolve));
+  }
+
+  // 2) Fully configured mock OTP sender + mock Supabase admin client
+  const sentMessages = [];
+  const mockUsers = [];
+  const mockWorkspaces = [];
+  const mockMembers = [];
+  const mockSb = {
+    auth: {
+      admin: {
+        async listUsers() {
+          return { data: { users: mockUsers }, error: null };
+        },
+        async createUser({ email, password, user_metadata }) {
+          const u = { id: `u-${mockUsers.length + 1}`, email, password, user_metadata };
+          mockUsers.push(u);
+          return { data: { user: u }, error: null };
+        },
+        async generateLink({ email }) {
+          return { data: { properties: { hashed_token: `mock-hash-${email}` } }, error: null };
+        },
+        async updateUserById(id, { password }) {
+          const u = mockUsers.find(x => x.id === id);
+          if (!u) return { error: new Error('not found') };
+          u.password = password;
+          return { data: { user: u }, error: null };
+        }
+      }
+    },
+    from(table) {
+      return {
+        select() {
+          return {
+            async limit() {
+              return { data: table === 'workspaces' ? mockWorkspaces : [], error: null };
+            }
+          };
+        },
+        insert(row) {
+          if (table === 'workspaces') {
+            const ws = { id: `ws-${mockWorkspaces.length + 1}`, ...row };
+            mockWorkspaces.push(ws);
+            return { select: () => ({ single: async () => ({ data: ws, error: null }) }) };
+          }
+          if (table === 'workspace_members') {
+            mockMembers.push(row);
+            return Promise.resolve({ data: row, error: null });
+          }
+          return Promise.resolve({ data: row, error: null });
+        }
+      };
+    }
+  };
+
+  const app = createApp({
+    otpSender: async (phone, msg) => {
+      sentMessages.push({ phone, msg });
+      return { sent: true, channel: 'mock' };
+    },
+    serviceSupabaseFactory: () => mockSb
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const h = await fetch(`${base}/health`).then(r => r.json());
+    assert.equal(h.whatsapp_otp_configured, true);
+    assert.equal(h.service_role_configured, true);
+
+    // Register with WhatsApp ONLY (no email!)
+    const reg = await fetch(`${base}/api/auth/whatsapp/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ shop_name: 'متجر السلام', whatsapp: '36112233', password: '123456' })
+    });
+    assert.equal(reg.status, 200);
+    const regJ = await reg.json();
+    assert.equal(regJ.ok, true);
+    assert.equal(regJ.auth_email, 'wa22236112233@rawaj.app');
+    assert.equal(mockWorkspaces.length, 1);
+    assert.equal(mockWorkspaces[0].transfer_accounts._trial_days, 14);
+    assert.equal(mockMembers.length, 1);
+
+    // Duplicate phone registration blocked with 409
+    const dup = await fetch(`${base}/api/auth/whatsapp/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ shop_name: 'متجر آخر', whatsapp: '22236112233', password: '123456' })
+    });
+    assert.equal(dup.status, 409);
+
+    // Send login OTP via WhatsApp
+    const sendLogin = await fetch(`${base}/api/auth/whatsapp/send-otp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ whatsapp: '36112233', purpose: 'login' })
+    });
+    assert.equal(sendLogin.status, 200);
+    const loginCode = sentMessages[0].msg.match(/\b(\d{6})\b/)[1];
+    assert.equal(sentMessages[0].phone, '22236112233');
+
+    // Wrong OTP rejected
+    const badVerify = await fetch(`${base}/api/auth/whatsapp/verify-otp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ whatsapp: '36112233', code: '000000' })
+    });
+    assert.equal(badVerify.status, 400);
+
+    // Right OTP succeeds & returns token_hash
+    const okVerify = await fetch(`${base}/api/auth/whatsapp/verify-otp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ whatsapp: '36112233', code: loginCode })
+    });
+    assert.equal(okVerify.status, 200);
+    const okVerifyJ = await okVerify.json();
+    assert.equal(okVerifyJ.ok, true);
+    assert.equal(okVerifyJ.token_hash, 'mock-hash-wa22236112233@rawaj.app');
+
+    // Send reset OTP via WhatsApp (NOT email)
+    const sendReset = await fetch(`${base}/api/auth/whatsapp/send-otp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ whatsapp: '36112233', purpose: 'reset' })
+    });
+    assert.equal(sendReset.status, 200);
+    const resetCode = sentMessages[1].msg.match(/\b(\d{6})\b/)[1];
+
+    // Reset password using OTP
+    const okReset = await fetch(`${base}/api/auth/whatsapp/reset-password`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ whatsapp: '36112233', code: resetCode, new_password: '654321' })
+    });
+    assert.equal(okReset.status, 200);
+    assert.equal(mockUsers[0].password, '654321');
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
