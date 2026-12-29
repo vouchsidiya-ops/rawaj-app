@@ -303,9 +303,8 @@ export function login() {
       ${plansComparisonHTML(false)}
 
       <div class="card mt-2" style="text-align:center">
-        <a href="${SITE_URL}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none">${t('brand')}</a>
-        <span class="mut"> · WhatsApp: </span>
-        <a href="https://wa.me/22227690914" target="_blank" rel="noopener" dir="ltr" style="font-weight:700;color:var(--pri);text-decoration:none">+222 27 69 09 14</a>
+        <a href="${SITE_URL}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none">${t('brand')} · <bdi dir="ltr" style="font-weight:700">rawaj-app.onrender.com</bdi></a>
+        <div class="mut" style="margin-top:4px">WhatsApp: <a href="https://wa.me/22227690914" target="_blank" rel="noopener" dir="ltr" style="font-weight:700;color:var(--pri);text-decoration:none">+222 27 69 09 14</a></div>
       </div>
     </div>
   `;

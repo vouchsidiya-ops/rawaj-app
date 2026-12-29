@@ -75,7 +75,7 @@ export function more() {
       ${setRow('store', t('shop_info'), 'bizForm()')}
       ${setRow('star', t('plans_lbl'), 'plans()', `<span class="${isPro() ? 'pro-pill' : 'mut'}">${planBadge}</span>`, 'acc')}
       ${setRow('backup', t('backup_lbl'), 'exportBackup()', isPro() ? '' : proTag())}
-      ${setRow('link', t('brand'), 'siteLinkModal()')}
+      ${setRow('link', t('brand'), 'siteLinkModal()', '<bdi dir="ltr">rawaj-app.onrender.com</bdi>')}
       ${S.ADM ? setRow('shield', t('nav_accounts'), 'go(4)') + setRow('settings', t('admin_panel'), 'settings()') : ''}
       ${!S.DEMO ? setRow('key', t('change_pass'), 'passForm()') : ''}
       ${setRow('logout', S.DEMO ? t('exit_demo_lbl') : t('logout_lbl'), S.DEMO ? 'exitDemo()' : 'logout()', '', 'bad')}

@@ -149,7 +149,7 @@ export const opts = (a, sel) =>
 export const kv = (o, sel) =>
   Object.entries(o).map(([k, t]) => `<option value="${k}" ${k == sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
 
-export const SITE_URL = 'https://vouchsidiya-ops.github.io/rawaj-app/';
+export const SITE_URL = 'https://rawaj-app.onrender.com';
 export const DEFAULT_LIVE_API = 'https://rawaj-app.onrender.com';
 
 export function getApiBase() {
