@@ -720,6 +720,7 @@ export function enterDemo(startPlan = 'pro') {
   updateDemoBanner();
   S.tab = 0;
   window.render();
+  scrollTo(0, 0);
   toast(startPlan === 'pro'
     ? tr('مرحبًا بك في المعاينة — الباقة الاحترافية ✦', 'Bienvenue en mode démo — Pro ✦', 'Welcome to Demo Mode — Pro ✦')
     : tr('مرحبًا بك في المعاينة — الباقة الأساسية', 'Bienvenue en mode démo — Basic', 'Welcome to Demo Mode — Basic'));

@@ -73,9 +73,9 @@ function ownerProfileSectionHTML() {
         <div class="row-start" style="gap:12px;min-width:0;flex:1">
           ${avatarBadgeHTML({ size: 58, radius: '16px', showEditDot: true, clickable: true })}
           <div style="min-width:0;flex:1">
-            <strong style="display:block;font-size:15.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ownerName || tr('صاحب المحل', 'Propriétaire', 'Shop Owner'))}</strong>
-            <span class="mut" style="display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(S.BIZ || t('brand'))}</span>
-            ${bi.slogan ? `<span style="display:block;font-size:11.5px;color:var(--pri);font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(bi.slogan)}</span>` : ''}
+            <strong style="display:block;font-size:15.5px;line-height:1.25">${esc(ownerName || tr('صاحب المحل', 'Propriétaire', 'Shop Owner'))}</strong>
+            <span class="mut" style="display:block;font-size:12.5px">${esc(S.BIZ || t('brand'))}</span>
+            ${bi.slogan ? `<span class="prof-card-slogan">${esc(bi.slogan)}</span>` : ''}
           </div>
         </div>
         <button type="button" class="sm p" onclick="ownerProfileForm()">${t('btn_edit')}</button>
