@@ -293,7 +293,7 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v40');
+    assert.equal(hj.version, 'v41');
 
     const opt = await fetch(`${base}/api/whatsapp/qr/start`, {
       method: 'OPTIONS',

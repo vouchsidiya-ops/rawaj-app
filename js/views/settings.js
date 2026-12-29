@@ -628,30 +628,62 @@ export function accForm() {
   open_(`<h2>${tr('حساب عميل جديد', 'Nouveau compte client', 'New Client Account')}</h2><form onsubmit="adminCall(event,{action:'create'})"><label>${t('shop_name_lbl')}<input name="name" required></label><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required></label><label>${tr('البريد الإلكتروني (اختياري)', 'E-mail (optionnel)', 'Email (optional)')}<input name="email" type="email" dir="ltr" placeholder="${esc(tr('اختياري', 'Optionnel', 'Optional'))}"></label>${pwBlock()}<button class="p">${tr('إنشاء الحساب', 'Créer le compte', 'Create Account')}</button></form>`);
 }
 
+function normAdminWa(raw) {
+  const ascii = String(raw || '').replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0));
+  let d = ascii.replace(/\D/g, '').replace(/^00+/, '');
+  if (d.length === 8) d = '222' + d;
+  return d;
+}
+
 export function resetForm(i) {
   const a = S.A[i];
   const phone = a?.transfer_accounts?.phone || '';
-  open_(`<h2>${tr('كلمة سر جديدة', 'Nouveau mot de passe', 'New Password')}: ${esc(a.name)}</h2><form onsubmit="adminCall(event,{action:'password',user_id:'${a.user_id || ''}',email:'${esc(a.email)}'})"><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" value="${esc(phone)}" required></label>${pwBlock()}<button class="p">${tr('حفظ وإرسال عبر واتساب', 'Enregistrer & envoyer WhatsApp', 'Save & send via WhatsApp')}</button></form>`);
+  const safeEmail = a?.email && String(a.email).includes('@') ? a.email : '';
+  open_(`<h2>${tr('كلمة سر جديدة', 'Nouveau mot de passe', 'New Password')}: ${esc(a.name)}</h2><form onsubmit="adminCall(event,{action:'password',workspace_id:'${a.workspace_id || ''}',user_id:'${a.user_id || ''}',email:'${esc(safeEmail)}'})"><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩ ]{8,16}" value="${esc(phone)}" required></label>${pwBlock()}<button class="p">${tr('حفظ وإرسال عبر واتساب', 'Enregistrer & envoyer WhatsApp', 'Save & send via WhatsApp')}</button></form>`);
 }
 
-export async function invite(email, waNumStr, password) {
-  const r = await S.db.functions.invoke('admin-users', { body: { action: 'link', email } });
-  const link = location.origin + location.pathname;
-  let n = waNumStr.replace(/\D/g, '');
-  if (n.length === 8) n = '222' + n;
-  if (r.error) {
+export async function invite(email, waNumStr, password, opts = {}) {
+  const n = normAdminWa(waNumStr);
+  const link = SITE_URL;
+  const isReset = Boolean(opts.isReset);
+
+  // When changing password or creating an account with a password:
+  // Send a clean, direct WhatsApp message with Render link + account number + password (no GitHub URL, no hidden password).
+  if (password) {
+    const msg = isReset
+      ? tr(
+          `السلام عليكم، تم تغيير كلمة سر حسابك في رواج.\nرابط الدخول: ${link}\nرقم الحساب (واتساب): +${n}\nكلمة السر الجديدة: ${password}`,
+          `Bonjour, le mot de passe de votre compte Rawaj a été mis à jour.\nLien de connexion : ${link}\nNuméro du compte (WhatsApp) : +${n}\nNouveau mot de passe : ${password}`,
+          `Hello, your Rawaj account password has been updated.\nLogin link: ${link}\nAccount number (WhatsApp): +${n}\nNew password: ${password}`
+        )
+      : tr(
+          `السلام عليكم، حسابك في رواج جاهز.\nرابط الدخول: ${link}\nرقم الحساب (واتساب): +${n}\nكلمة السر: ${password}`,
+          `Bonjour, votre compte Rawaj est prêt.\nLien de connexion : ${link}\nNuméro du compte (WhatsApp) : +${n}\nMot de passe : ${password}`,
+          `Hello, your Rawaj account is ready.\nLogin link: ${link}\nAccount number (WhatsApp): +${n}\nPassword: ${password}`
+        );
+    return open_(`
+      <p class="paid">${isReset ? tr('تم تحديث كلمة السر ✓ جاهز للإرسال عبر واتساب.', 'Mot de passe mis à jour ✓ Prêt à envoyer.', 'Password updated ✓ Ready to send.') : tr('تم إنشاء الحساب ✓ جاهز للإرسال عبر واتساب.', 'Compte créé ✓ Prêt à envoyer.', 'Account created ✓ Ready to send.')}</p>
+      <pre class="card" style="background:var(--surface-2);padding:10px 12px;white-space:pre-wrap;font-family:inherit;font-size:13.5px;margin:8px 0">${esc(msg)}</pre>
+      <p><a class="btn p" style="width:100%;justify-content:center" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg)}">${tr('إرسال عبر واتساب', 'Envoyer par WhatsApp', 'Send via WhatsApp')}</a></p>
+    `);
+  }
+
+  // Direct one-time login link flow (from "إرسال رابط دخول")
+  const targetEmail = email && String(email).includes('@') ? String(email).trim().toLowerCase() : (n ? `wa${n}@rawaj.app` : '');
+  const r = await S.db.functions.invoke('admin-users', { body: { action: 'link', email: targetEmail, wa: n } });
+  if (r.error || r.data?.error) {
     const msg0 = tr(
-      `السلام عليكم، حسابك في رواج جاهز.\nادخل من هنا: ${link}\nرقم الواتساب: +${n}` + (password ? `\nكلمة السر: ${password}\nغيّرها بعد الدخول.` : ''),
-      `Bonjour, votre compte Rawaj est prêt.\nConnexion : ${link}\nWhatsApp : +${n}` + (password ? `\nMot de passe : ${password}` : ''),
-      `Hello, your Rawaj account is ready.\nSign in: ${link}\nWhatsApp: +${n}` + (password ? `\nPassword: ${password}` : '')
+      `السلام عليكم، حسابك في رواج جاهز.\nرابط الدخول: ${link}\nرقم الحساب (واتساب): +${n}`,
+      `Bonjour, votre compte Rawaj est prêt.\nLien de connexion : ${link}\nNuméro du compte (WhatsApp) : +${n}`,
+      `Hello, your Rawaj account is ready.\nLogin link: ${link}\nAccount number (WhatsApp): +${n}`
     );
-    return open_(`<p class="overdue">${tr('تعذّر إنشاء الرابط المباشر. ستحوي الرسالة بيانات الدخول فقط.', 'Lien direct indisponible. Le message contiendra les identifiants.', 'Direct link unavailable. Message will include credentials.')}</p><p><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg0)}">${tr('إرسال عبر واتساب', 'Envoyer par WhatsApp', 'Send via WhatsApp')}</a></p>`);
+    return open_(`<p class="overdue">${tr('تعذّر إنشاء الرابط المباشر. ستحوي الرسالة رابط الدخول ورقم الحساب.', 'Lien direct indisponible.', 'Direct link unavailable.')}</p><p><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg0)}">${tr('إرسال عبر واتساب', 'Envoyer par WhatsApp', 'Send via WhatsApp')}</a></p>`);
   }
   const tok = r.data && r.data.token;
   const msg = tr(
-    `السلام عليكم، حسابك في رواج جاهز.` + (tok ? `\nادخل مباشرة:\n${link}#t=${tok}\n` : '') + `\nوفي أي وقت: ${link}\nرقم الواتساب: +${n}` + (password && !tok ? `\nكلمة السر: ${password}` : ''),
-    `Bonjour, votre compte Rawaj est prêt.` + (tok ? `\nAccès direct :\n${link}#t=${tok}\n` : '') + `\nLien : ${link}\nWhatsApp : +${n}` + (password && !tok ? `\nMot de passe : ${password}` : ''),
-    `Hello, your Rawaj account is ready.` + (tok ? `\nDirect login:\n${link}#t=${tok}\n` : '') + `\nLink: ${link}\nWhatsApp: +${n}` + (password && !tok ? `\nPassword: ${password}` : '')
+    `السلام عليكم، حسابك في رواج جاهز.` + (tok ? `\nادخل مباشرة:\n${link}#t=${tok}\n` : '') + `\nرابط الدخول في أي وقت: ${link}\nرقم الحساب (واتساب): +${n}`,
+    `Bonjour, votre compte Rawaj est prêt.` + (tok ? `\nAccès direct :\n${link}#t=${tok}\n` : '') + `\nLien : ${link}\nNuméro du compte (WhatsApp) : +${n}`,
+    `Hello, your Rawaj account is ready.` + (tok ? `\nDirect login:\n${link}#t=${tok}\n` : '') + `\nLink: ${link}\nAccount number (WhatsApp): +${n}`
   );
   open_(`<p class="paid">${tr('جاهز للإرسال.', 'Prêt à envoyer.', 'Ready to send.')}</p><p><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg)}">${tr('إرسال عبر واتساب', 'Envoyer par WhatsApp', 'Send via WhatsApp')}</a></p>`);
 }
@@ -659,7 +691,7 @@ export async function invite(email, waNumStr, password) {
 export function linkForm(i) {
   const a = S.A[i];
   const phone = a?.transfer_accounts?.phone || '';
-  open_(`<h2>${tr('إرسال رابط دخول', 'Envoyer lien de connexion', 'Send Login Link')}: ${esc(a.name)}</h2><form onsubmit="event.preventDefault();invite(S.A[${i}].email,this.wa.value)"><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" value="${esc(phone)}" required></label><button class="p">${tr('تجهيز الرابط', 'Préparer le lien', 'Generate link')}</button></form>`);
+  open_(`<h2>${tr('إرسال رابط دخول', 'Envoyer lien de connexion', 'Send Login Link')}: ${esc(a.name)}</h2><form onsubmit="event.preventDefault();invite(S.A[${i}].email,this.wa.value)"><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩ ]{8,16}" value="${esc(phone)}" required></label><button class="p">${tr('تجهيز الرابط', 'Préparer le lien', 'Generate link')}</button></form>`);
 }
 
 export async function adminCall(e, extra) {
@@ -671,23 +703,26 @@ export async function adminCall(e, extra) {
   box.textContent = tr('جارٍ الحفظ…', 'Enregistrement…', 'Saving…');
   try {
     const x = { ...Object.fromEntries(new FormData(form)), ...extra };
-    if (!x.email && x.wa) {
-      let digits = String(x.wa).replace(/\D/g, '');
-      if (digits.length === 8) digits = '222' + digits;
+    const digits = normAdminWa(x.wa || '');
+    if (digits) x.wa = digits;
+    if ((!x.email || !String(x.email).includes('@')) && digits) {
       x.email = `wa${digits}@rawaj.app`;
+    } else if (x.email) {
+      x.email = String(x.email).trim().toLowerCase();
     }
     const r = await S.db.functions.invoke('admin-users', { body: x });
-    if (r.error) {
-      let m = r.error.message;
-      try { m = (await r.error.context.json()).error || m; } catch (_) {}
+    if (r.error || r.data?.error || r.data?.ok === false) {
+      let m = r.data?.error || r.error?.message || tr('تعذر تحديث الحساب', 'Échec de la mise à jour', 'Account update failed');
+      try { if (r.error?.context) m = (await r.error.context.json()).error || m; } catch (_) {}
       box.textContent = m;
       return;
     }
+    const resolvedEmail = (r.data && r.data.email) ? r.data.email : x.email;
     try {
       await loadAcc();
-      await invite(x.email.trim(), x.wa, x.password);
+      await invite(String(resolvedEmail || '').trim(), x.wa, x.password, { isReset: x.action === 'password' });
     } catch (err) {
-      box.textContent = tr('تم إنشاء الحساب، لكن تعذّر إرسال الرابط: ', 'Compte créé, erreur lien : ', 'Account created, link error: ') + (err.message || err);
+      box.textContent = tr('تم حفظ التغيير، لكن تعذّر تجهيز الرابط: ', 'Enregistré, erreur lien : ', 'Saved, link error: ') + (err.message || err);
     }
   } finally {
     S.busy = false;

@@ -250,3 +250,57 @@ $$;
 
 grant execute on function public.delete_invoice_cascade(uuid) to authenticated;
 
+-- 7. Resolve Auth login email from a Mauritanian WhatsApp number (for WhatsApp + password login)
+create or replace function public.resolve_login_email(p_whatsapp text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  digits text := regexp_replace(coalesce(p_whatsapp, ''), '[^0-9]', '', 'g');
+  found_email text;
+begin
+  digits := regexp_replace(digits, '^00+', '');
+  if length(digits) = 8 then
+    digits := '222' || digits;
+  end if;
+  if length(digits) < 8 then
+    return null;
+  end if;
+
+  -- First check synthetic wa{digits}@rawaj.app
+  select lower(u.email) into found_email
+  from auth.users u
+  where lower(u.email) = 'wa' || digits || '@rawaj.app'
+  limit 1;
+  if found_email is not null then
+    return found_email;
+  end if;
+
+  -- Next check user_metadata->>'whatsapp'
+  select lower(u.email) into found_email
+  from auth.users u
+  where regexp_replace(coalesce(u.raw_user_meta_data->>'whatsapp', ''), '[^0-9]', '', 'g') in (digits, right(digits, 8))
+  order by u.created_at desc
+  limit 1;
+  if found_email is not null then
+    return found_email;
+  end if;
+
+  -- Finally check workspaces.transfer_accounts->>'phone' -> owner
+  select lower(u.email) into found_email
+  from public.workspaces w
+  join public.workspace_members wm on wm.workspace_id = w.id
+  join auth.users u on u.id = wm.user_id
+  where regexp_replace(coalesce(w.transfer_accounts->>'phone', ''), '[^0-9]', '', 'g') in (digits, right(digits, 8))
+  order by w.created_at desc
+  limit 1;
+
+  return found_email;
+end;
+$$;
+
+grant execute on function public.resolve_login_email(text) to anon, authenticated;
+
+

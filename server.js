@@ -785,7 +785,7 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v40',
+      version: 'v41',
       cors: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(process.env.AI_API_KEY),

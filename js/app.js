@@ -193,7 +193,10 @@ export function go(i) {
 }
 
 function normWaDigits(raw) {
-  const d = String(raw || '').replace(/\D/g, '');
+  const ascii = String(raw || '')
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0));
+  const d = ascii.replace(/\D/g, '').replace(/^00+/, '');
   return d.length === 8 ? '222' + d : d;
 }
 
@@ -633,7 +636,7 @@ async function provisionSelfWorkspace(shopName, whatsapp) {
       _signup_source: 'self',
       _signup_at: new Date().toISOString(),
       _signup_email: user.email || '',
-      _trial_days: 14
+      _trial_days: 30
     };
     const wsRes = await S.db.from('workspaces').insert({
       name: cleanName,
@@ -698,7 +701,7 @@ export async function signup(e) {
     }
 
     if (!serverCreated) {
-      const redirectTo = location.origin + location.pathname;
+      const redirectTo = SITE_URL;
       const { data, error } = await S.db.auth.signUp({
         email: authEmail,
         password,
@@ -793,7 +796,17 @@ async function auth(e) {
     return;
   }
 
-  const r = await S.db.auth.signInWithPassword({ email: loginEmail, password });
+  let r = await S.db.auth.signInWithPassword({ email: loginEmail, password });
+  if (r.error && !rawId.includes('@')) {
+    try {
+      const digits = normWaDigits(rawId);
+      const resRpc = await S.db.rpc('resolve_login_email', { p_whatsapp: digits });
+      const resolved = typeof resRpc?.data === 'string' ? resRpc.data.trim().toLowerCase() : '';
+      if (resolved && resolved.includes('@') && resolved !== loginEmail) {
+        r = await S.db.auth.signInWithPassword({ email: resolved, password });
+      }
+    } catch (_) {}
+  }
   if (r.error) {
     if (errEl) errEl.textContent = tr('بيانات الدخول غير صحيحة — تأكد من الرقم/البريد وكلمة السر أو اضغط «نسيت كلمة السر؟».', 'Identifiants incorrects — vérifiez ou cliquez sur « Mot de passe oublié ? ».', 'Invalid credentials — check your details or tap "Forgot password?".');
     else fail(r.error);
