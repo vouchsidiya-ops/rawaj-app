@@ -1,4 +1,4 @@
-import { S, isPro, payLines, run, getGoal, setGoalVal, deductStockForItems } from '../state.js';
+import { S, isPro, payLines, run, getGoal, setGoalVal, deductStockForItems, getBrandIdentity } from '../state.js';
 import { esc, f, day, open_, ok, pal, font, logoURL, toast } from '../utils.js';
 import { t, tr } from '../i18n.js';
 import { ico } from '../icons.js';
@@ -234,6 +234,7 @@ export function copyPayCardText() {
 
 /* --- 2. Digital Payment Card (Bankily / Sedad / Masrvi) --- */
 export function paymentCardModal() {
+  const bi = getBrandIdentity();
   const accounts = [
     ['Bankily', S.BZ.bankily],
     ['Sedad', S.BZ.sedad],
@@ -256,11 +257,14 @@ export function paymentCardModal() {
       </div>
     </div>
 
-    <div class="pay-card-3d">
-      <div class="row">
-        <div>
-          <strong style="font-size:20px;color:#fff">${esc(S.BIZ)}</strong>
-          <div style="color:#cfe2e6;font-size:12.5px">${esc(S.BZ.address || tr('موريتانيا · حسابات التحويل الرسمية', 'Mauritanie · Comptes de transfert officiels', 'Mauritania · Official transfer accounts'))}</div>
+    <div class="pay-card-3d" style="background:${esc(bi.primaryColor)};border-bottom:5px solid ${esc(bi.accentColor)}">
+      <div class="row" style="gap:10px">
+        <div class="row-start" style="gap:10px;min-width:0;flex:1">
+          ${bi.effectiveLogo ? `<span class="acct-avatar-box has-img" style="width:44px;height:44px;border-radius:12px;--av-ring:${esc(bi.accentColor)}"><img src="${bi.effectiveLogo}" alt="${esc(S.BIZ)}" class="acct-avatar-img ${bi.avatarFit === 'cover' ? 'fit-cover' : 'fit-contain'}"></span>` : ''}
+          <div style="min-width:0">
+            <strong style="font-size:20px;color:#fff;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(S.BIZ)}</strong>
+            <div style="color:#cfe2e6;font-size:12.5px">${esc(bi.slogan || S.BZ.address || tr('موريتانيا · حسابات التحويل الرسمية', 'Mauritanie · Comptes de transfert officiels', 'Mauritania · Official transfer accounts'))}</div>
+          </div>
         </div>
         <span class="chip-gold"></span>
       </div>
@@ -296,12 +300,13 @@ export async function downloadPayCardPNG() {
     tr('حمّل بطاقة دفع فاخرة بشعارك وأرقام Bankily وSedad وMasrvi لإرسالها في واتساب — حصرية للباقة الاحترافية.', 'Téléchargez votre carte de paiement avec vos comptes Bankily, Sedad et Masrvi — inclus dans Pro.', 'Download a branded payment card with your Bankily, Sedad & Masrvi numbers — included in Pro.')
   )) return;
 
-  const p = (S.BR && isPro()) ? pal(S.BR) : { dk: '#0b3a46', lt: '#f7f4ee', ac: '#f5a623' };
+  const bi = getBrandIdentity();
+  const p = { dk: bi.primaryColor || '#0B3A46', lt: '#F7F4EE', ac: bi.accentColor || '#F5A623' };
   const c = document.createElement('canvas');
   c.width = 1080;
   c.height = 680;
   const g = c.getContext('2d');
-  const ft = (S.BR && isPro()) ? font(S.BR.heading_font) : 'Tajawal';
+  const ft = (S.BR && isPro()) ? font(S.BR.heading_font) : 'Cairo';
   await document.fonts.load(`700 54px "${ft}"`, S.BIZ);
 
   const grad = g.createLinearGradient(0, 0, 1080, 680);
@@ -318,19 +323,21 @@ export async function downloadPayCardPNG() {
   g.direction = isRtl ? 'rtl' : 'ltr';
   g.textAlign = isRtl ? 'right' : 'left';
   let x = isRtl ? 1000 : 80;
-  if (S.BR && isPro()) {
+  if (bi.effectiveLogo) {
     const im = new Image();
-    im.src = logoURL(S.BR);
+    im.src = bi.effectiveLogo;
     try {
       await im.decode();
       g.fillStyle = '#fff';
       if (isRtl) {
         g.fillRect(855, 65, 145, 145);
-        g.drawImage(im, 870, 80, 115, 115);
+        if (bi.avatarFit === 'cover') g.drawImage(im, 855, 65, 145, 145);
+        else g.drawImage(im, 870, 80, 115, 115);
         x = 825;
       } else {
         g.fillRect(80, 65, 145, 145);
-        g.drawImage(im, 95, 80, 115, 115);
+        if (bi.avatarFit === 'cover') g.drawImage(im, 80, 65, 145, 145);
+        else g.drawImage(im, 95, 80, 115, 115);
         x = 255;
       }
     } catch (_) {}
@@ -341,7 +348,7 @@ export async function downloadPayCardPNG() {
   g.fillText(S.BIZ, x, 138, 740);
   g.fillStyle = '#cfe2e6';
   g.font = `400 32px "${ft}",Tajawal`;
-  g.fillText(tr('حسابات الدفع والتحويل الرسمية', 'Comptes de paiement officiels', 'Official Payment Accounts'), x, 195, 740);
+  g.fillText(bi.slogan || tr('حسابات الدفع والتحويل الرسمية', 'Comptes de paiement officiels', 'Official Payment Accounts'), x, 195, 740);
 
   const lines = payLines();
   let y = 310;

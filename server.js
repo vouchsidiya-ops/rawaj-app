@@ -790,7 +790,7 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v43',
+      version: 'v44',
       cors: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(aiKey),
@@ -812,12 +812,15 @@ export function createApp(opts = {}) {
   // WhatsApp-only Account Registration (email optional, simple password >= 6 chars)
   app.post('/api/auth/whatsapp/register', async (req, res) => {
     try {
-      const { owner_name, shop_name, whatsapp, password, email } = req.body || {};
+      const { owner_name, shop_name, whatsapp, password, email, avatar, avatar_fit } = req.body || {};
       const cleanOwner = String(owner_name || '').trim().slice(0, 80);
       const cleanShop = String(shop_name || '').trim().slice(0, 80);
       const phone = normalizePhone(whatsapp);
       const pass = String(password || '');
       const optEmail = String(email || '').trim().toLowerCase();
+      const rawAvatar = String(avatar || '').trim();
+      const cleanAvatar = rawAvatar.length <= 95000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(rawAvatar) ? rawAvatar : '';
+      const cleanFit = avatar_fit === 'cover' ? 'cover' : 'contain';
 
       if (!cleanShop) return res.status(400).json({ error: 'أدخل اسم المحل أو النشاط' });
       if (phone.length < 8) return res.status(400).json({ error: 'أدخل رقم واتساب صحيحًا (8 أرقام على الأقل)' });
@@ -849,6 +852,7 @@ export function createApp(opts = {}) {
         const ta = {
           phone,
           ...(cleanOwner ? { _owner_name: cleanOwner } : {}),
+          ...(cleanAvatar ? { _avatar: cleanAvatar, _avatar_fit: cleanFit } : {}),
           _signup_source: 'self',
           _signup_at: new Date().toISOString(),
           _signup_email: authEmail,
@@ -863,7 +867,7 @@ export function createApp(opts = {}) {
         }
       }
 
-      return res.json({ ok: true, auth_email: authEmail, phone, owner_name: cleanOwner });
+      return res.json({ ok: true, auth_email: authEmail, phone, owner_name: cleanOwner, has_avatar: Boolean(cleanAvatar) });
     } catch (err) {
       return res.status(500).json({ error: err.message || 'تعذر إنشاء الحساب' });
     }

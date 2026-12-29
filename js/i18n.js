@@ -762,7 +762,7 @@ export function applyLangToShell() {
   }
   const navEl = document.getElementById('nav');
   if (navEl) navEl.setAttribute('aria-label', tr('التنقل السفلي', 'Navigation principale', 'Main navigation'));
-  document.querySelectorAll('img.brand-mark-img, img[alt="رواج"], img[alt="Rawaj"]').forEach(img => {
+  document.querySelectorAll('img.brand-mark-img:not(.brand-avatar-img), img[alt="رواج"], img[alt="Rawaj"]').forEach(img => {
     img.setAttribute('alt', t('brand'));
   });
 

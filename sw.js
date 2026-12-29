@@ -1,4 +1,4 @@
-const CACHE = 'rawaj-v43';
+const CACHE = 'rawaj-v44';
 const ASSETS = [
   './',
   './index.html',

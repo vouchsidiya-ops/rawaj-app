@@ -1,4 +1,4 @@
-import { day, ok, fail, toast, PAYK, payKeyLabel, logoURL } from './utils.js';
+import { day, ok, fail, toast, PAYK, payKeyLabel, logoURL, IMG_OK, hex, pal, esc } from './utils.js';
 import { t, tr, applyLangToShell } from './i18n.js';
 
 export const S = {
@@ -236,15 +236,116 @@ export function getLoginWhatsApp() {
   return d.length === 8 ? '222' + d : d;
 }
 
+export const BRAND_PRESETS = [
+  { id: 'petrol', label: ['بترولي رواج', 'Pétrole Rawaj', 'Rawaj Petrol'], dk: '#0B3A46', ac: '#F5A623' },
+  { id: 'emerald', label: ['زمردي', 'Émeraude', 'Emerald'], dk: '#135D4B', ac: '#E5A93C' },
+  { id: 'navy', label: ['كحلي ملكي', 'Bleu Royal', 'Royal Navy'], dk: '#1B365D', ac: '#F5A623' },
+  { id: 'burgundy', label: ['عنابي فاخر', 'Bordeaux', 'Burgundy'], dk: '#6B1F3A', ac: '#E6B34B' },
+  { id: 'charcoal', label: ['فحمي عصري', 'Anthracite', 'Charcoal'], dk: '#222B32', ac: '#F5A623' },
+  { id: 'bronze', label: ['برونزي دافئ', 'Bronze', 'Warm Bronze'], dk: '#6E3B10', ac: '#F2B84B' }
+];
+
+export function getAccountAvatar() {
+  if (S.BZ && Object.prototype.hasOwnProperty.call(S.BZ, '_avatar')) {
+    const av = String(S.BZ._avatar || '').trim();
+    return IMG_OK.test(av) ? av : '';
+  }
+  const legacyImg = String(S.BR?.logo_img || '').trim();
+  return IMG_OK.test(legacyImg) ? legacyImg : '';
+}
+
+export function getAvatarFit() {
+  return S.BZ?._avatar_fit === 'cover' ? 'cover' : 'contain';
+}
+
+export function getBrandIdentity() {
+  const avatar = getAccountAvatar();
+  const avatarFit = getAvatarFit();
+  const customColor = /^#[0-9a-f]{6}$/i.test(String(S.BZ?._brand_color || '').trim())
+    ? String(S.BZ._brand_color).trim().toUpperCase()
+    : '';
+  const preset = BRAND_PRESETS.find(p => p.dk.toUpperCase() === customColor);
+  const customAccent = /^#[0-9a-f]{6}$/i.test(String(S.BZ?._brand_accent || '').trim())
+    ? String(S.BZ._brand_accent).trim().toUpperCase()
+    : (preset?.ac || '');
+  const legacyPal = (S.BR && isPro()) ? pal(S.BR) : null;
+  const primaryColor = customColor || (legacyPal?.dk ? hex(legacyPal.dk) : '#0B3A46');
+  const accentColor = customAccent || (legacyPal?.ac ? hex(legacyPal.ac) : '#F5A623');
+  const customSlogan = String(S.BZ?._brand_slogan ?? '').trim();
+  const slogan = customSlogan || (S.BR?.slogan && isPro() ? String(S.BR.slogan).trim() : '');
+  const legacyLogoUrl = (!avatar && S.BR && isPro() && (S.BR.logo_img || S.BR.logo_svg)) ? logoURL(S.BR) : '';
+  const effectiveLogo = avatar || legacyLogoUrl;
+  const hasCustomIdentity = Boolean(
+    avatar ||
+    customSlogan ||
+    (customColor && customColor !== '#0B3A46')
+  );
+  return {
+    avatar,
+    avatarFit,
+    effectiveLogo,
+    slogan,
+    primaryColor,
+    accentColor,
+    hasCustomAvatar: Boolean(avatar),
+    hasCustomIdentity
+  };
+}
+
+export function getOwnerInitials() {
+  const src = getOwnerName() || String(S.BIZ || '').trim() || t('brand');
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  return src.slice(0, 2).toUpperCase();
+}
+
+export function avatarBadgeHTML({ size = 48, radius = '50%', showEditDot = false, clickable = false, title = '' } = {}) {
+  const id = getBrandIdentity();
+  const fitCls = id.avatarFit === 'cover' ? 'fit-cover' : 'fit-contain';
+  const inner = id.avatar
+    ? `<img src="${id.avatar}" alt="${esc(S.BIZ || t('brand'))}" class="acct-avatar-img ${fitCls}">`
+    : `<span class="acct-avatar-init" style="background:${esc(id.primaryColor)};font-size:${Math.max(13, Math.round(size * 0.36))}px">${esc(getOwnerInitials())}</span>`;
+  const camBadge = showEditDot
+    ? `<span class="acct-avatar-cam" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>`
+    : '';
+  const style = `width:${size}px;height:${size}px;border-radius:${radius};--av-ring:${esc(id.accentColor)}`;
+  if (clickable) {
+    const lbl = title || tr('صورة البروفايل والهوية البصرية', 'Photo de profil et identité visuelle', 'Profile photo & visual identity');
+    return `<button type="button" class="acct-avatar-btn ${id.avatar ? 'has-img' : ''}" style="${style}" onclick="ownerProfileForm()" aria-label="${esc(lbl)}" title="${esc(lbl)}">${inner}${camBadge}</button>`;
+  }
+  return `<span class="acct-avatar-box ${id.avatar ? 'has-img' : ''}" style="${style}">${inner}${camBadge}</span>`;
+}
+
 export function brand(reset) {
   applyLangToShell();
   const inShop = !reset && Boolean(S.WS || S.DEMO) && !S.ADM;
   const shopTitle = inShop && S.BIZ && S.BIZ.trim() && S.BIZ.trim() !== t('brand') ? S.BIZ.trim() : '';
   const titleText = shopTitle || t('brand');
-  const subText = shopTitle ? `${t('brand')} · ${t('slogan_short')}` : t('slogan_short');
+  const bi = inShop ? getBrandIdentity() : null;
+  const subText = (inShop && bi?.slogan)
+    ? bi.slogan
+    : (shopTitle ? `${t('brand')} · ${t('slogan_short')}` : t('slogan_short'));
+  const customAvatar = inShop && bi?.avatar ? bi.avatar : '';
+  const fitCls = bi?.avatarFit === 'cover' ? 'fit-cover' : 'fit-contain';
+
   for (const id of ['topBrand', 'sideBrand']) {
     const b = document.getElementById(id);
     if (!b) continue;
+    const imgEl = b.querySelector('img.brand-mark-img');
+    if (imgEl) {
+      if (customAvatar) {
+        imgEl.src = customAvatar;
+        imgEl.alt = titleText;
+        imgEl.classList.add('brand-avatar-img', fitCls);
+        imgEl.classList.remove(fitCls === 'fit-cover' ? 'fit-contain' : 'fit-cover');
+      } else {
+        imgEl.src = 'assets/rawaj-mark.png';
+        imgEl.alt = t('brand');
+        imgEl.classList.remove('brand-avatar-img', 'fit-cover', 'fit-contain');
+      }
+    }
     const nameEl = b.querySelector('h1, .brand-name');
     if (nameEl) nameEl.textContent = titleText;
     const subEl = b.querySelector('.brand-slogan, .mut');
@@ -585,6 +686,7 @@ export function refreshDemoLocale() {
   const hasCustomEdits =
     (curShop && !defaultShops.includes(curShop)) ||
     (curOwner && !defaultOwners.includes(curOwner)) ||
+    Boolean(S.BZ?._avatar || S.BZ?._brand_slogan || S.BZ?._brand_color) ||
     S.V.length !== 5 ||
     S.P.length !== 5 ||
     S.C.length !== 5;

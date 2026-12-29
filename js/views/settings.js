@@ -1,8 +1,16 @@
-import { S, isPro, run, resetApp, brand, getOwnerName, getLoginWhatsApp } from '../state.js';
-import { esc, f, L, PAYK, payKeyLabel, open_, fail, ok, sum, toast, SITE_URL, APP_VERSION, getApiBase, apiUrl, pwInput } from '../utils.js';
+import { S, isPro, run, resetApp, brand, getOwnerName, getLoginWhatsApp, getBrandIdentity, getOwnerInitials, avatarBadgeHTML, BRAND_PRESETS } from '../state.js';
+import { esc, f, L, PAYK, payKeyLabel, open_, fail, ok, sum, toast, SITE_URL, APP_VERSION, getApiBase, apiUrl, pwInput, IMG_OK, compressAvatarFile, svgToPngDataUrl } from '../utils.js';
 import { t, tr, getLang, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
 import { plansComparisonHTML, requirePro, proTag, supportWaLink, SUPPORT_PHONE_DISPLAY, getTrialStatus, getTrialStartIso, TRIAL_DAYS } from '../plans.js';
+
+let PROF_DRAFT = {
+  avatar: '',
+  avatarFit: 'contain',
+  rawFile: null,
+  brandColor: '#0B3A46',
+  brandAccent: '#F5A623'
+};
 
 function setRow(iconName, label, fn, endHtml = '', icoTone = '') {
   return `
@@ -47,6 +55,7 @@ function ownerProfileSectionHTML() {
   const loginWa = getLoginWhatsApp();
   const rawEmail = String(S.USER?.email || '').trim();
   const isLegacyEmail = rawEmail && !/^wa\d+@rawaj\.app$/i.test(rawEmail);
+  const bi = getBrandIdentity();
   const trial = getTrialStatus();
   const planName = S.ADM
     ? tr('إدارة رواج (Admin)', 'Admin Rawaj', 'Rawaj Admin')
@@ -58,19 +67,32 @@ function ownerProfileSectionHTML() {
   const expiryLbl = getSubscriptionExpiryLabel();
 
   return `
-    <div class="set-group-title" style="margin-top:2px">${tr('بيانات صاحب المحل', 'Profil du propriétaire', 'Shop Owner Profile')}</div>
+    <div class="set-group-title" style="margin-top:2px">${tr('بيانات صاحب المحل والهوية البصرية', 'Profil & identité visuelle', 'Shop Owner Profile & Visual Identity')}</div>
     <div class="card" id="ownerProfileCard" style="margin-top:0;margin-bottom:14px;padding:14px">
-      <div class="row" style="margin-bottom:10px">
-        <div class="row-start" style="gap:10px;min-width:0;flex:1">
-          <span class="set-ico acc">${ico('store', 18)}</span>
-          <div style="min-width:0">
-            <strong style="display:block;font-size:15.5px;line-height:1.25">${esc(ownerName || tr('صاحب المحل', 'Propriétaire', 'Shop Owner'))}</strong>
-            <span class="mut" style="font-size:12.5px">${esc(S.BIZ || t('brand'))}</span>
+      <div class="row" style="margin-bottom:12px;gap:10px">
+        <div class="row-start" style="gap:12px;min-width:0;flex:1">
+          ${avatarBadgeHTML({ size: 58, radius: '16px', showEditDot: true, clickable: true })}
+          <div style="min-width:0;flex:1">
+            <strong style="display:block;font-size:15.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ownerName || tr('صاحب المحل', 'Propriétaire', 'Shop Owner'))}</strong>
+            <span class="mut" style="display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(S.BIZ || t('brand'))}</span>
+            ${bi.slogan ? `<span style="display:block;font-size:11.5px;color:var(--pri);font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(bi.slogan)}</span>` : ''}
           </div>
         </div>
         <button type="button" class="sm p" onclick="ownerProfileForm()">${t('btn_edit')}</button>
       </div>
       <div style="display:grid;gap:7px;font-size:13.5px;border-top:1px solid var(--line);padding-top:10px">
+        <div class="row">
+          <span class="mut">${tr('صورة البروفايل والهوية', 'Photo & identité', 'Profile & identity')}</span>
+          ${bi.hasCustomIdentity
+            ? `<button type="button" class="link-btn" style="font-size:12.5px;display:inline-flex;align-items:center;gap:6px;text-decoration:none" onclick="ownerProfileForm()">
+                 <span class="brand-dot-mini" style="background:${esc(bi.primaryColor)}"></span>
+                 <span class="paid">${bi.hasCustomAvatar
+                   ? tr('شعار / صورة مفعّلة ✓', 'Logo / photo active ✓', 'Logo / photo active ✓')
+                   : tr('هوية مخصّصة مفعّلة ✓', 'Identité active ✓', 'Custom identity active ✓')}</span>
+               </button>`
+            : `<button type="button" class="link-btn" style="font-size:12.5px" onclick="ownerProfileForm()">+ ${tr('إضافة صورة أو شعار محلك', 'Ajouter photo ou logo', 'Add photo or shop logo')}</button>`
+          }
+        </div>
         <div class="row">
           <span class="mut">${tr('اسم صاحب المحل', 'Nom du propriétaire', 'Owner name')}</span>
           <strong>${ownerName ? esc(ownerName) : `<span class="mut">${tr('غير محدد', 'Non défini', 'Not set')}</span>`}</strong>
@@ -102,12 +124,157 @@ function ownerProfileSectionHTML() {
   `;
 }
 
+function renderProfileAvatarPreview() {
+  const prev = document.getElementById('profAvatarPrev');
+  const fitRow = document.getElementById('profAvatarFitRow');
+  const clearBtn = document.getElementById('profAvatarClearBtn');
+  if (!prev) return;
+  const fitCls = PROF_DRAFT.avatarFit === 'cover' ? 'fit-cover' : 'fit-contain';
+  prev.style.setProperty('--av-ring', PROF_DRAFT.brandAccent || '#F5A623');
+  if (PROF_DRAFT.avatar) {
+    prev.classList.add('has-img');
+    prev.innerHTML = `<img src="${PROF_DRAFT.avatar}" alt="${esc(S.BIZ || t('brand'))}" class="acct-avatar-img ${fitCls}">`;
+  } else {
+    prev.classList.remove('has-img');
+    prev.innerHTML = `<span class="acct-avatar-init" style="background:${esc(PROF_DRAFT.brandColor || '#0B3A46')};font-size:28px">${esc(getOwnerInitials())}</span>`;
+  }
+  if (fitRow) {
+    fitRow.hidden = !PROF_DRAFT.avatar;
+    fitRow.querySelectorAll('button[data-fit]').forEach(b => {
+      b.classList.toggle('on', b.dataset.fit === PROF_DRAFT.avatarFit);
+    });
+  }
+  if (clearBtn) clearBtn.hidden = !PROF_DRAFT.avatar;
+  const swatchBar = document.getElementById('profBrandPreviewStrip');
+  if (swatchBar) {
+    swatchBar.style.background = PROF_DRAFT.brandColor || '#0B3A46';
+    swatchBar.style.borderBottomColor = PROF_DRAFT.brandAccent || '#F5A623';
+  }
+}
+
+export async function onProfileAvatarPick(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    const res = await compressAvatarFile(file, 'auto', 256);
+    PROF_DRAFT.avatar = res.dataUrl;
+    PROF_DRAFT.avatarFit = res.fit;
+    PROF_DRAFT.rawFile = file;
+    renderProfileAvatarPreview();
+    toast(tr('تم تجهيز الصورة ✓ اضغط «حفظ البيانات والهوية» للتثبيت', 'Image prête ✓ Cliquez sur Enregistrer', 'Image ready ✓ Tap Save to apply'));
+  } catch (err) {
+    toast(err?.message || tr('تعذر قراءة الصورة', 'Impossible de lire l’image', 'Could not read image'));
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+export async function setProfileAvatarFit(fit) {
+  const nextFit = fit === 'cover' ? 'cover' : 'contain';
+  PROF_DRAFT.avatarFit = nextFit;
+  if (PROF_DRAFT.rawFile) {
+    try {
+      const res = await compressAvatarFile(PROF_DRAFT.rawFile, nextFit, 256);
+      PROF_DRAFT.avatar = res.dataUrl;
+    } catch (_) {}
+  }
+  renderProfileAvatarPreview();
+}
+
+export function clearProfileAvatar() {
+  PROF_DRAFT.avatar = '';
+  PROF_DRAFT.rawFile = null;
+  renderProfileAvatarPreview();
+}
+
+export async function useLegacyBrandLogo() {
+  if (!S.BR?.logo_svg && !S.BR?.logo_img) return;
+  try {
+    if (S.BR.logo_img && IMG_OK.test(S.BR.logo_img)) {
+      PROF_DRAFT.avatar = S.BR.logo_img;
+    } else if (S.BR.logo_svg) {
+      PROF_DRAFT.avatar = await svgToPngDataUrl(S.BR.logo_svg, 256);
+    }
+    PROF_DRAFT.avatarFit = 'contain';
+    PROF_DRAFT.rawFile = null;
+    renderProfileAvatarPreview();
+    toast(tr('تم تحميل شعار الهوية المحفوظ ✓', 'Logo enregistré chargé ✓', 'Saved brand logo loaded ✓'));
+  } catch (_) {
+    toast(tr('تعذر تحويل الشعار المحفوظ', 'Impossible de charger le logo', 'Could not load saved logo'));
+  }
+}
+
+export function pickBrandPreset(dk, ac) {
+  PROF_DRAFT.brandColor = dk;
+  PROF_DRAFT.brandAccent = ac || '#F5A623';
+  const picker = document.getElementById('profColorPicker');
+  if (picker) picker.value = dk;
+  document.querySelectorAll('#profSwatches .swatch-btn').forEach(btn => {
+    btn.classList.toggle('on', (btn.dataset.dk || '').toUpperCase() === dk.toUpperCase());
+  });
+  renderProfileAvatarPreview();
+}
+
+export function onCustomBrandColor(val) {
+  if (!/^#[0-9a-f]{6}$/i.test(val || '')) return;
+  PROF_DRAFT.brandColor = val.toUpperCase();
+  PROF_DRAFT.brandAccent = '#F5A623';
+  document.querySelectorAll('#profSwatches .swatch-btn').forEach(btn => {
+    btn.classList.toggle('on', (btn.dataset.dk || '').toUpperCase() === val.toUpperCase());
+  });
+  renderProfileAvatarPreview();
+}
+
 export function ownerProfileForm() {
   const ownerName = getOwnerName();
   const loginWa = getLoginWhatsApp();
+  const bi = getBrandIdentity();
+  const langIdx = getLang() === 'fr' ? 1 : getLang() === 'en' ? 2 : 0;
+
+  PROF_DRAFT = {
+    avatar: bi.avatar || '',
+    avatarFit: bi.avatarFit || 'contain',
+    rawFile: null,
+    brandColor: bi.primaryColor || '#0B3A46',
+    brandAccent: bi.accentColor || '#F5A623'
+  };
+
+  const hasLegacySvg = Boolean(!PROF_DRAFT.avatar && (S.BR?.logo_svg || S.BR?.logo_img));
+
   open_(`
-    <h2>${tr('بيانات صاحب المحل', 'Profil du propriétaire', 'Shop Owner Profile')}</h2>
-    <p class="mut">${tr('يظهر اسمك في تحية الشاشة الرئيسية، واسم محلك أعلى التطبيق وعلى الفواتير.', 'Votre nom apparaît sur l’accueil, et le nom de votre boutique en haut de l’application.', 'Your name appears in the Home greeting, and your shop name at the top of the app.')}</p>
+    <h2>${tr('بيانات صاحب المحل والهوية البصرية', 'Profil & identité visuelle', 'Owner Profile & Visual Identity')}</h2>
+    <p class="mut">${tr('أضف صورة بروفايل أو شعار محلك ولون هويتك البصرية ليظهر في التطبيق وعلى الفواتير وبطاقة الدفع.', 'Ajoutez votre photo de profil ou le logo et la couleur de votre boutique pour l’application, vos factures et votre carte de paiement.', 'Add a profile photo or your shop logo and brand color to appear across the app, invoices, and payment card.')}</p>
+
+    <div class="prof-id-box">
+      <div id="profBrandPreviewStrip" class="prof-id-strip" style="background:${esc(PROF_DRAFT.brandColor)};border-bottom:4px solid ${esc(PROF_DRAFT.brandAccent)}">
+        <span>${tr('معاينة الهوية البصرية', 'Aperçu de l’identité visuelle', 'Visual identity preview')}</span>
+        <strong>${esc(S.BIZ || t('brand'))}</strong>
+      </div>
+      <div class="prof-avatar-editor">
+        <div id="profAvatarPrev" class="acct-avatar-box ${PROF_DRAFT.avatar ? 'has-img' : ''}" style="width:82px;height:82px;border-radius:20px;--av-ring:${esc(PROF_DRAFT.brandAccent)}">
+          ${PROF_DRAFT.avatar
+            ? `<img src="${PROF_DRAFT.avatar}" alt="${esc(S.BIZ || t('brand'))}" class="acct-avatar-img ${PROF_DRAFT.avatarFit === 'cover' ? 'fit-cover' : 'fit-contain'}">`
+            : `<span class="acct-avatar-init" style="background:${esc(PROF_DRAFT.brandColor)};font-size:28px">${esc(getOwnerInitials())}</span>`
+          }
+        </div>
+        <div style="flex:1;min-width:0">
+          <strong style="display:block;font-size:14px;margin-bottom:4px">${tr('صورة البروفايل أو شعار المحل', 'Photo de profil ou logo', 'Profile photo or shop logo')}</strong>
+          <div class="mut" style="font-size:12px;margin-bottom:8px">${tr('يدعم PNG وJPG وWebP وSVG (شعارات شفافة أو صورة شخصية)', 'PNG, JPG, WebP ou SVG (logos transparents ou photo)', 'Supports PNG, JPG, WebP & SVG (logos or portrait)')}</div>
+          <input type="file" id="profAvatarFile" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/*" hidden onchange="onProfileAvatarPick(this)">
+          <div class="row-start" style="flex-wrap:wrap;gap:6px">
+            <button type="button" class="sm acc" onclick="document.getElementById('profAvatarFile').click()">${tr('اختيار صورة / شعار', 'Choisir image / logo', 'Choose photo / logo')}</button>
+            <button type="button" id="profAvatarClearBtn" class="sm" ${PROF_DRAFT.avatar ? '' : 'hidden'} onclick="clearProfileAvatar()">${tr('حذف الصورة', 'Supprimer', 'Remove')}</button>
+            ${hasLegacySvg ? `<button type="button" class="sm" onclick="useLegacyBrandLogo()">${tr('استخدام الشعار المحفوظ', 'Utiliser le logo enregistré', 'Use saved logo')}</button>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div id="profAvatarFitRow" class="seg-tabs" style="margin:10px 0 0" ${PROF_DRAFT.avatar ? '' : 'hidden'}>
+        <button type="button" data-fit="contain" class="${PROF_DRAFT.avatarFit === 'contain' ? 'on' : ''}" onclick="setProfileAvatarFit('contain')">${tr('شعار هوية (كامل بدون قص)', 'Logo complet (sans rognage)', 'Brand logo (fit full)')}</button>
+        <button type="button" data-fit="cover" class="${PROF_DRAFT.avatarFit === 'cover' ? 'on' : ''}" onclick="setProfileAvatarFit('cover')">${tr('صورة شخصية (ملء الإطار)', 'Photo portrait (remplir)', 'Portrait photo (fill)')}</button>
+      </div>
+    </div>
+
     <form onsubmit="saveOwnerProfile(event)">
       <label>${tr('اسم صاحب المحل', 'Nom du propriétaire', 'Owner name')}
         <input name="owner_name" maxlength="80" required placeholder="${esc(tr('مثال: محمد ولد أحمد', 'Ex : Mohamed Ould Ahmed', 'e.g. Mohamed Ould Ahmed'))}" value="${esc(ownerName)}">
@@ -115,10 +282,29 @@ export function ownerProfileForm() {
       <label>${tr('اسم المحل', 'Nom de la boutique', 'Shop name')}
         <input name="shop_name" maxlength="80" required placeholder="${esc(tr('مثال: متجر النور', 'Ex : Boutique Al-Nour', 'e.g. Al-Nour Shop'))}" value="${esc(S.BIZ || '')}">
       </label>
+      <label>${tr('عبارة الهوية البصرية / وصف قصير للمحل (اختياري)', 'Slogan / description courte (optionnel)', 'Shop visual identity slogan (optional)')}
+        <input name="brand_slogan" maxlength="80" placeholder="${esc(tr('مثال: جودة وأناقة · التوصيل متاح بنواكشوط', 'Ex : Qualité & élégance · Livraison Nouakchott', 'e.g. Quality & elegance · Nouakchott delivery'))}" value="${esc(bi.slogan || '')}">
+      </label>
+
+      <div style="margin:10px 0 12px">
+        <span style="display:block;font-size:13px;font-weight:700;color:var(--ink);margin-bottom:7px">${tr('لون الهوية البصرية (للفواتير وبطاقة الدفع)', 'Couleur d’identité visuelle (factures & carte)', 'Visual identity color (invoices & payment card)')}</span>
+        <div id="profSwatches" class="brand-swatches">
+          ${BRAND_PRESETS.map(p => `
+            <button type="button" class="swatch-btn ${p.dk.toUpperCase() === PROF_DRAFT.brandColor.toUpperCase() ? 'on' : ''}" data-dk="${p.dk}" style="background:${p.dk}" title="${esc(p.label[langIdx])}" aria-label="${esc(p.label[langIdx])}" onclick="pickBrandPreset('${p.dk}','${p.ac}')">
+              <span class="swatch-check" aria-hidden="true">✓</span>
+            </button>
+          `).join('')}
+          <label class="swatch-custom" title="${esc(tr('لون مخصّص', 'Couleur personnalisée', 'Custom color'))}">
+            <input type="color" id="profColorPicker" value="${esc(PROF_DRAFT.brandColor)}" oninput="onCustomBrandColor(this.value)">
+            <span>+</span>
+          </label>
+        </div>
+      </div>
+
       <label>${tr('رقم واتساب المحل', 'Numéro WhatsApp de la boutique', 'Shop WhatsApp number')}
         <input name="phone" dir="ltr" inputmode="tel" maxlength="20" placeholder="22246123456" value="${esc(loginWa)}">
       </label>
-      <button class="p mt-1" style="width:100%">${tr('حفظ البيانات ✓', 'Enregistrer ✓', 'Save Profile ✓')}</button>
+      <button class="p mt-1" style="width:100%">${tr('حفظ البيانات والهوية ✓', 'Enregistrer le profil et l’identité ✓', 'Save Profile & Identity ✓')}</button>
     </form>
   `);
 }
@@ -128,12 +314,22 @@ export function saveOwnerProfile(e) {
   const x = Object.fromEntries(new FormData(e.target));
   const cleanOwner = String(x.owner_name || '').trim().slice(0, 80);
   const cleanShop = String(x.shop_name || '').trim().slice(0, 80) || S.BIZ;
+  const cleanSlogan = String(x.brand_slogan || '').trim().slice(0, 80);
   const rawPhone = String(x.phone || '').replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0)).replace(/\D/g, '').replace(/^00+/, '');
   const cleanPhone = rawPhone.length === 8 ? '222' + rawPhone : rawPhone;
+  const cleanAvatar = IMG_OK.test(PROF_DRAFT.avatar || '') ? PROF_DRAFT.avatar : '';
+  const cleanFit = PROF_DRAFT.avatarFit === 'cover' ? 'cover' : 'contain';
+  const cleanColor = /^#[0-9a-f]{6}$/i.test(PROF_DRAFT.brandColor || '') ? PROF_DRAFT.brandColor.toUpperCase() : '#0B3A46';
+  const cleanAccent = /^#[0-9a-f]{6}$/i.test(PROF_DRAFT.brandAccent || '') ? PROF_DRAFT.brandAccent.toUpperCase() : '#F5A623';
 
   const nextBz = {
     ...(S.BZ || {}),
     _owner_name: cleanOwner,
+    _avatar: cleanAvatar,
+    _avatar_fit: cleanFit,
+    _brand_slogan: cleanSlogan,
+    _brand_color: cleanColor,
+    _brand_accent: cleanAccent,
     ...(cleanPhone ? { phone: cleanPhone } : {})
   };
 
@@ -154,7 +350,7 @@ export function saveOwnerProfile(e) {
       });
     } catch (_) {}
     brand();
-  }, tr('تم حفظ بيانات صاحب المحل ✓', 'Profil enregistré ✓', 'Owner profile saved ✓'));
+  }, tr('تم حفظ بيانات صاحب المحل والهوية البصرية ✓', 'Profil et identité enregistrés ✓', 'Profile & visual identity saved ✓'));
 }
 
 export function siteLinkModal() {

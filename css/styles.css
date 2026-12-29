@@ -3916,3 +3916,250 @@ dialog .btn {
   margin-inline-start: 4px;
 }
 
+/* Account Profile Avatar & Shop Visual Identity (Flat Brand v2) */
+.acct-avatar-btn,
+.acct-avatar-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  margin: 0;
+  border: 2px solid var(--av-ring, #F5A623);
+  background: var(--surface-2);
+  overflow: visible;
+  box-shadow: none;
+}
+
+.acct-avatar-btn {
+  cursor: pointer;
+  min-height: 0;
+}
+
+.acct-avatar-btn:hover {
+  transform: none;
+  border-color: var(--pri);
+}
+
+.acct-avatar-btn.has-img,
+.acct-avatar-box.has-img {
+  background: #FFFFFF;
+}
+
+.acct-avatar-img,
+.acct-avatar-init {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.acct-avatar-img.fit-contain {
+  object-fit: contain;
+  padding: 4px;
+  box-sizing: border-box;
+}
+
+.acct-avatar-img.fit-cover {
+  object-fit: cover;
+  padding: 0;
+}
+
+.acct-avatar-init {
+  color: #F7F4EE;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.acct-avatar-cam {
+  position: absolute;
+  bottom: -4px;
+  inset-inline-end: -4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #F5A623;
+  color: #0B3A46;
+  border: 2px solid #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.brand-mark-img.brand-avatar-img {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1.5px solid #F5A623;
+  flex-shrink: 0;
+}
+
+.brand-mark-img.brand-avatar-img.fit-contain {
+  object-fit: contain;
+  padding: 3px;
+  box-sizing: border-box;
+}
+
+.brand-mark-img.brand-avatar-img.fit-cover {
+  object-fit: cover;
+  padding: 0;
+}
+
+.home-greeting-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.home-greeting-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.home-greeting-sub {
+  font-size: 12.5px;
+  color: var(--mut);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.home-greeting-cta {
+  font-size: 12.5px;
+  padding: 0;
+  margin-top: 2px;
+  min-height: 0;
+}
+
+.prof-id-box {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  margin: 10px 0 14px;
+  padding: 0 0 12px;
+}
+
+.prof-id-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  color: #FFFFFF;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+
+.prof-id-strip strong {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 13.5px;
+}
+
+.prof-avatar-editor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+}
+
+.prof-id-box .seg-tabs {
+  margin-inline: 12px !important;
+}
+
+.brand-swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatch-btn {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  border: 2px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.swatch-btn .swatch-check {
+  opacity: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.swatch-btn.on {
+  border-color: #F5A623;
+  outline: 2px solid #0B3A46;
+  outline-offset: 1px;
+}
+
+.swatch-btn.on .swatch-check {
+  opacity: 1;
+}
+
+.swatch-custom {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  border-radius: 10px;
+  border: 1.5px dashed var(--line);
+  background: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-weight: 800;
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.swatch-custom input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.brand-dot-mini {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1.5px solid #F5A623;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.signup-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  margin-bottom: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+

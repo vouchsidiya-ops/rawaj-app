@@ -1,6 +1,6 @@
 import { t, tr, fmtMoney, payMethodLabel, statusLabel } from './i18n.js';
 
-export const APP_VERSION = 'v43';
+export const APP_VERSION = 'v44';
 
 export const FONTS = [
   'Cairo', 'Tajawal', 'Almarai', 'El Messiri',
@@ -67,7 +67,113 @@ export function cyLabel(k) {
   return k;
 }
 
-export const IMG_OK = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
+export const IMG_OK = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function compressAvatarFile(file, fit = 'auto', maxSize = 256) {
+  return new Promise((resolve, reject) => {
+    if (!file) return reject(new Error(tr('اختر صورة أولًا', 'Choisissez une image d’abord', 'Choose an image first')));
+    if (file.size > 10 * 1024 * 1024) {
+      return reject(new Error(tr('حجم الصورة كبير جدًا (الحد الأقصى 10 ميغابايت)', 'Image trop volumineuse (max 10 Mo)', 'Image too large (max 10MB)')));
+    }
+    const rawType = String(file.type || '').toLowerCase();
+    const isLogoType = /png|svg|webp/.test(rawType) || /\.(png|svg|webp)$/i.test(file.name || '');
+    const effectiveFit = fit === 'cover' ? 'cover' : fit === 'contain' ? 'contain' : (isLogoType ? 'contain' : 'cover');
+
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error(tr('استغرق تجهيز الصورة وقتًا طويلًا، جرّب صورة أصغر.', 'Traitement trop long — essayez une image plus petite.', 'Image processing timed out — try a smaller file.')));
+      }
+    }, 12000);
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(val);
+    };
+
+    const reader = new FileReader();
+    reader.onerror = () => done(reject, new Error(tr('تعذر قراءة الصورة', 'Impossible de lire l’image', 'Could not read image')));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => done(reject, new Error(tr('ملف الصورة غير صالح أو غير مدعوم', 'Fichier image invalide', 'Invalid or unsupported image file')));
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width || maxSize;
+          const h = img.naturalHeight || img.height || maxSize;
+          const c = document.createElement('canvas');
+          c.width = maxSize;
+          c.height = maxSize;
+          const ctx = c.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+
+          if (effectiveFit === 'contain') {
+            const pad = Math.round(maxSize * 0.06);
+            const avail = maxSize - pad * 2;
+            const scale = Math.min(avail / w, avail / h);
+            const dw = Math.max(1, Math.round(w * scale));
+            const dh = Math.max(1, Math.round(h * scale));
+            const dx = Math.round((maxSize - dw) / 2);
+            const dy = Math.round((maxSize - dh) / 2);
+            ctx.clearRect(0, 0, maxSize, maxSize);
+            ctx.drawImage(img, dx, dy, dw, dh);
+            let out = c.toDataURL('image/png');
+            if (out.length > 68000) {
+              const wp = c.toDataURL('image/webp', 0.86);
+              if (wp.startsWith('data:image/webp') && wp.length < out.length) out = wp;
+            }
+            if (out.length > 72000) {
+              const c2 = document.createElement('canvas');
+              c2.width = maxSize;
+              c2.height = maxSize;
+              const g2 = c2.getContext('2d');
+              g2.fillStyle = '#ffffff';
+              g2.fillRect(0, 0, maxSize, maxSize);
+              g2.drawImage(c, 0, 0);
+              out = c2.toDataURL('image/jpeg', 0.84);
+            }
+            return done(resolve, { dataUrl: out, fit: 'contain' });
+          }
+
+          const side = Math.min(w, h);
+          const sx = Math.round((w - side) / 2);
+          const sy = Math.round((h - side) / 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, maxSize, maxSize);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, maxSize, maxSize);
+          let out = c.toDataURL('image/jpeg', 0.82);
+          if (out.length > 68000) out = c.toDataURL('image/jpeg', 0.72);
+          return done(resolve, { dataUrl: out, fit: 'cover' });
+        } catch (err) {
+          done(reject, err);
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function svgToPngDataUrl(svgText, maxSize = 256) {
+  return new Promise((resolve, reject) => {
+    const clean = String(svgText || '').trim();
+    if (!clean) return reject(new Error('Empty SVG'));
+    const img = new Image();
+    img.onerror = () => reject(new Error('Invalid SVG'));
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = maxSize;
+      c.height = maxSize;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, maxSize, maxSize);
+      ctx.drawImage(img, 0, 0, maxSize, maxSize);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(clean);
+  });
+}
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 

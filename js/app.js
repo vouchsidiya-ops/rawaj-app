@@ -1,5 +1,5 @@
 import { S, st, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner, refreshDemoLocale } from './state.js';
-import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, APP_VERSION, esc, apiUrl, pwInput, togglePw } from './utils.js';
+import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, APP_VERSION, esc, apiUrl, pwInput, togglePw, compressAvatarFile, IMG_OK } from './utils.js';
 import { t, tr, setLang, applyLangToShell } from './i18n.js';
 import { ico } from './icons.js';
 import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction, setBillingCycle, proSubscribeModal, submitProPayment, supportWaLink, SUPPORT_PHONE_DISPLAY } from './plans.js';
@@ -9,7 +9,7 @@ import { clients, clientSheet, waTemplates, statement, record, clientForm, confi
 import { pages, setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, confirmDelPage, doDelPage, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, retryInvAi, runInvAiAction } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
-import { more, ownerProfileForm, saveOwnerProfile, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
+import { more, ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
 import { quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
 import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec } from './views/whatsapp.js';
 
@@ -19,6 +19,7 @@ let LOGIN_METHOD = 'otp';
 let LOGIN_OTP_PHONE = '';
 let RESET_OTP_PHONE = '';
 let DEFERRED_INSTALL_PROMPT = null;
+let SIGNUP_AVATAR = { dataUrl: '', fit: 'contain' };
 
 function isPwaInstalled() {
   return window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone === true;
@@ -272,6 +273,23 @@ export function login() {
 
           ${isSignup ? `
             <form onsubmit="signup(event)">
+              <div class="signup-avatar-row">
+                <div id="signupAvatarPrev" class="acct-avatar-box ${SIGNUP_AVATAR.dataUrl ? 'has-img' : ''}" style="width:48px;height:48px;border-radius:14px">
+                  ${SIGNUP_AVATAR.dataUrl
+                    ? `<img src="${SIGNUP_AVATAR.dataUrl}" alt="${esc(t('brand'))}" class="acct-avatar-img ${SIGNUP_AVATAR.fit === 'cover' ? 'fit-cover' : 'fit-contain'}">`
+                    : `<span class="acct-avatar-init" style="background:#0B3A46;font-size:18px">${ico('store', 20)}</span>`
+                  }
+                </div>
+                <div style="flex:1;min-width:0">
+                  <strong style="display:block;font-size:13px">${tr('صورة البروفايل أو شعار المحل (اختياري)', 'Photo de profil ou logo (optionnel)', 'Profile photo or shop logo (optional)')}</strong>
+                  <span class="mut" style="font-size:11.5px">${tr('يمكنك إضافتها الآن أو لاحقًا من الإعدادات', 'Ajoutez maintenant ou plus tard', 'Add now or later in Settings')}</span>
+                </div>
+                <input type="file" id="signupAvatarFile" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/*" hidden onchange="onSignupAvatarPick(this)">
+                <div class="row-start" style="gap:5px;flex-shrink:0">
+                  <button type="button" class="sm" onclick="document.getElementById('signupAvatarFile').click()">${tr('اختيار', 'Choisir', 'Pick')}</button>
+                  <button type="button" id="signupAvatarClr" class="sm" ${SIGNUP_AVATAR.dataUrl ? '' : 'hidden'} onclick="clearSignupAvatar()" aria-label="${esc(tr('حذف', 'Supprimer', 'Remove'))}">×</button>
+                </div>
+              </div>
               <label>${tr('اسم صاحب المحل', 'Nom du propriétaire', 'Shop owner name')}
                 <input name="owner_name" required maxlength="80" placeholder="${esc(tr('مثال: محمد ولد أحمد', 'Ex : Mohamed Ould Ahmed', 'e.g. Mohamed Ould Ahmed'))}">
               </label>
@@ -622,10 +640,43 @@ export async function saveRecoveryPass(e) {
   enter();
 }
 
-async function provisionSelfWorkspace(shopName, whatsapp, ownerName = '') {
+export async function onSignupAvatarPick(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    const res = await compressAvatarFile(file, 'auto', 256);
+    SIGNUP_AVATAR = { dataUrl: res.dataUrl, fit: res.fit };
+    const prev = document.getElementById('signupAvatarPrev');
+    if (prev) {
+      prev.classList.add('has-img');
+      prev.innerHTML = `<img src="${res.dataUrl}" alt="${esc(t('brand'))}" class="acct-avatar-img ${res.fit === 'cover' ? 'fit-cover' : 'fit-contain'}">`;
+    }
+    const clr = document.getElementById('signupAvatarClr');
+    if (clr) clr.hidden = false;
+  } catch (err) {
+    toast(err?.message || tr('تعذر قراءة الصورة', 'Impossible de lire l’image', 'Could not read image'));
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+export function clearSignupAvatar() {
+  SIGNUP_AVATAR = { dataUrl: '', fit: 'contain' };
+  const prev = document.getElementById('signupAvatarPrev');
+  if (prev) {
+    prev.classList.remove('has-img');
+    prev.innerHTML = `<span class="acct-avatar-init" style="background:#0B3A46;font-size:18px">${ico('store', 20)}</span>`;
+  }
+  const clr = document.getElementById('signupAvatarClr');
+  if (clr) clr.hidden = true;
+}
+
+async function provisionSelfWorkspace(shopName, whatsapp, ownerName = '', avatar = '', avatarFit = 'contain') {
   const cleanName = String(shopName || '').trim().slice(0, 80) || tr('متجري الجديد', 'Ma boutique', 'My Shop');
   const cleanOwner = String(ownerName || '').trim().slice(0, 80);
   const cleanWa = normWaDigits(whatsapp);
+  const cleanAvatar = IMG_OK.test(avatar || '') ? avatar : '';
+  const cleanFit = avatarFit === 'cover' ? 'cover' : 'contain';
 
   try {
     let r = await S.db.rpc('self_register_workspace', { p_name: cleanName, p_whatsapp: cleanWa, p_owner_name: cleanOwner });
@@ -633,13 +684,16 @@ async function provisionSelfWorkspace(shopName, whatsapp, ownerName = '') {
       r = await S.db.rpc('self_register_workspace', { p_name: cleanName, p_whatsapp: cleanWa });
     }
     if (!r.error && r.data?.workspace_id) {
-      if (cleanOwner) {
+      if (cleanOwner || cleanAvatar) {
         try {
           const { data: wsRow } = await S.db.from('workspaces').select('transfer_accounts').eq('id', r.data.workspace_id).maybeSingle();
           const curTa = wsRow?.transfer_accounts || {};
-          if (!curTa._owner_name) {
-            await S.db.from('workspaces').update({ transfer_accounts: { ...curTa, _owner_name: cleanOwner } }).eq('id', r.data.workspace_id);
-          }
+          const patch = {
+            ...curTa,
+            ...(cleanOwner && !curTa._owner_name ? { _owner_name: cleanOwner } : {}),
+            ...(cleanAvatar ? { _avatar: cleanAvatar, _avatar_fit: cleanFit } : {})
+          };
+          await S.db.from('workspaces').update({ transfer_accounts: patch }).eq('id', r.data.workspace_id);
         } catch (_) {}
       }
       return r.data.workspace_id;
@@ -652,6 +706,7 @@ async function provisionSelfWorkspace(shopName, whatsapp, ownerName = '') {
     const ta = {
       phone: cleanWa,
       ...(cleanOwner ? { _owner_name: cleanOwner } : {}),
+      ...(cleanAvatar ? { _avatar: cleanAvatar, _avatar_fit: cleanFit } : {}),
       _signup_source: 'self',
       _signup_at: new Date().toISOString(),
       _signup_email: user.email || '',
@@ -687,6 +742,8 @@ export async function signup(e) {
   const phone = normWaDigits(x.whatsapp || '');
   const optEmail = String(x.email || '').trim().toLowerCase();
   const password = String(x.password || '');
+  const avatar = IMG_OK.test(SIGNUP_AVATAR.dataUrl || '') ? SIGNUP_AVATAR.dataUrl : '';
+  const avatarFit = SIGNUP_AVATAR.fit === 'cover' ? 'cover' : 'contain';
 
   if (!ownerName || !shopName || phone.length < 8 || password.length < 6) {
     if (errEl) errEl.textContent = tr('أدخل اسم صاحب المحل واسم المحل ورقم واتساب صحيح وكلمة سر بسيطة من 6 أحرف أو أرقام.', 'Entrez votre nom, le nom de la boutique, un numéro WhatsApp valide et un mot de passe (6 car. min.).', 'Enter owner name, shop name, a valid WhatsApp number, and a simple password (6+ chars).');
@@ -702,7 +759,7 @@ export async function signup(e) {
       const regResp = await fetch(apiUrl('/api/auth/whatsapp/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ owner_name: ownerName, shop_name: shopName, whatsapp: phone, password, email: optEmail })
+        body: JSON.stringify({ owner_name: ownerName, shop_name: shopName, whatsapp: phone, password, email: optEmail, avatar, avatar_fit: avatarFit })
       });
       const regData = await regResp.json().catch(() => ({}));
       if (regResp.status === 409) {
@@ -710,6 +767,7 @@ export async function signup(e) {
       }
       if (regResp.ok && regData.ok) {
         serverCreated = true;
+        SIGNUP_AVATAR = { dataUrl: '', fit: 'contain' };
         const signRes = await S.db.auth.signInWithPassword({ email: regData.auth_email || authEmail, password });
         if (signRes.error) throw signRes.error;
         S.USER = { email: regData.auth_email || authEmail, phone, ownerName };
@@ -735,7 +793,8 @@ export async function signup(e) {
 
       if (data?.session) {
         S.USER = { email: authEmail, phone, ownerName };
-        await provisionSelfWorkspace(shopName, phone, ownerName);
+        await provisionSelfWorkspace(shopName, phone, ownerName, avatar, avatarFit);
+        SIGNUP_AVATAR = { dataUrl: '', fit: 'contain' };
         toast(tr('مرحبًا بك في رواج! جرّب Pro مجاناً شهراً كاملاً ✓', 'Bienvenue sur Rawaj ! Essayez Pro gratuitement 1 mois complet ✓', 'Welcome to Rawaj! Try Pro free for 1 full month ✓'));
         await enter();
         return;
@@ -914,7 +973,7 @@ async function enter() {
 Object.assign(window, {
   S, brand, setLang, render, go, goBack, openNotifications, dismissOnboarding, togglePw, supportWaLink, refreshDemoLocale,
   login, setAuthMode, setLoginMethod, resetWaOtpFlow, sendWaLoginOtp, verifyWaLoginOtp,
-  installApp, triggerNativeInstall, copyInstallLink, auth, signup, forgotPassForm, sendWaResetOtp, submitWaResetPass, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
+  installApp, triggerNativeInstall, copyInstallLink, auth, signup, onSignupAvatarPick, clearSignupAvatar, forgotPassForm, sendWaResetOtp, submitWaResetPass, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
   showUpgrade, requirePro, toggleDemoPlan, runProTrialAction, setBillingCycle, proSubscribeModal, submitProPayment,
   setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
   addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
@@ -922,7 +981,7 @@ Object.assign(window, {
   setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, confirmDelPage, doDelPage, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, retryInvAi, runInvAiAction,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction,
-  ownerProfileForm, saveOwnerProfile, siteLinkModal, exportBackup, plans, bizForm, saveBiz,
+  ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, plans, bizForm, saveBiz,
   settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
   quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal,
   saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec

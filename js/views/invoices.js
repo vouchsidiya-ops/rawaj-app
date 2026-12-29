@@ -1,11 +1,12 @@
-import { S, isPro, clientName, clientWa, paid, rem, st, pn, payLines, get, run, deductStockForItems } from '../state.js';
+import { S, isPro, clientName, clientWa, paid, rem, st, pn, payLines, get, run, deductStockForItems, getBrandIdentity } from '../state.js';
 import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, sum, toast } from '../utils.js';
 import { t, tr, statusLabel, payMethodLabel } from '../i18n.js';
 import { ico } from '../icons.js';
 import { LIMITS, monthlyInvoiceCount, canAddInvoice, requirePro, showUpgrade, proTag } from '../plans.js';
 
 export function invHead() {
-  if (!S.BR || !isPro()) {
+  const bi = getBrandIdentity();
+  if (!bi.hasCustomIdentity && (!S.BR || !isPro())) {
     return `
       <div class="row" style="padding-bottom:10px;border-bottom:2px solid var(--line);margin-bottom:12px">
         <div class="brand">
@@ -20,14 +21,16 @@ export function invHead() {
       </div>
     `;
   }
-  useFonts({ heading_font: S.BR.heading_font, body_font: S.BR.heading_font });
-  const p = pal(S.BR);
+  if (S.BR?.heading_font) useFonts({ heading_font: S.BR.heading_font, body_font: S.BR.heading_font });
+  const headingFont = S.BR?.heading_font ? font(S.BR.heading_font) : 'Cairo';
+  const fitStyle = bi.avatarFit === 'cover' ? 'object-fit:cover;padding:0' : 'object-fit:contain;padding:4px';
+  const logoSrc = bi.effectiveLogo || 'assets/rawaj-mark.png';
   return `
-    <div class="invh" style="background:${p.dk};color:${p.lt};border-bottom:6px solid ${p.ac}">
-      <img alt="" src="${logoURL(S.BR)}">
+    <div class="invh" style="background:${esc(bi.primaryColor)};color:#FFFFFF;border-bottom:6px solid ${esc(bi.accentColor)}">
+      <img alt="${esc(S.BIZ)}" src="${logoSrc}" style="background:${bi.effectiveLogo ? '#FFFFFF' : 'rgba(255,255,255,.12)'};${fitStyle}">
       <div>
-        <b style="font-family:'${font(S.BR.heading_font)}'">${esc(S.BR.name)}</b>
-        <small>${esc(S.BR.slogan || '')}</small>
+        <b style="font-family:'${headingFont}','Cairo','Tajawal',sans-serif">${esc(S.BIZ)}</b>
+        <small>${esc(bi.slogan || t('slogan'))}</small>
       </div>
     </div>
   `;
@@ -1349,7 +1352,8 @@ export async function shareInvoice(n) {
   )) return;
 
   const v = get(n);
-  const p = (S.BR && isPro()) ? pal(S.BR) : { dk: '#0b3a46', lt: '#f7f4ee', ac: '#f5a623' };
+  const bi = getBrandIdentity();
+  const p = { dk: bi.primaryColor || '#0B3A46', lt: '#FFFFFF', ac: bi.accentColor || '#F5A623' };
   const items = (v.items && v.items.length) ? v.items : [{ description: pn(v), unit_price: v.t }];
   const rows = [
     [t('client_name_lbl'), clientName(v.c)],
@@ -1363,7 +1367,7 @@ export async function shareInvoice(n) {
   c.width = 1080;
   c.height = 540 + rows.length * 88 + pl.length * 54;
   const g = c.getContext('2d');
-  const ft = (S.BR && isPro()) ? font(S.BR.heading_font) : 'Tajawal';
+  const ft = (S.BR && isPro()) ? font(S.BR.heading_font) : 'Cairo';
   const invWord = tr('فاتورة', 'Facture', 'Invoice');
   await document.fonts.load(`700 60px "${ft}"`, invWord);
   g.direction = 'rtl';
@@ -1376,14 +1380,18 @@ export async function shareInvoice(n) {
   g.fillRect(0, 260, 1080, 14);
 
   let x = 1020;
-  if (S.BR && isPro()) {
+  if (bi.effectiveLogo) {
     const im = new Image();
-    im.src = logoURL(S.BR);
+    im.src = bi.effectiveLogo;
     try {
       await im.decode();
       g.fillStyle = '#fff';
       g.fillRect(850, 45, 170, 170);
-      g.drawImage(im, 865, 60, 140, 140);
+      if (bi.avatarFit === 'cover') {
+        g.drawImage(im, 850, 45, 170, 170);
+      } else {
+        g.drawImage(im, 865, 60, 140, 140);
+      }
       x = 820;
     } catch (_) {}
   }
@@ -1392,9 +1400,9 @@ export async function shareInvoice(n) {
   g.fillStyle = p.lt;
   g.font = `700 68px "${ft}",Tajawal`;
   g.fillText(S.BIZ, x, 140, x - 60);
-  if (S.BR) {
+  if (bi.slogan) {
     g.font = `36px "${ft}",Tajawal`;
-    g.fillText(S.BR.slogan || '', x, 200, x - 60);
+    g.fillText(bi.slogan, x, 200, x - 60);
   }
 
   g.fillStyle = '#13232a';

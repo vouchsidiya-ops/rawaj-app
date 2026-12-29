@@ -5,7 +5,7 @@ import { DisconnectReason } from '@whiskeysockets/baileys';
 import { encryptToken, decryptToken, verifyMetaSignature } from '../lib/crypto.js';
 import { validateOrderItems, deterministicCatalogReply, parseTrainingFallback, normalizeTraining, normalizeGeminiContents, extractTextFromGeminiParts, extractJson } from '../lib/whatsapp-ai.js';
 import { generateSampleQrDataUrl, WhatsAppQRManager, decideOnClose } from '../lib/whatsapp-qr.js';
-import { renderInvoicePng, renderInvoicePdf } from '../lib/invoice-render.js';
+import { buildInvoiceSvg, renderInvoicePng, renderInvoicePdf } from '../lib/invoice-render.js';
 import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext, generateInvoiceReply } from '../lib/invoice-ai.js';
 import { extractInventoryResponse, compactInventoryContext, sanitizeInventoryMessages, generateInventoryReply } from '../lib/inventory-ai.js';
 import { createApp, getPlanQuotaLimit, TRIAL_DAYS, TRIAL_MS, evaluateTrial, MONTHLY_WA_LIMIT } from '../server.js';
@@ -293,7 +293,7 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v43');
+    assert.equal(hj.version, 'v44');
     assert.equal(hj.ai_primary_model, 'gemini-3.8-flash');
     assert.equal(hj.ai_timeout_ms, 55000);
 
@@ -684,6 +684,101 @@ test('Publishable key mistakenly set as SUPABASE_SERVICE_ROLE_KEY cleanly falls 
     await new Promise(resolve => srv.close(resolve));
   }
 });
+
+test('Account profile avatar & visual identity render on PNG/PDF invoices and reject unsafe avatar payloads', async () => {
+  const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const svg = buildInvoiceSvg({
+    shopName: 'متجر النور',
+    invoiceNumber: 'RW-777',
+    customerName: 'سيدي',
+    items: [{ description: 'عطر عود', unit_price: 5000 }],
+    total: 5000,
+    isDraft: false,
+    transferAccounts: {
+      bankily: '46123456',
+      _avatar: TINY_PNG,
+      _avatar_fit: 'contain',
+      _brand_color: '#135D4B',
+      _brand_accent: '#E5A93C',
+      _brand_slogan: 'عطور وهدايا فاخرة'
+    }
+  });
+  assert.ok(svg.includes(`href="${TINY_PNG}"`));
+  assert.ok(svg.includes('#135D4B'));
+  assert.ok(svg.includes('عطور وهدايا فاخرة'));
+
+  const { pngBuffer: png } = await renderInvoicePng({
+    shopName: 'متجر النور',
+    invoiceNumber: 'RW-777',
+    customerName: 'سيدي',
+    items: [{ description: 'عطر عود', unit_price: 5000 }],
+    total: 5000,
+    isDraft: false,
+    transferAccounts: { _avatar: TINY_PNG, _brand_color: '#135D4B', _brand_slogan: 'عطور فاخرة' }
+  });
+  assert.ok(Buffer.isBuffer(png) && png.length > 5000);
+  assert.equal(png[0], 0x89); // PNG magic byte
+
+  // Malicious SVG/script payload in _avatar MUST be stripped
+  const xssSvg = buildInvoiceSvg({
+    shopName: 'Test',
+    invoiceNumber: 'RW-778',
+    items: [{ description: 'A', unit_price: 100 }],
+    total: 100,
+    transferAccounts: { _avatar: 'javascript:alert(1)', _brand_color: 'red"><script>' }
+  });
+  assert.ok(!xssSvg.includes('javascript:alert'));
+  assert.ok(!xssSvg.includes('<script>'));
+
+  // Registration endpoint accepts valid avatar and ignores invalid payload
+  const insertedWs = [];
+  const mockSb = {
+    auth: {
+      admin: {
+        async listUsers() { return { data: { users: [] }, error: null }; },
+        async createUser({ email, user_metadata }) { return { data: { user: { id: 'u-av', email, user_metadata } }, error: null }; }
+      }
+    },
+    from(table) {
+      return {
+        select: () => ({ limit: async () => ({ data: [], error: null }) }),
+        insert(row) {
+          if (table === 'workspaces') {
+            insertedWs.push(row);
+            return { select: () => ({ single: async () => ({ data: { id: 'ws-av' }, error: null }) }) };
+          }
+          return Promise.resolve({ data: row, error: null });
+        }
+      };
+    }
+  };
+  const app = createApp({ serviceSupabaseFactory: () => mockSb });
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const okRes = await fetch(`${base}/api/auth/whatsapp/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner_name: 'الديا', shop_name: 'متجر الرواج', whatsapp: '46112233', password: '123456', avatar: TINY_PNG, avatar_fit: 'cover' })
+    }).then(r => r.json());
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.has_avatar, true);
+    assert.equal(insertedWs[0].transfer_accounts._avatar, TINY_PNG);
+    assert.equal(insertedWs[0].transfer_accounts._avatar_fit, 'cover');
+
+    const badRes = await fetch(`${base}/api/auth/whatsapp/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner_name: 'أحمد', shop_name: 'متجر 2', whatsapp: '46998811', password: '123456', avatar: 'data:image/svg+xml,<script>alert(1)</script>' })
+    }).then(r => r.json());
+    assert.equal(badRes.ok, true);
+    assert.equal(badRes.has_avatar, false);
+    assert.equal(insertedWs[1].transfer_accounts._avatar, undefined);
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
+
 
 
 

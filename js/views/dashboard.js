@@ -1,4 +1,4 @@
-import { S, isPro, clientName, clientWa, rem, st, due, payLines, getOwnerName } from '../state.js';
+import { S, isPro, clientName, clientWa, rem, st, due, payLines, getOwnerName, getBrandIdentity, avatarBadgeHTML } from '../state.js';
 import { esc, f, day, ym, wa, sum, open_ } from '../utils.js';
 import { t, tr, getLang, payMethodLabel } from '../i18n.js';
 import { ico } from '../icons.js';
@@ -268,6 +268,7 @@ export function dash() {
 
   const recent = S.V.slice(-3).reverse();
   const ownerName = getOwnerName();
+  const bi = getBrandIdentity();
   const isMorning = new Date().getHours() < 12;
   const greeting = ownerName
     ? (isMorning
@@ -276,9 +277,17 @@ export function dash() {
     : (isMorning ? t('greeting_morning') : t('greeting_evening'));
 
   return `
-    <div class="row" style="align-items:center;margin-bottom:8px">
-      <div class="home-greeting" style="margin:0">${greeting}</div>
-      ${!ownerName && !S.ADM ? `<button type="button" class="link-btn" style="font-size:12.5px" onclick="ownerProfileForm()">+ ${tr('أضف اسمك', 'Ajouter votre nom', 'Add your name')}</button>` : ''}
+    <div class="home-greeting-bar">
+      ${avatarBadgeHTML({ size: 46, radius: '14px', showEditDot: !bi.hasCustomAvatar, clickable: true })}
+      <div class="home-greeting-info">
+        <div class="home-greeting" style="margin:0">${greeting}</div>
+        ${bi.slogan
+          ? `<div class="home-greeting-sub">${esc(bi.slogan)}</div>`
+          : (!bi.hasCustomAvatar && !S.ADM
+              ? `<button type="button" class="link-btn home-greeting-cta" onclick="ownerProfileForm()">+ ${tr('أضف صورتك أو شعار محلك', 'Ajouter photo ou logo', 'Add photo or shop logo')}</button>`
+              : `<div class="home-greeting-sub">${esc(S.BIZ || t('brand'))}</div>`)
+        }
+      </div>
     </div>
 
     ${onboardingCardHTML()}
