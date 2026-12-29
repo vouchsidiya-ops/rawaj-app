@@ -730,6 +730,28 @@ async function provisionSelfWorkspace(shopName, whatsapp, ownerName = '', avatar
   return null;
 }
 
+let SB_CFG = { u: 'https://gjqexlwpmqvdsdjjahzy.supabase.co', k: 'sb_publishable_jqgPVq5yiQgBd_kesC1CkQ_Y8px5sVx' };
+
+async function isSupabaseAutoConfirmEnabled() {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const resp = await fetch(`${SB_CFG.u.replace(/\/+$/, '')}/auth/v1/settings`, {
+        headers: { apikey: SB_CFG.k },
+        signal: ctrl.signal
+      });
+      if (!resp.ok) return false;
+      const j = await resp.json().catch(() => ({}));
+      return j?.mailer_autoconfirm === true;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (_) {
+    return false;
+  }
+}
+
 export async function signup(e) {
   e.preventDefault();
   const x = Object.fromEntries(new FormData(e.target));
@@ -750,7 +772,9 @@ export async function signup(e) {
     return;
   }
 
-  const authEmail = optEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optEmail) ? optEmail : waSynthEmail(phone);
+  const isRealOptEmail = Boolean(optEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optEmail) && !/@rawaj\.app$/i.test(optEmail));
+  const authEmail = isRealOptEmail ? optEmail : waSynthEmail(phone);
+  const isSynthWaEmail = /@rawaj\.app$/i.test(authEmail);
   if (btn) btn.disabled = true;
 
   try {
@@ -759,7 +783,7 @@ export async function signup(e) {
       const regResp = await fetch(apiUrl('/api/auth/whatsapp/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ owner_name: ownerName, shop_name: shopName, whatsapp: phone, password, email: optEmail, avatar, avatar_fit: avatarFit })
+        body: JSON.stringify({ owner_name: ownerName, shop_name: shopName, whatsapp: phone, password, email: isRealOptEmail ? optEmail : '', avatar, avatar_fit: avatarFit })
       });
       const regData = await regResp.json().catch(() => ({}));
       if (regResp.status === 409) {
@@ -780,14 +804,37 @@ export async function signup(e) {
     }
 
     if (!serverCreated) {
-      const redirectTo = SITE_URL;
+      const activateSupportUrl = supportWaLink(tr(
+        `السلام عليكم، أريد إنشاء وتفعيل حسابي في رواج (${ownerName} - ${shopName}) برقم +${phone}.`,
+        `Bonjour, je souhaite créer et activer mon compte Rawaj (${ownerName} - ${shopName}) avec le +${phone}.`,
+        `Hello, I would like to create and activate my Rawaj account (${ownerName} - ${shopName}) with +${phone}.`
+      ));
+
+      // Zero-bounce protection: NEVER invoke Supabase signUp with synthetic wa...@rawaj.app
+      // while "Confirm email" (mailer_autoconfirm=false) is still enabled on Supabase Auth.
+      if (isSynthWaEmail) {
+        const autoConfirm = await isSupabaseAutoConfirmEnabled();
+        if (!autoConfirm) {
+          open_(`
+            <h2>${tr('تفعيل الحساب عبر واتساب', 'Activation via WhatsApp', 'WhatsApp Account Activation')}</h2>
+            <p class="paid">${esc(ownerName)} · ${esc(shopName)} — <bdi dir="ltr">+${esc(phone)}</bdi></p>
+            <p class="mut">${tr('التفعيل التلقائي الفوري لحسابات واتساب قيد الإعداد — اضغط الزر أدناه لتفعيل حسابك فورًا عبر واتساب الدعم (+222 27 69 09 14).', 'L’activation automatique est en cours de finalisation — cliquez ci-dessous pour activer immédiatement via WhatsApp (+222 27 69 09 14).', 'Instant automatic activation is being finalized — tap below to activate immediately via WhatsApp support (+222 27 69 09 14).')}</p>
+            <a class="btn ok mt-1" style="width:100%" target="_blank" rel="noopener" href="${esc(activateSupportUrl)}">${tr('تفعيل الحساب فورًا عبر واتساب', 'Activer via WhatsApp', 'Activate via WhatsApp')}</a>
+          `);
+          return;
+        }
+      }
+
+      const signUpOpts = {
+        data: { owner_name: ownerName, shop_name: shopName, whatsapp: phone, self_signup: true }
+      };
+      if (!isSynthWaEmail) {
+        signUpOpts.emailRedirectTo = SITE_URL;
+      }
       const { data, error } = await S.db.auth.signUp({
         email: authEmail,
         password,
-        options: {
-          emailRedirectTo: redirectTo,
-          data: { owner_name: ownerName, shop_name: shopName, whatsapp: phone, self_signup: true }
-        }
+        options: signUpOpts
       });
       if (error) throw error;
 
@@ -800,17 +847,12 @@ export async function signup(e) {
         return;
       }
 
-      const activateSupportUrl = supportWaLink(tr(
-        `السلام عليكم، أنشأت حسابًا جديدًا في رواج (${ownerName} - ${shopName}) برقم +${phone} وأريد تفعيله فورًا.`,
-        `Bonjour, je viens de créer un compte Rawaj (${ownerName} - ${shopName}) avec le +${phone} et je souhaite l’activer.`,
-        `Hello, I just created a Rawaj account (${ownerName} - ${shopName}) with +${phone} and would like to activate it.`
-      ));
       open_(`
         <h2>${tr('تم استلام تسجيلك ✓', 'Inscription enregistrée ✓', 'Registration received ✓')}</h2>
         <p class="paid">${esc(ownerName)} · ${esc(shopName)} — <bdi dir="ltr">+${esc(phone)}</bdi></p>
-        <p class="mut">${optEmail
+        <p class="mut">${isRealOptEmail
           ? tr('تحقق من رسالة التفعيل في بريدك الإلكتروني لتأكيد الدخول، أو تواصل مع الدعم للتفعيل الفوري عبر واتساب.', 'Vérifiez votre e-mail pour activer votre compte, ou contactez le support WhatsApp.', 'Check your email to confirm your account, or contact WhatsApp support for instant activation.')
-          : tr('التفعيل التلقائي عبر الخادم قيد الإعداد — اضغط الزر أدناه لتفعيل حسابك فورًا عبر واتساب الدعم (+222 27 69 09 14).', 'L’activation automatique est en cours de configuration — cliquez ci-dessous pour activer votre compte immédiatement via WhatsApp (+222 27 69 09 14).', 'Automatic server activation is being configured — tap below to activate your account immediately via WhatsApp support (+222 27 69 09 14).')
+          : tr('اضغط الزر أدناه لتفعيل حسابك فورًا عبر واتساب الدعم (+222 27 69 09 14).', 'Cliquez ci-dessous pour activer votre compte immédiatement via WhatsApp (+222 27 69 09 14).', 'Tap below to activate your account immediately via WhatsApp support (+222 27 69 09 14).')
         }</p>
         <a class="btn ok mt-1" style="width:100%" target="_blank" rel="noopener" href="${esc(activateSupportUrl)}">${tr('تفعيل الحساب فورًا عبر واتساب', 'Activer via WhatsApp', 'Activate via WhatsApp')}</a>
         <button class="mt-1" style="width:100%" onclick="dlg.close();setLoginMethod('password');setAuthMode('login')">${t('login_tab')}</button>
@@ -988,11 +1030,12 @@ Object.assign(window, {
 });
 
 (async () => {
-  let c = { u: 'https://gjqexlwpmqvdsdjjahzy.supabase.co', k: 'sb_publishable_jqgPVq5yiQgBd_kesC1CkQ_Y8px5sVx' };
+  let c = { ...SB_CFG };
   try {
     const s = JSON.parse(localStorage.rawaj_cfg || 'null');
     if (s && s.u && s.k) c = s;
   } catch (_) {}
+  SB_CFG = c;
   if (location.hash === '#setup') {
     setup();
     return;

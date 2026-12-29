@@ -293,7 +293,7 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v44');
+    assert.equal(hj.version, 'v45');
     assert.equal(hj.ai_primary_model, 'gemini-3.8-flash');
     assert.equal(hj.ai_timeout_ms, 55000);
 
@@ -778,6 +778,29 @@ test('Account profile avatar & visual identity render on PNG/PDF invoices and re
     await new Promise(resolve => srv.close(resolve));
   }
 });
+
+test('Zero-bounce regression guard: no codebase path triggers Supabase emails to synthetic wa...@rawaj.app addresses', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const filesToScan = [
+    'js/app.js',
+    'js/views/settings.js',
+    'server.js',
+    'supabase/functions/admin-users/index.ts'
+  ];
+  for (const rel of filesToScan) {
+    const src = await fs.readFile(path.resolve(rel), 'utf8');
+    assert.ok(!/resetPasswordForEmail\s*\(/i.test(src), `${rel} must never call resetPasswordForEmail`);
+    assert.ok(!/signInWithOtp\s*\(/i.test(src), `${rel} must never call signInWithOtp`);
+    assert.ok(!/inviteUserByEmail\s*\(/i.test(src), `${rel} must never call inviteUserByEmail`);
+    assert.ok(!/\.auth\.resend\s*\(/i.test(src), `${rel} must never call auth.resend`);
+  }
+  const appSrc = await fs.readFile(path.resolve('js/app.js'), 'utf8');
+  assert.ok(appSrc.includes('isSupabaseAutoConfirmEnabled'), 'js/app.js must check mailer_autoconfirm before synthetic wa...@rawaj.app signUp');
+  const srvSrc = await fs.readFile(path.resolve('server.js'), 'utf8');
+  assert.ok(/createUser\s*\(\{[\s\S]*?email_confirm:\s*true/m.test(srvSrc), 'server.js createUser must set email_confirm: true');
+});
+
 
 
 
