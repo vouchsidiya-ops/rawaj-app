@@ -1,9 +1,11 @@
-const CACHE = 'rawaj-v34';
+const CACHE = 'rawaj-v36';
 const ASSETS = [
   './',
   './index.html',
   './css/styles.css',
   './js/app.js',
+  './js/i18n.js',
+  './js/icons.js',
   './js/state.js',
   './js/utils.js',
   './js/plans.js',
@@ -16,6 +18,11 @@ const ASSETS = [
   './js/views/settings.js',
   './js/views/pos.js',
   './js/views/whatsapp.js',
+  './assets/rawaj-logo.png',
+  './assets/rawaj-mark.png',
+  './assets/bankily-logo-lockup.jpg',
+  './assets/sedad-logo.jpg',
+  './assets/masrvi-logo.jpg',
   './assets/hero.jpg',
   './assets/reports-art.jpg',
   './assets/empty.jpg',

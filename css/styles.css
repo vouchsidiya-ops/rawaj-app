@@ -1,78 +1,52 @@
 :root {
-  --bg: #f1f4f2;
-  --surface: #ffffff;
-  --surface-2: #edf1ef;
-  --ink: #0d2128;
-  --mut: #5c7077;
-  --line: #dce4e1;
-  --pri: #0b3a46;
-  --pri-2: #125667;
-  --on-pri: #ffffff;
-  --acc: #f5a623;
-  --acc-soft: rgba(245, 166, 35, 0.14);
-  --bad: #c0392b;
-  --bad-bg: rgba(192, 57, 43, 0.1);
-  --ok: #137a4b;
-  --ok-bg: rgba(19, 122, 75, 0.1);
-  --warn: #b4690e;
-  --warn-bg: rgba(180, 105, 14, 0.12);
-  --shadow-sm: 0 3px 10px rgba(11, 58, 70, 0.06);
-  --shadow-md: 0 12px 28px rgba(11, 58, 70, 0.1);
-  --shadow-lg: 0 24px 54px rgba(11, 58, 70, 0.18);
-  --r-sm: 13px;
-  --r-md: 20px;
-  --r-lg: 26px;
+  --bg: #F7F4EE;
+  --surface: #FFFFFF;
+  --surface-2: #F0ECE3;
+  --ink: #13232A;
+  --mut: #5E6F76;
+  --line: #E5DFD3;
+  --pri: #0B3A46;
+  --pri-2: #114E5E;
+  --on-pri: #FFFFFF;
+  --acc: #F5A623;
+  --acc-soft: #FDF3DF;
+  --bad: #C0392B;
+  --bad-bg: #FDECEB;
+  --ok: #137A4B;
+  --ok-bg: #E7F5EE;
+  --warn: #B4690E;
+  --warn-bg: #FDF3E1;
+  --shadow-sm: 0 2px 6px rgba(11, 58, 70, 0.05);
+  --shadow-md: 0 4px 14px rgba(11, 58, 70, 0.08);
+  --shadow-lg: 0 8px 24px rgba(11, 58, 70, 0.12);
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 20px;
   --sidebar-w: 256px;
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #061318;
-    --surface: #0d2128;
-    --surface-2: #142f39;
-    --ink: #eef4f3;
-    --mut: #93acb3;
-    --line: #1d3c47;
-    --pri: #f5a623;
-    --pri-2: #ffba49;
-    --on-pri: #0b2026;
-    --acc: #f5a623;
-    --acc-soft: rgba(245, 166, 35, 0.16);
-    --bad: #ff8a80;
-    --bad-bg: rgba(255, 138, 128, 0.14);
-    --ok: #5be3a2;
-    --ok-bg: rgba(91, 227, 162, 0.14);
-    --warn: #ffd166;
-    --warn-bg: rgba(255, 209, 102, 0.14);
-    --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.3);
-    --shadow-md: 0 14px 32px rgba(0, 0, 0, 0.42);
-    --shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.58);
-    color-scheme: dark;
-  }
-}
-
 :root[data-theme="dark"] {
-  --bg: #061318;
-  --surface: #0d2128;
-  --surface-2: #142f39;
-  --ink: #eef4f3;
-  --mut: #93acb3;
-  --line: #1d3c47;
-  --pri: #f5a623;
-  --pri-2: #ffba49;
-  --on-pri: #0b2026;
-  --acc: #f5a623;
-  --acc-soft: rgba(245, 166, 35, 0.16);
-  --bad: #ff8a80;
-  --bad-bg: rgba(255, 138, 128, 0.14);
-  --ok: #5be3a2;
-  --ok-bg: rgba(91, 227, 162, 0.14);
-  --warn: #ffd166;
-  --warn-bg: rgba(255, 209, 102, 0.14);
-  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 14px 32px rgba(0, 0, 0, 0.42);
-  --shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.58);
+  --bg: #08171D;
+  --surface: #0F252E;
+  --surface-2: #16333F;
+  --ink: #F4F1EA;
+  --mut: #99B0B8;
+  --line: #1F404D;
+  --pri: #0B3A46;
+  --pri-2: #155566;
+  --on-pri: #FFFFFF;
+  --acc: #F5A623;
+  --acc-soft: #2B2415;
+  --bad: #FF8A80;
+  --bad-bg: #35191A;
+  --ok: #5BE3A2;
+  --ok-bg: #133126;
+  --warn: #FFD166;
+  --warn-bg: #332712;
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.45);
   color-scheme: dark;
 }
 
@@ -91,22 +65,12 @@ html {
 body {
   margin: 0;
   background-color: var(--bg);
-  background-image:
-    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(11, 58, 70, 0.08), transparent 70%),
-    radial-gradient(ellipse 60% 35% at 90% 15%, rgba(245, 166, 35, 0.06), transparent 65%);
-  background-attachment: fixed;
   color: var(--ink);
   font-family: 'Tajawal', system-ui, -apple-system, sans-serif;
   font-size: 15.5px;
-  line-height: 1.6;
+  line-height: 1.55;
   -webkit-tap-highlight-color: transparent;
   padding-top: env(safe-area-inset-top, 0px);
-}
-
-:root[data-theme="dark"] body {
-  background-image:
-    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(18, 92, 110, 0.24), transparent 70%),
-    radial-gradient(ellipse 60% 35% at 90% 15%, rgba(245, 166, 35, 0.08), transparent 65%);
 }
 
 /* App Shell */
@@ -126,45 +90,153 @@ body {
   flex-direction: column;
 }
 
+/* Solid Flat Petrol Navy Header (#0B3A46) */
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 10;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  padding: 10px 14px;
+  z-index: 20;
+  background: #0B3A46;
+  color: #FFFFFF;
+  padding: 12px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  min-height: 64px;
+}
+
+.topbar-start {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.topbar-end {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .topbar .brand {
-  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
+  cursor: pointer;
 }
 
-.topbar .brand > div {
-  min-width: 0;
-  overflow: hidden;
-}
-
-.topbar .row-start {
+.brand-mark-img {
+  height: 34px;
+  width: auto;
+  object-fit: contain;
   flex-shrink: 0;
-  flex-wrap: nowrap;
-  gap: 6px;
+  display: block;
 }
 
-@media (max-width: 560px) {
-  .topbar .brand h1 {
-    font-size: 16.5px;
-  }
-  .topbar .brand .mut {
-    font-size: 11px;
-  }
+.topbar .brand h1 {
+  margin: 0;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  color: #FFFFFF;
+  line-height: 1.15;
+}
+
+.topbar .brand .brand-slogan {
+  display: block;
+  font-size: 11.5px;
+  color: #D7E3E6;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hdr-page-title {
+  min-width: 0;
+  flex: 1;
+}
+
+.hdr-page-title strong {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  color: #FFFFFF;
+  line-height: 1.2;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hdr-icon-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: #144B59;
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.hdr-icon-btn:hover {
+  background: #195A6B;
+  transform: none;
+}
+
+.bell-dot {
+  position: absolute;
+  top: 7px;
+  inset-inline-end: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 99px;
+  background: #F5A623;
+  border: 2px solid #0B3A46;
+}
+
+.hdr-lang-pills {
+  display: flex;
+  gap: 4px;
+  background: #082B34;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.hdr-lang-pills button {
+  border: 0;
+  background: transparent;
+  color: #D7E3E6;
+  padding: 4px 8px;
+  min-height: 28px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 7px;
+  box-shadow: none;
+}
+
+.hdr-lang-pills button.on {
+  background: #F5A623;
+  color: #13232A;
+}
+
+[dir="rtl"] .dir-flip {
+  transform: scaleX(-1);
+}
+
+@media (max-width: 899px) {
   #quickInvBtn {
     display: none !important;
   }
@@ -172,9 +244,9 @@ body {
 
 main {
   width: 100%;
-  max-width: 960px;
+  max-width: 920px;
   margin: 0 auto;
-  padding: 16px 16px calc(168px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 16px calc(92px + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 900px) {
@@ -185,21 +257,40 @@ main {
     flex-shrink: 0;
     background: var(--surface);
     border-inline-end: 1px solid var(--line);
-    padding: 20px 14px;
+    padding: 0 14px 18px;
     position: sticky;
     top: 0;
     height: 100vh;
     overflow-y: auto;
     overflow-x: hidden;
-    box-shadow: 4px 0 24px rgba(11, 58, 70, 0.04);
   }
 
-  .topbar .mobile-brand {
-    display: none;
+  .side-brand-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #0B3A46;
+    color: #FFFFFF;
+    margin: 0 -14px 14px;
+    padding: 16px;
+  }
+
+  .side-brand-box .brand-name {
+    font-family: 'Cairo', 'Tajawal', sans-serif;
+    font-size: 20px;
+    font-weight: 800;
+    color: #FFFFFF;
+    display: block;
+    line-height: 1.15;
+  }
+
+  .side-brand-box .brand-slogan {
+    font-size: 11.5px;
+    color: #D7E3E6;
   }
 
   main {
-    padding: 24px 28px 48px;
+    padding: 22px 28px 48px;
   }
 
   .mobile-nav {
@@ -211,39 +302,27 @@ main {
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
 }
 
-.brand h1, .brand .brand-name {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--pri);
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .brand .badge {
-  width: 42px;
-  height: 42px;
-  border-radius: 14px;
-  background: linear-gradient(145deg, #135a6c, #082b34);
-  color: #f5a623;
-  font-size: 20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #0B3A46;
+  color: #F5A623;
+  font-size: 18px;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   object-fit: contain;
-  box-shadow: 0 5px 12px rgba(11, 58, 70, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .brand img.badge {
-  background: #fff;
+  background: #FFFFFF;
   padding: 4px;
   border: 1px solid var(--line);
 }
@@ -252,8 +331,7 @@ main {
 .side-nav {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-top: 22px;
+  gap: 4px;
   flex: 1;
 }
 
@@ -265,25 +343,25 @@ main {
   border: 0;
   background: transparent;
   color: var(--mut);
-  padding: 11px 14px;
+  padding: 10px 12px;
   border-radius: var(--r-sm);
   font-weight: 700;
   min-height: 44px;
   justify-content: flex-start;
   box-shadow: none;
-  transition: background 0.15s, color 0.15s, transform 0.12s;
 }
 
 .side-nav button:hover {
   background: var(--surface-2);
   color: var(--ink);
+  transform: none;
 }
 
 .side-nav button.on {
-  background: linear-gradient(180deg, #135a6c 0%, #0b3a46 100%);
-  color: #ffffff;
+  background: #0B3A46;
+  color: #FFFFFF;
   font-weight: 800;
-  box-shadow: 0 4px 0 #07262e, 0 8px 18px rgba(11, 58, 70, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  box-shadow: none;
 }
 
 .side-nav button svg {
@@ -306,40 +384,35 @@ main {
   gap: 8px;
 }
 
-/* Floating 3D Mobile Glass Dock */
+/* Flat Solid White 4-Tab Bottom Navigation Bar */
 .mobile-nav {
   position: fixed;
-  z-index: 15;
-  bottom: max(10px, env(safe-area-inset-bottom, 10px));
-  inset-inline: 12px;
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid color-mix(in srgb, var(--line) 85%, rgba(255, 255, 255, 0.6));
-  border-bottom: 3px solid color-mix(in srgb, var(--line) 75%, var(--pri) 25%);
-  border-radius: 24px;
+  z-index: 25;
+  bottom: 0;
+  inset-inline: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  padding: 6px 6px 8px;
-  box-shadow: 0 16px 36px rgba(11, 58, 70, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
-}
-
-:root[data-theme="dark"] .mobile-nav {
-  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  grid-template-columns: repeat(4, 1fr);
+  padding: 6px 4px calc(8px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -2px 10px rgba(11, 58, 70, 0.05);
 }
 
 .mobile-nav button {
+  position: relative;
   border: 0;
-  background: none;
-  color: var(--mut);
-  padding: 4px 0;
-  font-size: 11px;
+  background: transparent;
+  color: #7A8A90;
+  padding: 6px 2px 4px;
+  font-size: 12px;
   font-weight: 700;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  min-height: 46px;
+  justify-content: center;
+  gap: 3px;
+  min-height: 50px;
+  border-radius: 10px;
   box-shadow: none;
 }
 
@@ -348,39 +421,52 @@ main {
   height: 22px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.9;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .mobile-nav button.on {
-  color: var(--pri);
+  color: #0B3A46;
   font-weight: 800;
 }
 
-.mobile-nav .ai span {
-  width: 52px;
-  height: 52px;
-  margin-top: -28px;
-  border-radius: 18px;
-  background: linear-gradient(145deg, #ffd166 0%, #f5a623 60%, #de8f0c 100%);
-  color: #0b3a46;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 5px 0 #b87305, 0 12px 24px rgba(245, 166, 35, 0.45), inset 0 2px 1px rgba(255, 255, 255, 0.55);
+:root[data-theme="dark"] .mobile-nav button.on {
+  color: #F5A623;
+}
+
+.mobile-nav button.on::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  width: 28px;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: #0B3A46;
+}
+
+:root[data-theme="dark"] .mobile-nav button.on::before {
+  background: #F5A623;
 }
 
 /* Typography & Utilities */
 h1, h2, h3 {
   margin: 0;
-  line-height: 1.35;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  line-height: 1.3;
+  color: var(--pri);
+}
+
+:root[data-theme="dark"] h1,
+:root[data-theme="dark"] h2,
+:root[data-theme="dark"] h3 {
+  color: var(--ink);
 }
 
 h2 {
   font-size: 18px;
   font-weight: 800;
-  margin: 22px 0 10px;
+  margin: 18px 0 10px;
 }
 
 .mut {
@@ -767,7 +853,6 @@ input[type="color"] {
   border-radius: 14px;
   padding: 10px 12px;
   margin-bottom: 14px;
-  backdrop-filter: blur(8px);
 }
 
 .hero-meter-bar {
@@ -1158,7 +1243,6 @@ dialog::before {
 
 dialog::backdrop {
   background: rgba(6, 19, 24, 0.62);
-  backdrop-filter: blur(5px);
 }
 
 /* Invoice Header & Print */
@@ -1687,7 +1771,6 @@ dialog::backdrop {
   padding: 20px;
   gap: 8px;
   background: color-mix(in srgb, var(--surface) 72%, transparent);
-  backdrop-filter: blur(4px);
   border: 1.5px dashed var(--acc);
   border-radius: var(--r-md);
 }
@@ -2400,4 +2483,1319 @@ dialog::backdrop {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+}
+
+
+/* ============================================================================
+   RAWAJ FLAT NATURAL BRAND DESIGN SYSTEM (v2)
+   Palette: Petrol #0B3A46 · Saffron #F5A623 · Ivory #F7F4EE · Ink #13232A
+   Typography: Cairo (Headings) · Tajawal (Body)
+   Strict Flat UI: Solid white cards on ivory, light shadows only, ZERO glass/blur/glow.
+   ============================================================================ */
+
+/* Flatten all buttons & cards globally (no 3D ledges, no glossy gradients) */
+button, .btn {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: none;
+  font-family: 'Tajawal', sans-serif;
+  transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+button:hover, .btn:hover {
+  transform: none;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+button:active, .btn:active {
+  transform: scale(0.985);
+  box-shadow: none;
+}
+
+button.p, .btn.p {
+  background: #0B3A46;
+  color: #FFFFFF;
+  border-color: #0B3A46;
+  box-shadow: none;
+}
+
+button.p:hover, .btn.p:hover {
+  background: #0E4958;
+  border-color: #0E4958;
+  box-shadow: none;
+}
+
+button.acc, .btn.acc {
+  background: #F5A623;
+  color: #13232A;
+  border-color: #F5A623;
+  font-weight: 800;
+  box-shadow: none;
+}
+
+button.acc:hover, .btn.acc:hover {
+  background: #E59716;
+  border-color: #E59716;
+  box-shadow: none;
+}
+
+button.danger, .btn.danger {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border-color: var(--bad);
+  box-shadow: none;
+}
+
+button.danger:hover, .btn.danger:hover {
+  background: var(--bad);
+  color: #FFFFFF;
+}
+
+.card, .page-head-3d {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.card.item:hover, .kpi:hover {
+  transform: none;
+  box-shadow: var(--shadow-md);
+}
+
+.app-hero {
+  background: #0B3A46;
+  color: #FFFFFF;
+  border-radius: 18px;
+  box-shadow: var(--shadow-md);
+  border: 0;
+}
+
+.app-hero h2, .app-hero h1 {
+  color: #FFFFFF;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+}
+
+.app-hero p {
+  color: #DCE7EA;
+}
+
+.tile-3d {
+  border-radius: 12px;
+  box-shadow: none;
+  border: 1px solid var(--line);
+}
+
+.search-box {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 2px 12px;
+}
+
+.search-box input {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding-inline-start: 30px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.filter-pill {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 6px 11px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.filter-pill.on {
+  background: #F5A623;
+  color: #13232A;
+  border-color: #F5A623;
+  font-weight: 800;
+  box-shadow: none;
+}
+
+.seg-tabs {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+
+.seg-tabs button.on {
+  background: #0B3A46;
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+.pro-pill {
+  background: #F5A623;
+  color: #13232A;
+  box-shadow: none;
+}
+
+/* ============================================================================
+   SCREEN 1: HOME (الرئيسية)
+   ============================================================================ */
+.home-greeting {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--pri);
+  margin: 2px 0 12px;
+}
+
+:root[data-theme="dark"] .home-greeting {
+  color: var(--ink);
+}
+
+.income-hero-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 20px 18px;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 12px;
+}
+
+.income-hero-lbl {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--mut);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.income-hero-val {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: clamp(28px, 7.5vw, 38px);
+  font-weight: 800;
+  color: var(--pri);
+  line-height: 1.2;
+  margin-top: 6px;
+  letter-spacing: -0.3px;
+}
+
+:root[data-theme="dark"] .income-hero-val {
+  color: #F5A623;
+}
+
+.income-hero-sub {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--mut);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.home-stat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.home-stat-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 10px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: start;
+  min-width: 0;
+  width: 100%;
+  white-space: normal;
+}
+
+.home-stat-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.home-stat-ico.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.home-stat-ico.bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.home-stat-txt {
+  min-width: 0;
+  flex: 1;
+}
+
+.home-stat-txt small {
+  display: block;
+  font-size: 12px;
+  color: var(--mut);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.home-stat-txt strong {
+  display: block;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.home-actions-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.05fr) minmax(0, 0.78fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.home-actions-row button {
+  min-height: 46px;
+  padding: 8px 6px;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.home-actions-row button.white-act {
+  background: var(--surface);
+  color: var(--pri);
+  border: 1.5px solid var(--line);
+}
+
+:root[data-theme="dark"] .home-actions-row button.white-act {
+  color: var(--ink);
+}
+
+.section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 18px 0 10px;
+}
+
+.section-bar h2 {
+  margin: 0;
+  font-size: 17.5px;
+}
+
+.section-link {
+  border: 0;
+  background: transparent;
+  color: var(--pri);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 6px;
+  min-height: 30px;
+}
+
+:root[data-theme="dark"] .section-link {
+  color: #F5A623;
+}
+
+.home-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.home-tool-btn {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 8px;
+  min-height: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.home-tool-btn svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--pri);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:root[data-theme="dark"] .home-tool-btn svg {
+  stroke: #F5A623;
+}
+
+/* ============================================================================
+   SCREEN 2: INVOICES (الفواتير) & FLOATING AMBER '+' FAB
+   ============================================================================ */
+.flat-inv-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px 15px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow-sm);
+}
+
+.flat-inv-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.flat-inv-num {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--mut);
+}
+
+.flat-inv-client {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+  display: block;
+  margin-top: 1px;
+}
+
+.flat-inv-amt {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--pri);
+  display: block;
+}
+
+:root[data-theme="dark"] .flat-inv-amt {
+  color: #F5A623;
+}
+
+.fab-acc {
+  position: fixed;
+  z-index: 22;
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  inset-inline-end: 18px;
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  border-radius: 50%;
+  background: #F5A623;
+  color: #0B3A46;
+  border: 0;
+  padding: 0;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(11, 58, 70, 0.22);
+  cursor: pointer;
+}
+
+.fab-acc:hover {
+  background: #E59716;
+  box-shadow: 0 6px 16px rgba(11, 58, 70, 0.26);
+}
+
+@media (min-width: 900px) {
+  .fab-acc {
+    bottom: 28px;
+    inset-inline-end: 32px;
+  }
+}
+
+/* ============================================================================
+   SCREEN 3: NEW INVOICE (فاتورة جديدة) + 2x2 REAL PAYMENT LOGOS GRID
+   ============================================================================ */
+.new-inv-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 12px;
+}
+
+.new-inv-sec-title {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--pri);
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+:root[data-theme="dark"] .new-inv-sec-title {
+  color: var(--ink);
+}
+
+.total-summary-card {
+  background: var(--surface);
+  border: 1.5px solid #0B3A46;
+  border-radius: 16px;
+  padding: 15px 18px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.total-summary-card span {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--mut);
+}
+
+.total-summary-card strong {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--pri);
+}
+
+:root[data-theme="dark"] .total-summary-card {
+  border-color: #F5A623;
+}
+
+:root[data-theme="dark"] .total-summary-card strong {
+  color: #F5A623;
+}
+
+/* 2x2 Payment Method Grid with Real Bankily / Sedad / Masrvi Logos */
+.pay-logo-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pay-tile {
+  position: relative;
+  background: #FFFFFF;
+  color: #13232A;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 8px;
+  min-height: 98px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: none;
+  text-align: center;
+}
+
+.pay-tile:hover {
+  background: #FAF8F3;
+  border-color: #CFC7B8;
+}
+
+.pay-tile.on {
+  background: #F5A623;
+  border-color: #F5A623;
+  color: #13232A;
+}
+
+.pay-tile.on:hover {
+  background: #F5A623;
+  border-color: #F5A623;
+}
+
+.pay-check {
+  position: absolute;
+  top: 7px;
+  inset-inline-end: 7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  color: #0B3A46;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 1px 3px rgba(11, 58, 70, 0.16);
+}
+
+.pay-tile.on .pay-check {
+  display: inline-flex;
+}
+
+.pay-logo-box {
+  width: 100%;
+  max-width: 132px;
+  height: 56px;
+  background: #FFFFFF;
+  border-radius: 10px;
+  padding: 4px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.pay-logo-box img {
+  max-width: 100%;
+  max-height: 48px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.pay-tile[data-method="bankily"] .pay-logo-box img {
+  max-height: 68px;
+}
+
+.pay-tile-lbl {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #13232A;
+}
+
+.pay-tile.on .pay-tile-lbl {
+  color: #0B3A46;
+}
+
+.pay-cash-ico {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: #F7F4EE;
+  color: #0B3A46;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pay-tile.on .pay-cash-ico {
+  background: #FFFFFF;
+  color: #0B3A46;
+}
+
+.btn-wa-big {
+  width: 100%;
+  min-height: 54px;
+  background: #F5A623;
+  color: #0B3A46;
+  border: 0;
+  border-radius: 14px;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-wa-big:hover {
+  background: #E59716;
+}
+
+/* ============================================================================
+   SCREEN 4: CLIENTS & DEBTS (العملاء والديون)
+   ============================================================================ */
+.debt-navy-card {
+  background: #0B3A46;
+  color: #FFFFFF;
+  border-radius: 18px;
+  padding: 20px 18px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow-md);
+}
+
+.debt-navy-lbl {
+  font-size: 14px;
+  font-weight: 700;
+  color: #CFE0E4;
+}
+
+.debt-navy-val {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: clamp(28px, 7.5vw, 36px);
+  font-weight: 800;
+  color: #FFFFFF;
+  margin-top: 4px;
+  line-height: 1.2;
+}
+
+.debt-navy-sub {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #F5A623;
+  font-weight: 700;
+}
+
+/* ============================================================================
+   LANGUAGE SWITCHER (AR / FR / EN) & LANDING FLAT CARD
+   ============================================================================ */
+.lang-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.lang-switcher button {
+  min-height: 44px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.lang-switcher button.on {
+  background: #0B3A46;
+  color: #FFFFFF;
+  border-color: #0B3A46;
+}
+
+.landing-logo-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.landing-logo-img {
+  height: 92px;
+  width: auto;
+  object-fit: contain;
+}
+
+
+/* ============================================================================
+   RAWAJ 2026 PRO SIMPLIFICATION & FINTECH CRAFT LAYER
+   Strict Flat Natural Identity (#0B3A46 / #F5A623 / #F7F4EE / #13232A)
+   Zero Glassmorphism · Zero Blur · Zero Glow · Tabular Numbers · Bottom Sheets
+   ============================================================================ */
+
+/* Tabular banking numerals across all amounts */
+.income-hero-val,
+.debt-navy-val,
+.flat-inv-amt,
+.fin-amt,
+.total-summary-card strong,
+.cashbox-val,
+.kpi b,
+bdi {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth view entry transition */
+@keyframes viewFade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+#view {
+  animation: viewFade 160ms ease-out;
+}
+
+/* 2026 Mobile Bottom Sheet Dialog (Solid flat surface, zero backdrop blur) */
+@keyframes sheetUp {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+dialog#dlg {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 -8px 32px rgba(11, 58, 70, 0.16);
+}
+
+dialog#dlg::backdrop {
+  background: rgba(11, 58, 70, 0.45);
+}
+
+@media (max-width: 639px) {
+  dialog#dlg {
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    border-radius: 24px 24px 0 0;
+    border-bottom: 0;
+    padding: 10px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+    animation: sheetUp 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@media (min-width: 640px) {
+  dialog#dlg {
+    border-radius: 20px;
+    padding: 14px 22px 22px;
+    max-width: 480px;
+    width: calc(100% - 32px);
+    animation: viewFade 180ms ease-out;
+  }
+}
+
+dialog#dlg::before {
+  display: none;
+}
+
+.sheet-handle {
+  width: 42px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--line);
+  margin: 2px auto 14px;
+}
+
+@media (min-width: 640px) {
+  .sheet-handle {
+    display: none;
+  }
+}
+
+.ri {
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* Clean 2-Line Financial Card (Invoices & Clients) */
+.fin-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px 15px;
+  margin-bottom: 10px;
+  box-shadow: 0 1px 3px rgba(11, 58, 70, 0.04);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.fin-card:hover {
+  border-color: #CFC8BA;
+}
+
+.fin-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.fin-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: #0B3A46;
+  color: #FFFFFF;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fin-avatar.paid {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.fin-avatar.overdue {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.fin-avatar.unpaid, .fin-avatar.partial {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.fin-avatar.draft {
+  background: var(--surface-2);
+  color: var(--mut);
+}
+
+.fin-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.fin-title {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+.fin-sub {
+  font-size: 12.5px;
+  color: var(--mut);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fin-end {
+  text-align: end;
+  flex-shrink: 0;
+}
+
+.fin-amt {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--pri);
+  display: block;
+  line-height: 1.2;
+}
+
+:root[data-theme="dark"] .fin-amt {
+  color: #F5A623;
+}
+
+.fin-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.fin-foot-meta {
+  font-size: 12.5px;
+  color: var(--mut);
+  min-width: 0;
+  flex: 1;
+}
+
+.fin-foot-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.icon-pill-btn {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 3-Step Beginner Welcome Onboarding Card */
+.onb-card {
+  background: var(--surface);
+  border: 1.5px solid #0B3A46;
+  border-radius: 16px;
+  padding: 14px 15px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.onb-bar {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+  margin: 8px 0 10px;
+}
+
+.onb-bar i {
+  display: block;
+  height: 100%;
+  background: #F5A623;
+  border-radius: 99px;
+  transition: width 0.25s ease;
+}
+
+.onb-step {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  margin-top: 6px;
+  min-height: 42px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 13.5px;
+  text-align: start;
+}
+
+.onb-step.done {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+.onb-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #0B3A46;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.onb-step.done .onb-num {
+  background: var(--ok);
+}
+
+/* Daily Cashbox Strip (صندوق اليوم) */
+.cashbox-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px 15px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.cashbox-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cashbox-cell {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 11px;
+}
+
+.cashbox-cell small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--mut);
+  font-weight: 700;
+}
+
+.cashbox-val {
+  display: block;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--ink);
+  margin-top: 2px;
+}
+
+/* Calm Horizontal Quick Tools Strip on Home */
+.tools-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.tool-pill {
+  flex-shrink: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 9px 13px;
+  min-height: 42px;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-shadow: 0 1px 2px rgba(11, 58, 70, 0.04);
+}
+
+.tool-pill .ri {
+  color: var(--pri);
+}
+
+:root[data-theme="dark"] .tool-pill .ri {
+  color: #F5A623;
+}
+
+/* Bottom Sheet Action Grid (Client & Invoice details) */
+.sheet-hero {
+  background: #0B3A46;
+  color: #FFFFFF;
+  border-radius: 16px;
+  padding: 15px 16px;
+  margin-bottom: 12px;
+}
+
+.sheet-hero h2 {
+  color: #FFFFFF;
+  margin: 0 0 2px;
+  font-size: 18px;
+}
+
+.sheet-hero-sub {
+  color: #CFE0E4;
+  font-size: 13px;
+}
+
+.sheet-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.sheet-metrics small {
+  display: block;
+  font-size: 11px;
+  color: #CFE0E4;
+}
+
+.sheet-metrics strong {
+  display: block;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 13.5px;
+  color: #FFFFFF;
+}
+
+.sheet-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sheet-act-btn {
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 13.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: normal;
+  text-align: center;
+}
+
+/* Grouped iOS/Fintech Settings Cards */
+.set-group-title {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--mut);
+  margin: 16px 4px 7px;
+}
+
+.set-group {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(11, 58, 70, 0.04);
+}
+
+.set-row {
+  width: 100%;
+  min-height: 52px;
+  padding: 11px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: start;
+  font-weight: 700;
+  font-size: 14.5px;
+}
+
+.set-row:last-child {
+  border-bottom: 0;
+}
+
+.set-row:hover {
+  background: var(--surface-2);
+}
+
+.set-row-start {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+
+.set-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #EDF2F4;
+  color: #0B3A46;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.set-ico.acc {
+  background: #FDF3DF;
+  color: #B4690E;
+}
+
+.set-ico.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.set-ico.bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+:root[data-theme="dark"] .set-ico {
+  background: var(--surface-2);
+  color: #F5A623;
+}
+
+.set-row-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mut);
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+/* Silent Old-Ouguiya (MRO) Helper under MRU inputs */
+.mro-hint {
+  font-size: 12px;
+  color: var(--mut);
+  margin-top: 4px;
+  display: block;
+}
+
+.mro-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border: 1px solid #E7C37B;
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.step-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: #0B3A46;
+  color: #FFFFFF;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }

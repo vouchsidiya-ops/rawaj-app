@@ -1,18 +1,20 @@
+import { t, fmtMoney } from './i18n.js';
+
 export const FONTS = [
   'Cairo', 'Tajawal', 'Almarai', 'El Messiri',
   'IBM Plex Sans Arabic', 'Reem Kufi', 'Changa', 'Readex Pro'
 ];
 
 export const M = {
-  bankily: 'بنكيلي',
-  sedad: 'سداد',
-  masrvi: 'مصرفي',
-  cash: 'نقدًا'
+  bankily: 'Bankily',
+  sedad: 'Sedad',
+  masrvi: 'Masrvi',
+  cash: 'نقداً'
 };
 
 export const L = {
   draft: 'مسودة',
-  unpaid: 'مستحقة',
+  unpaid: 'معلقة',
   partial: 'مدفوعة جزئيًا',
   paid: 'مدفوعة',
   overdue: 'متأخرة'
@@ -34,9 +36,9 @@ export const CY = {
 export const PAYK = {
   phone: 'هاتف المحل',
   address: 'العنوان',
-  bankily: 'بنكيلي',
-  sedad: 'السداد',
-  masrvi: 'مصرفي'
+  bankily: 'Bankily',
+  sedad: 'Sedad',
+  masrvi: 'Masrvi'
 };
 
 export const IMG_OK = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
@@ -53,7 +55,7 @@ export const ym = () => day(0).slice(0, 7);
 
 export const sum = a => a.reduce((s, x) => s + Number(x || 0), 0);
 
-export const f = n => Number(n || 0).toLocaleString('en-US') + ' أوقية';
+export const f = n => fmtMoney(n);
 
 export const waNum = n => {
   const d = String(n || '').replace(/\D/g, '');
@@ -87,7 +89,7 @@ export const logoURL = d =>
 export const lum = h =>
   parseInt(h.slice(1, 3), 16) * 0.3 +
   parseInt(h.slice(3, 5), 16) * 0.59 +
-  parseInt(h.slice(5), 16) * 0.11;
+  parseInt(h.slice(5, 7), 16) * 0.11;
 
 export const sat = h => {
   const n = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -114,7 +116,7 @@ export function toast(t) {
 
 export function open_(h) {
   const dlg = document.getElementById('dlg');
-  dlg.innerHTML = h + '<div class="row mt-2 noprint"><button type="button" onclick="dlg.close()">إغلاق</button></div>';
+  dlg.innerHTML = `<div class="sheet-handle noprint" aria-hidden="true"></div>` + h + `<div class="row mt-2 noprint"><button type="button" style="width:100%" onclick="dlg.close()">${t('btn_close')}</button></div>`;
   if (!dlg.open) dlg.showModal();
 }
 

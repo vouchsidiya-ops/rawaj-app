@@ -1,22 +1,24 @@
 import { S, isPro, payLines, run, getGoal, setGoalVal, deductStockForItems } from '../state.js';
 import { esc, f, M, day, open_, ok, opts, pal, font, logoURL, toast } from '../utils.js';
+import { t } from '../i18n.js';
+import { ico } from '../icons.js';
 import { requirePro, proTag } from '../plans.js';
+import { methodPillsHTML, nextInvoiceNumber } from './invoices.js';
 
 /* --- 1. Quick POS (Instant Sale / الكاشير السريع) [PRO] --- */
 export function quickPOS(trialAllowed = false) {
   if (!trialAllowed && !requirePro(
     'كاشير البيع السريع (نقطة البيع الفورية)',
-    'أتمّ عمليات البيع وأصدر فاتورة وإيصالًا فوريًا خلال 5 ثوانٍ مع دعم بنكيلي وسداد ومصرفي — حصريًا في الباقة الاحترافية.',
+    'أتمّ عمليات البيع وأصدر فاتورة وإيصالًا فوريًا خلال 5 ثوانٍ مع دعم Bankily وSedad وMasrvi — حصريًا في الباقة الاحترافية.',
     () => quickPOS(true)
   )) return;
 
-  if (!S.C.length || !S.P.length) {
+  if (!S.P.length) {
     return open_(`
       <h2>تجهيز الكاشير السريع</h2>
-      <p class="mut">أضف عميلًا واحدًا وخدمة/منتجًا واحدًا على الأقل لاستخدام الكاشير السريع.</p>
+      <p class="mut">أضف منتجًا واحدًا على الأقل لاستخدام الكاشير السريع.</p>
       <div class="row-start mt-2">
-        ${!S.C.length ? '<button class="p" onclick="dlg.close();go(3);clientForm()">+ إضافة عميل</button>' : ''}
-        ${!S.P.length ? '<button class="p" onclick="dlg.close();go(2);itemForm()">+ إضافة خدمة</button>' : ''}
+        <button class="p" onclick="dlg.close();go(2);itemForm()">+ ${t('nav_products')}</button>
       </div>
     `);
   }
@@ -27,12 +29,18 @@ export function quickPOS(trialAllowed = false) {
 
 function renderPOSModal() {
   const total = S.posCart.reduce((a, it) => a + it.qty * it.price, 0);
+  const mroTxt = total > 0 ? `≈ ${(Math.round(total * 10)).toLocaleString('en-US')} ${t('mro_equiv')}` : '';
+  const clientOpts = [
+    ...S.C.map((c, i) => `<option value="${i}">${esc(c[0])}</option>`),
+    `<option value="__walkin__" ${S.C.length ? '' : 'selected'}>عميل نقدي عابر</option>`
+  ].join('');
+
   open_(`
-    <div class="row-start" style="margin-bottom:10px">
-      <div class="tile-3d sm"><img src="assets/ico-pos.jpg" alt=""></div>
+    <div class="row-start" style="gap:10px;margin-bottom:10px">
+      <span class="set-ico acc">${ico('bolt', 20)}</span>
       <div>
-        <h2 style="margin:0">كاشير البيع السريع ⚡</h2>
-        <div class="mut">اضغط على الخدمات لإضافتها ثم أتمّ البيع فورًا</div>
+        <h2 style="margin:0">${t('quick_pos')}</h2>
+        <div class="mut">اضغط على المنتجات لإضافتها وعدّل السعر عند المساومة</div>
       </div>
     </div>
 
@@ -42,7 +50,7 @@ function renderPOSModal() {
         return `
           <button type="button" class="pos-chip ${inCart ? 'on' : ''}" onclick="posTap(${i})">
             <span class="pos-name">${esc(p.name)}</span>
-            <strong class="pos-price">${f(p.price)}</strong>
+            <strong class="pos-price"><bdi>${f(p.price)}</bdi></strong>
             ${inCart ? `<span class="pos-qty">×${inCart.qty}</span>` : ''}
           </button>
         `;
@@ -52,43 +60,45 @@ function renderPOSModal() {
     <div class="card mt-2" style="background:var(--surface-2);padding:12px">
       ${S.posCart.length
         ? S.posCart.map((it, idx) => `
-            <div class="row" style="padding:5px 0;border-bottom:1px solid var(--line)">
-              <span style="font-size:13.5px"><strong>${esc(it.name)}</strong> <span class="mut">(${f(it.price)})</span></span>
-              <div class="row-start">
+            <div class="row" style="padding:6px 0;border-bottom:1px solid var(--line);gap:6px">
+              <div style="flex:1;min-width:0">
+                <strong style="font-size:13.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.name)}</strong>
+                <input type="number" min="1" step="1" value="${it.price}" aria-label="price" onchange="posPrice(${idx},this.value)" style="width:94px;min-height:30px;padding:3px 7px;font-size:12.5px;margin-top:3px">
+              </div>
+              <div class="row-start" style="gap:5px">
                 <button type="button" class="sm" onclick="posQty(${idx},-1)">−</button>
                 <strong style="min-width:20px;text-align:center">${it.qty}</strong>
                 <button type="button" class="sm" onclick="posQty(${idx},1)">+</button>
               </div>
             </div>
           `).join('')
-        : '<p class="mut" style="margin:0;text-align:center">اختر خدمة أو منتجًا من الأعلى للبدء</p>'
+        : '<p class="mut" style="margin:0;text-align:center">اختر منتجًا من الأعلى للبدء</p>'
       }
       <div class="row mt-1" style="padding-top:6px">
-        <strong>الإجمالي</strong>
-        <strong style="font-size:19px;color:var(--pri)">${f(total)}</strong>
+        <div>
+          <strong>${t('total_lbl')}</strong>
+          ${mroTxt ? `<span class="mro-hint" style="margin:0">${mroTxt}</span>` : ''}
+        </div>
+        <strong style="font-size:19px;color:var(--pri)"><bdi>${f(total)}</bdi></strong>
       </div>
     </div>
 
     <form onsubmit="posCheckout(event)" class="mt-2">
-      <label>العميل
-        <select name="c">${opts(S.C.map(c => c[0]), 0)}</select>
+      <label>${t('client_name_lbl')}
+        <select name="c">${clientOpts}</select>
       </label>
-      <strong style="display:block;font-size:13.5px;margin:8px 0 6px">طريقة الدفع</strong>
-      <input type="hidden" id="posMethodVal" name="m" value="bankily">
-      <div class="method-pills" data-for="posMethodVal">
-        ${Object.entries(M).map(([k, lbl]) => `
-          <button type="button" class="method-pill ${k === 'bankily' ? 'on' : ''}" onclick="pickMethod('posMethodVal','${k}',this)">${lbl}</button>
-        `).join('')}
-      </div>
-      <label>نوع الدفع
+      <strong style="display:block;font-size:13.5px;margin:8px 0 6px">${t('payment_method_lbl')}</strong>
+      ${methodPillsHTML('posMethodVal', 'bankily', '', 'm')}
+      <label>${t('payment_state_lbl')}
         <select name="pmode" onchange="document.getElementById('posPartWrap').hidden=this.value!=='partial'">
-          <option value="full">دفع كامل</option>
-          <option value="partial">دفع جزئي</option>
+          <option value="full">${t('pay_state_paid')}</option>
+          <option value="partial">${t('pay_state_partial')}</option>
+          <option value="credit">آجل (كريدي / دين)</option>
         </select>
       </label>
       <div id="posPartWrap" hidden>
-        <label>المبلغ المدفوع الآن (جزئي)
-          <input name="part_amt" type="number" min="1" max="${Math.max(1, total)}" step="0.01" placeholder="أدخل المبلغ المدفوع">
+        <label>${t('paid_now_lbl')}
+          <input name="part_amt" type="number" min="1" max="${Math.max(1, total)}" step="0.01" placeholder="${esc(t('paid_now_lbl'))}">
         </label>
       </div>
       <button class="acc mt-1" style="width:100%" ${total > 0 ? '' : 'disabled'}>إتمام البيع وإصدار الإيصال (${f(total)})</button>
@@ -105,6 +115,14 @@ export function posTap(svcIdx) {
   renderPOSModal();
 }
 
+export function posPrice(cartIdx, val) {
+  const it = S.posCart[cartIdx];
+  const n = Number(val);
+  if (!it || !(n > 0)) return;
+  it.price = n;
+  renderPOSModal();
+}
+
 export function posQty(cartIdx, delta) {
   const it = S.posCart[cartIdx];
   if (!it) return;
@@ -115,28 +133,42 @@ export function posQty(cartIdx, delta) {
 
 export function posCheckout(e) {
   e.preventDefault();
-  if (!S.posCart.length) return toast('اختر خدمة أو منتجًا أولًا');
+  if (!S.posCart.length) return toast('اختر منتجًا أولًا');
   const form = e.target;
-  const clientIdx = +form.c.value;
+  const rawC = form.c.value;
   const method = form.m.value;
   const pmode = form.pmode.value;
   const total = S.posCart.reduce((a, it) => a + it.qty * it.price, 0);
-  const payAmt = pmode === 'partial' ? +form.part_amt.value : total;
-  if (!(payAmt > 0) || payAmt > total) return toast('أدخل مبلغ دفع صحيح');
+  const payAmt = pmode === 'credit' ? 0 : (pmode === 'partial' ? +form.part_amt.value : total);
+  if (pmode !== 'credit' && (!(payAmt > 0) || payAmt > total)) return toast('أدخل مبلغ دفع صحيح');
 
   let createdNum = '';
   run(async () => {
-    const nextNum = () => 'RW-' + (Math.max(100, ...S.V.map(v => +v.n.slice(3) || 0)) + 1);
+    let clientIdx = rawC === '__walkin__' ? S.C.findIndex(c => c[0] === 'عميل نقدي') : +rawC;
+    let dbClientId = clientIdx >= 0 ? S.C[clientIdx]?.[4] : null;
+    if (clientIdx < 0) {
+      if (S.DEMO) {
+        const cid = 'c-walkin-' + Date.now();
+        S.C.push(['عميل نقدي', '', '', '', cid]);
+        clientIdx = S.C.length - 1;
+        dbClientId = cid;
+      } else {
+        const ins = ok(await S.db.from('clients').insert({ workspace_id: S.WS, name: 'عميل نقدي', whatsapp: '', business: '', notes: '' }).select('id').single());
+        dbClientId = ins.id;
+        S.C.push(['عميل نقدي', '', '', '', dbClientId]);
+        clientIdx = S.C.length - 1;
+      }
+    }
+
+    createdNum = await nextInvoiceNumber();
     const lines = S.posCart.map(it => ({
       service_id: it.id,
       description: it.qty > 1 ? `${it.name} (×${it.qty})` : it.name,
       unit_price: it.qty * it.price
     }));
-
     const cartSnapshot = S.posCart.map(it => ({ service_id: it.id, description: it.name, qty: it.qty }));
 
     if (S.DEMO) {
-      createdNum = nextNum();
       S.V.push({
         id: 'v-' + Date.now(),
         n: createdNum,
@@ -145,26 +177,19 @@ export function posCheckout(e) {
         desc: lines[0].description,
         items: lines.map((l, idx) => ({ id: 'i-' + Date.now() + '-' + idx, ...l })),
         t: total,
-        due: day(0),
+        due: pmode === 'credit' ? day(7) : day(0),
         created_at: day(0),
         draft: false,
-        pay: [{ a: payAmt, m: method, d: day(0), r: 'POS' }]
+        pay: payAmt > 0 ? [{ id: 'pay-' + Date.now(), a: payAmt, m: method, d: day(0), r: 'POS' }] : []
       });
       await deductStockForItems(cartSnapshot);
       S.posCart = [];
       return;
     }
 
-    let dbMax = 0;
-    try {
-      const latest = await S.db.from('invoices').select('number').order('number', { ascending: false }).limit(1);
-      dbMax = latest.data?.[0] ? +String(latest.data[0].number).slice(3) || 0 : 0;
-    } catch (_) {}
-    createdNum = 'RW-' + (Math.max(100, dbMax, ...S.V.map(v => +v.n.slice(3) || 0)) + 1);
-
     const inv = ok(
       await S.db.from('invoices')
-        .insert({ workspace_id: S.WS, client_id: S.C[clientIdx][4], number: createdNum, due_date: day(0) })
+        .insert({ workspace_id: S.WS, client_id: dbClientId, number: createdNum, due_date: pmode === 'credit' ? day(7) : day(0) })
         .select()
         .single()
     );
@@ -174,17 +199,19 @@ export function posCheckout(e) {
       throw r.error;
     }
     ok(await S.db.from('invoices').update({ is_draft: false }).eq('id', inv.id));
-    ok(await S.db.from('payments').insert({
-      workspace_id: S.WS,
-      invoice_id: inv.id,
-      amount: payAmt,
-      method,
-      reference: 'POS',
-      paid_at: day(0)
-    }));
+    if (payAmt > 0) {
+      ok(await S.db.from('payments').insert({
+        workspace_id: S.WS,
+        invoice_id: inv.id,
+        amount: payAmt,
+        method,
+        reference: 'POS',
+        paid_at: day(0)
+      }));
+    }
     await deductStockForItems(cartSnapshot);
     S.posCart = [];
-  }, 'تم إتمام البيع وإصدار الإيصال ⚡').then(() => {
+  }, pmode === 'credit' ? 'تم تسجيل الفاتورة الآجلة ✓' : 'تم إتمام البيع وإصدار الإيصال ✓').then(() => {
     if (createdNum && window.show) setTimeout(() => window.show(createdNum), 180);
   });
 }
@@ -193,7 +220,7 @@ export function copyPayCardText() {
   const shareTxt = [
     `حسابات الدفع لـ ${S.BIZ}:`,
     ...payLines(),
-    'يرجى إرسال لقطة الشاشة بعد التحويل. شكرًا لتعاملكم معنا!'
+    'يرجى إرسال رقم العملية بعد التحويل للتأكيد السريع. شكرًا لتعاملكم معنا!'
   ].join('\n');
   navigator.clipboard.writeText(shareTxt).then(() => toast('تم نسخ حسابات الدفع ✓')).catch(() => toast('تعذر النسخ'));
 }
@@ -201,24 +228,24 @@ export function copyPayCardText() {
 /* --- 2. Digital Payment Card (Bankily / Sedad / Masrvi) --- */
 export function paymentCardModal() {
   const accounts = [
-    ['بنكيلي', S.BZ.bankily],
-    ['السداد', S.BZ.sedad],
-    ['مصرفي', S.BZ.masrvi],
+    ['Bankily', S.BZ.bankily],
+    ['Sedad', S.BZ.sedad],
+    ['Masrvi', S.BZ.masrvi],
     ['الهاتف', S.BZ.phone]
   ].filter(([, v]) => v);
 
   const shareTxt = [
     `حسابات الدفع لـ ${S.BIZ}:`,
     ...payLines(),
-    'يرجى إرسال لقطة الشاشة بعد التحويل. شكرًا لتعاملكم معنا!'
+    'يرجى إرسال رقم العملية بعد التحويل للتأكيد السريع. شكرًا لتعاملكم معنا!'
   ].join('\n');
 
   open_(`
-    <div class="row-start" style="margin-bottom:10px">
-      <div class="tile-3d sm"><img src="assets/ico-paycard.jpg" alt=""></div>
+    <div class="row-start" style="gap:10px;margin-bottom:10px">
+      <span class="set-ico acc">${ico('card', 20)}</span>
       <div>
-        <h2 style="margin:0">بطاقة الدفع الرقمية</h2>
-        <div class="mut">شارك حسابات بنكيلي وسداد ومصرفي بضغطة واحدة</div>
+        <h2 style="margin:0">${t('pay_card')}</h2>
+        <div class="mut">شارك حسابات Bankily وSedad وMasrvi بضغطة واحدة</div>
       </div>
     </div>
 
@@ -240,7 +267,7 @@ export function paymentCardModal() {
               </button>
             `).join('')}
           </div>`
-        : `<p style="color:#cfe2e6;margin:18px 0">لم تُضف أرقام بنكيلي أو سداد بعد.</p>`
+        : `<p style="color:#cfe2e6;margin:18px 0">لم تُضف أرقام Bankily أو Sedad بعد.</p>`
       }
     </div>
 
@@ -248,7 +275,7 @@ export function paymentCardModal() {
       ${accounts.length
         ? `<button class="p" onclick="copyPayCardText()">نسخ الكل</button>
            <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(shareTxt)}">مشاركة واتساب</a>
-           <button class="acc" onclick="downloadPayCardPNG()">تنزيل كصورة PNG ${proTag()}</button>`
+           <button class="acc" onclick="downloadPayCardPNG()">تنزيل PNG ${proTag()}</button>`
         : ''
       }
       <button onclick="bizForm()">تعديل الحسابات</button>

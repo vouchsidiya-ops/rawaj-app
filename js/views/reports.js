@@ -1,7 +1,8 @@
 import { S, isPro, clientName, paid, rem, run } from '../state.js';
 import { esc, f, M, day, sum, open_, ok, head } from '../utils.js';
+import { t, payMethodLabel } from '../i18n.js';
 import { requirePro, getTrialStatus } from '../plans.js';
-import { lateList } from './dashboard.js';
+import { dailyCashboxCardHTML, lateList } from './dashboard.js';
 
 const EXP_CATS = ['إيجار', 'رواتب', 'تسويق', 'إنترنت وفواتير', 'مشتريات', 'أخرى'];
 
@@ -22,46 +23,18 @@ export function reports() {
 
   if (!isPro() && !trialActive) {
     return `
-      <div class="page-head-3d">
-        <div class="row-start">
-          <div class="tile-3d"><img src="assets/ico-chart.jpg" alt=""></div>
-          <div>
-            <h2 style="margin:0">التقارير والمصروفات</h2>
-            <div class="mut">ملخص التحصيل للشهر الحالي</div>
-          </div>
-        </div>
-        <button class="sm acc" onclick="plans()">افتح التقارير PRO</button>
+      ${dailyCashboxCardHTML(false)}
+
+      <div class="debt-navy-card">
+        <div class="debt-navy-lbl">${t('month_income')} (${day(0).slice(0, 7)})</div>
+        <div class="debt-navy-val"><bdi>${f(inc)}</bdi></div>
+        <div class="debt-navy-sub">${t('reports_sub')}</div>
       </div>
 
-      <section class="app-hero">
-        <div>
-          <p style="margin:0">المحصّل هذا الشهر (${day(0).slice(0, 7)})</p>
-          <h2 style="margin-top:6px"><bdi style="color:#ffca63">${f(inc)}</bdi></h2>
-          <p style="margin:8px 0 0">لمعرفة صافي ربحك الحقيقي وتتبع المصروفات وتصدير Excel، ارتقِ للاحترافية.</p>
-        </div>
-        <div class="hero-art-stage">
-          <img class="app-hero-img" src="assets/reports-art.jpg" alt="التقارير المالية">
-        </div>
-      </section>
-
-      <div class="pro-lock-wrap mt-2">
-        <div class="pro-lock-blur">
-          <div class="grid">
-            <div class="card kpi"><span class="mut">صافي الربح</span><b class="paid">${f(inc || 18500)}</b></div>
-            <div class="card kpi"><span class="mut">هامش الربح</span><b>74%</b></div>
-          </div>
-          <div class="card mt-2">
-            <strong>المصروفات وأكثر الخدمات ربحية</strong>
-            <div class="bar mt-2"><i style="width:72%"></i></div>
-            <div class="bar mt-1"><i style="width:45%"></i></div>
-          </div>
-        </div>
-        <div class="pro-lock-overlay">
-          <div class="tile-3d"><img src="assets/ico-pro.jpg" alt=""></div>
-          <h3>تحليلات الأرباح والمصروفات وتصدير Excel</h3>
-          <p class="mut">اعرف ربحك الصافي الحقيقي، تتبع كل مصروفات محلك، وصدّر تقاريرك إلى Excel وواتساب في الباقة الاحترافية.</p>
-          <button class="acc" onclick="showUpgrade('التقارير المالية والمصروفات وتصدير Excel','افتح حساب صافي الربح، تتبع المصروفات، تحليل طرق الدفع، وتصدير Excel في الباقة الاحترافية.')">افتح الميزة في الباقة الاحترافية</button>
-        </div>
+      <div class="card mt-2" style="text-align:center;padding:22px 16px">
+        <h3>${t('reports_title')} PRO</h3>
+        <p class="mut" style="margin:8px 0 14px">اعرف صافي ربحك الحقيقي، تتبع المصروفات، وصدّر تقاريرك إلى Excel في الباقة الاحترافية.</p>
+        <button class="acc" onclick="showUpgrade('${esc(t('reports_title'))}','افتح حساب صافي الربح، تتبع المصروفات، تحليل طرق الدفع، وتصدير Excel في الباقة الاحترافية.')">PRO ✦</button>
       </div>
 
       ${lateList()}
@@ -74,10 +47,10 @@ export function reports() {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5);
 
-  // Top services revenue
+  // Top products revenue
   const svcMap = {};
   for (const v of live) {
-    const items = (v.items && v.items.length) ? v.items : [{ description: v.desc || 'خدمة', unit_price: v.t }];
+    const items = (v.items && v.items.length) ? v.items : [{ description: v.desc || 'منتج', unit_price: v.t }];
     for (const it of items) {
       const k = it.description.replace(/\s*\(×\d+\).*$/, '').trim();
       svcMap[k] = (svcMap[k] || 0) + Number(it.unit_price || 0);
@@ -86,60 +59,46 @@ export function reports() {
   const topServices = Object.entries(svcMap).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const maxSvc = Math.max(1, ...topServices.map(x => x[1]));
 
-  // Payment methods breakdown
-  const byMethod = Object.entries(M)
-    .map(([k, lbl]) => [lbl, sum(filteredPays.filter(p => p.m === k).map(p => p.a))])
+  // Payment methods breakdown (commercial brand names stay uniform)
+  const byMethod = Object.keys(M)
+    .map(k => [payMethodLabel(k), sum(filteredPays.filter(p => p.m === k).map(p => p.a))])
     .filter(x => x[1] > 0)
     .sort((a, b) => b[1] - a[1]);
 
   const summaryWa = [
-    `📊 ملخص أداء ${S.BIZ} (${allMode ? 'إجمالي' : m}):`,
-    `• المحصّل: ${f(inc)}`,
-    `• المصروفات: ${f(out)}`,
-    `• صافي الربح: ${f(net)} (هامش ${margin}%)`,
-    `• متوسط الفاتورة: ${f(avgInv)}`
+    `${S.BIZ} (${allMode ? t('filter_all') : m}):`,
+    `• ${t('collected_lbl')}: ${f(inc)}`,
+    `• ${t('expenses_lbl')}: ${f(out)}`,
+    `• ${t('net_profit')}: ${f(net)} (${margin}%)`,
+    `• ${t('avg_invoice')}: ${f(avgInv)}`
   ].join('\n');
 
   return `
-    <div class="page-head-3d">
-      <div class="row-start">
-        <div class="tile-3d"><img src="assets/ico-chart.jpg" alt=""></div>
-        <div>
-          <h2 style="margin:0">التقارير والمصروفات</h2>
-          <div class="mut">ملخص الأرباح والتدفق النقدي وتحليلات المتجر</div>
-        </div>
-      </div>
-      <div class="row-start noprint">
-        <input type="month" value="${m === 'all' ? day(0).slice(0, 7) : m}" onchange="S.reportMonth=this.value;render()" style="min-height:38px">
-        <button class="sm ${allMode ? 'p' : ''}" onclick="S.reportMonth=S.reportMonth==='all'?day(0).slice(0,7):'all';render()">${allMode ? 'شهر محدد' : 'كل الأشهر'}</button>
-      </div>
+    ${dailyCashboxCardHTML(true)}
+
+    <div class="row noprint" style="margin-bottom:12px">
+      <input type="month" value="${m === 'all' ? day(0).slice(0, 7) : m}" onchange="S.reportMonth=this.value;render()" style="min-height:40px;background:var(--surface);flex:1">
+      <button class="sm ${allMode ? 'acc' : ''}" onclick="S.reportMonth=S.reportMonth==='all'?day(0).slice(0,7):'all';render()">${t('filter_all')}</button>
     </div>
 
-    <section class="app-hero">
-      <div>
-        <p style="margin:0">${allMode ? 'صافي الربح الإجمالي' : 'صافي ربح شهر ' + m}</p>
-        <h2 style="margin-top:6px"><bdi style="color:${net < 0 ? '#ff8a80' : '#ffca63'}">${f(net)}</bdi></h2>
-        <p style="margin:8px 0 0">المحصّل: ${f(inc)} · المصروفات: ${f(out)}</p>
-      </div>
-      <div class="hero-art-stage">
-        <img class="app-hero-img" src="assets/reports-art.jpg" alt="التقارير المالية">
-      </div>
-    </section>
+    <div class="debt-navy-card">
+      <div class="debt-navy-lbl">${t('net_profit')} (${allMode ? t('filter_all') : m})</div>
+      <div class="debt-navy-val" style="color:${net < 0 ? '#FF8A80' : '#F5A623'}"><bdi>${f(net)}</bdi></div>
+      <div class="debt-navy-sub" style="color:#DCE7EA">${t('collected_lbl')}: ${f(inc)} · ${t('expenses_lbl')}: ${f(out)}</div>
+    </div>
 
     <div class="grid">
       <div class="card kpi">
-        <span class="mut">هامش الربح</span>
+        <span class="mut">${t('profit_margin')}</span>
         <b class="${margin >= 0 ? 'paid' : 'overdue'}">${margin}%</b>
-        <span class="mut">من إجمالي التحصيل</span>
       </div>
       <div class="card kpi">
-        <span class="mut">متوسط قيمة الفاتورة</span>
-        <b>${f(avgInv)}</b>
-        <span class="mut">عبر ${live.length} فواتير معتمدة</span>
+        <span class="mut">${t('avg_invoice')}</span>
+        <b><bdi>${f(avgInv)}</bdi></b>
       </div>
     </div>
 
-    ${head('المصروفات (' + filteredEx.length + ')', 'expForm()', '+ مصروف جديد')}
+    ${head(`${t('expenses_lbl')} (${filteredEx.length})`, 'expForm()', t('new_expense'))}
     <div class="card">
       ${filteredEx.length
         ? filteredEx.slice().reverse().slice(0, 40).map(x => `

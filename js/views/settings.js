@@ -1,55 +1,84 @@
 import { S, isPro, run, resetApp } from '../state.js';
 import { esc, f, L, PAYK, open_, fail, ok, sum, toast, SITE_URL, getApiBase, apiUrl } from '../utils.js';
+import { t, getLang } from '../i18n.js';
+import { ico } from '../icons.js';
 import { plansComparisonHTML, requirePro, proTag } from '../plans.js';
 
-const row = (t, fn, x = '‹') => `<button onclick="${fn}"><span>${t}</span><span class="mut">${x}</span></button>`;
+function setRow(iconName, label, fn, endHtml = '', icoTone = '') {
+  return `
+    <button type="button" class="set-row" onclick="${fn}">
+      <span class="set-row-start">
+        <span class="set-ico${icoTone ? ' ' + icoTone : ''}">${ico(iconName, 17)}</span>
+        <span>${label}</span>
+      </span>
+      <span class="set-row-end">
+        ${endHtml ? `<span>${endHtml}</span>` : ''}
+        ${ico('chevron', 16)}
+      </span>
+    </button>
+  `;
+}
 
 export function siteLinkModal() {
   const url = SITE_URL;
   open_(`
-    <h2>رابط موقع رواج</h2>
-    <p class="mut">شارك رابط منصة <strong>رواج</strong> مع تجارك أو افتحه مباشرة:</p>
+    <h2>${t('brand')}</h2>
+    <p class="mut">${t('slogan')}</p>
     <div class="row mt-1" style="background:var(--surface-2);padding:10px 12px;border-radius:12px">
-      <a href="${esc(url)}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none;flex:1">رواج — <bdi dir="ltr" style="font-weight:600;font-size:13px">${esc(url)}</bdi></a>
+      <a href="${esc(url)}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none;flex:1">${t('brand')} — <bdi dir="ltr" style="font-weight:600;font-size:13px">${esc(url)}</bdi></a>
     </div>
     <div class="row-start mt-2">
-      <a class="btn p" target="_blank" rel="noopener" href="${esc(url)}">فتح موقع رواج</a>
-      <button type="button" onclick="navigator.clipboard.writeText('${esc(url)}');toast('تم نسخ رابط رواج ✓')">نسخ الرابط</button>
+      <a class="btn p" target="_blank" rel="noopener" href="${esc(url)}">${t('brand')}</a>
+      <button type="button" onclick="navigator.clipboard.writeText('${esc(url)}');toast('✓')">نسخ / Copy</button>
     </div>
   `);
 }
 
 export function more() {
-  const curTheme = localStorage.getItem('rawaj_theme') === 'dark' ? 'داكن' : localStorage.getItem('rawaj_theme') === 'light' ? 'فاتح' : 'تلقائي';
+  const lang = getLang();
+  const curTheme = localStorage.getItem('rawaj_theme') === 'dark' ? t('theme_dark') : localStorage.getItem('rawaj_theme') === 'light' ? t('theme_light') : t('theme_auto');
+  const planBadge = S.ADM ? 'Admin' : isPro() ? 'PRO' : 'Basic';
+
   return `
-    <div class="page-head-3d">
-      <div class="row-start">
-        <div class="tile-3d"><img src="assets/ico-pro.jpg" alt=""></div>
-        <div>
-          <h2 style="margin:0">الإعدادات والمزيد</h2>
-          <div class="mut">${S.ADM ? 'وضع إدارة المنصة' : isPro() ? 'الباقة الاحترافية مفعّلة بلا قيود ✦' : 'الباقة الأساسية — ارتقِ لإزالة القيود'}</div>
+    <div class="set-group-title" style="margin-top:2px">${t('set_grp_lang')}</div>
+    <div class="set-group">
+      <div style="padding:13px 14px;border-bottom:1px solid var(--line)">
+        <div class="row-start" style="gap:10px">
+          <span class="set-ico">${ico('globe', 18)}</span>
+          <div>
+            <strong style="font-family:'Cairo','Tajawal',sans-serif;font-size:15px;display:block;line-height:1.25">${t('language_lbl')}</strong>
+            <span class="mut" style="font-size:12px">${t('language_hint')}</span>
+          </div>
+        </div>
+        <div class="lang-switcher">
+          <button type="button" class="${lang === 'ar' ? 'on' : ''}" onclick="setLang('ar')">العربية</button>
+          <button type="button" class="${lang === 'fr' ? 'on' : ''}" onclick="setLang('fr')">Français</button>
+          <button type="button" class="${lang === 'en' ? 'on' : ''}" onclick="setLang('en')">English</button>
         </div>
       </div>
-      ${!isPro() ? '<button class="acc sm" onclick="plans()">ترقية لـ PRO</button>' : ''}
+      ${setRow('moon', t('theme_lbl'), 'cycleTheme();render()', curTheme)}
+      ${setRow('download', t('install_app'), 'installApp()', '', 'acc')}
     </div>
 
-    <div class="menu">
-      ${row('📲 تنزيل التطبيق على الهاتف (أندرويد / آيفون)', 'installApp()', 'تثبيت')}
-      ${row('📦 المنتجات والمخزون والأرباح + وكيل الصور 📸', 'go(2)')}
-      ${row('رابط الموقع: رواج 🌐', 'siteLinkModal()', 'فتح / نسخ')}
-      ${row('مساعد الفواتير الذكي ' + proTag(), 'go(5)')}
-      ${row('وكيل واتساب الذكي ' + proTag(), 'go(8)')}
-      ${row('كاشير البيع السريع ⚡ ' + proTag(), 'quickPOS()')}
-      ${row('دفع جزئي سريع', 'quickPartialPicker()')}
-      ${row('بطاقة الدفع الرقمية (بنكيلي / سداد)', 'paymentCardModal()')}
-      ${row('التقارير والمصروفات ' + proTag(), 'go(7)')}
-      ${row('بيانات المحل وحسابات الدفع', 'bizForm()')}
-      ${row('الباقات والمقارنة', 'plans()', S.ADM ? 'إدارة' : isPro() ? 'احترافية PRO' : 'أساسية · ترقية')}
-      ${row('المظهر (فاتح / داكن)', 'cycleTheme();render()', curTheme)}
-      ${row('نسخ احتياطي للبيانات (JSON) ' + proTag(), 'exportBackup()')}
-      ${S.ADM ? row('حسابات العملاء (التجار)', 'go(4)') + row('إعدادات المنصة ومفتاح الذكاء الاصطناعي', 'settings()') : ''}
-      ${!S.DEMO ? row('تغيير كلمة السر', 'passForm()') : ''}
-      ${row(S.DEMO ? 'الخروج من المعاينة التجريبية' : 'تسجيل الخروج', S.DEMO ? 'exitDemo()' : 'logout()')}
+    <div class="set-group-title">${t('set_grp_tools')}</div>
+    <div class="set-group">
+      ${setRow('box', t('nav_products'), 'go(2)')}
+      ${setRow('bolt', t('quick_pos'), 'quickPOS()', isPro() ? '' : proTag(), 'acc')}
+      ${setRow('card', t('pay_card'), 'paymentCardModal()')}
+      ${setRow('sparkles', t('nav_assistant'), 'go(5)', isPro() ? '' : proTag())}
+      ${setRow('whatsapp', t('nav_whatsapp'), 'go(8)', isPro() ? '' : proTag(), 'ok')}
+      ${setRow('chart', t('nav_reports'), 'go(7)', isPro() ? '' : proTag())}
+    </div>
+
+    <div class="set-group-title">${t('set_grp_account')}</div>
+    <div class="set-group">
+      ${setRow('store', t('shop_info'), 'bizForm()')}
+      ${setRow('star', t('plans_lbl'), 'plans()', `<span class="${isPro() ? 'pro-pill' : 'mut'}">${planBadge}</span>`, 'acc')}
+      ${setRow('backup', t('backup_lbl'), 'exportBackup()', isPro() ? '' : proTag())}
+      ${setRow('link', t('brand'), 'siteLinkModal()')}
+      ${S.ADM ? setRow('shield', t('nav_accounts'), 'go(4)') + setRow('settings', t('admin_panel'), 'settings()') : ''}
+      ${!S.DEMO ? setRow('key', t('change_pass'), 'passForm()') : ''}
+      ${setRow('logout', S.DEMO ? t('exit_demo_lbl') : t('logout_lbl'), S.DEMO ? 'exitDemo()' : 'logout()', '', 'bad')}
     </div>
   `;
 }

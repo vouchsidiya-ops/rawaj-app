@@ -1,15 +1,18 @@
 import { day, ok, fail, toast, PAYK, logoURL } from './utils.js';
+import { t, applyLangToShell } from './i18n.js';
 
 export const S = {
   DEMO: false,
   ADM: false,
-  BIZ: 'رَواج',
+  BIZ: 'رواج',
   PLAN: 'basic',
   SET: { pro_price: '1,500 أوقية / شهر', whatsapp: '22227690914', has_key: false },
   WS: null,
   db: null,
   busy: false,
   tab: 0,
+  prevTab: 0,
+  newInvCfg: null,
   flt: 'all',
   invSort: 'newest',
   invSearch: '',
@@ -220,28 +223,19 @@ export async function deductStockForItems(items) {
   }
 }
 
-let LOGO_HTML = null;
-
 export function brand(reset) {
-  const b1 = document.getElementById('topBrand');
-  const b2 = document.getElementById('sideBrand');
-  for (const b of [b1, b2]) {
+  applyLangToShell();
+  const titleText = t('brand');
+  const subText = t('slogan_short');
+  for (const id of ['topBrand', 'sideBrand']) {
+    const b = document.getElementById(id);
     if (!b) continue;
-    if (!LOGO_HTML) LOGO_HTML = b1.innerHTML;
-    b.innerHTML = LOGO_HTML;
-    if (!reset && (!S.ADM || S.BR)) {
-      const svg = b.querySelector('svg');
-      if (svg) {
-        svg.outerHTML = (S.BR && isPro())
-          ? `<img class="badge" alt="" src="${logoURL(S.BR)}">`
-          : `<span class="badge">${(S.BIZ || 'ر')[0]}</span>`;
-      }
-      const titleEl = b.querySelector('h1, .brand-name');
-      if (titleEl) titleEl.textContent = S.BIZ;
-    }
+    const nameEl = b.querySelector('h1, .brand-name');
+    if (nameEl) nameEl.textContent = titleText;
+    const subEl = b.querySelector('.brand-slogan, .mut');
+    if (subEl) subEl.textContent = subText;
   }
-  const svcLbl = document.getElementById('navSvcLabel');
-  if (svcLbl) svcLbl.textContent = S.ADM ? 'الصفحات' : 'المنتجات والمخزون';
+
   const accBtn = document.getElementById('sideAccBtn');
   if (accBtn) accBtn.hidden = !S.ADM;
 
@@ -249,11 +243,13 @@ export function brand(reset) {
   if (planBadge) {
     if (reset || (!S.WS && !S.DEMO)) {
       planBadge.hidden = true;
-    } else {
+    } else if (S.ADM) {
       planBadge.hidden = false;
-      planBadge.className = isPro() ? 'pro-pill lg' : 'basic-pill';
-      planBadge.textContent = S.ADM ? `إدارة التجار (${S.A.length})` : isPro() ? 'PRO ✦' : 'أساسية · ترقية';
-      planBadge.onclick = () => (S.ADM ? window.go(4) : window.plans());
+      planBadge.className = 'pro-pill lg';
+      planBadge.textContent = `${t('manage_accounts')} (${S.A.length})`;
+      planBadge.onclick = () => window.go(4);
+    } else {
+      planBadge.hidden = true;
     }
   }
 }
@@ -268,13 +264,15 @@ export function updateDemoBanner() {
   b.hidden = false;
   const txt = document.getElementById('demoBannerTxt');
   const sw = document.getElementById('demoPlanSwitch');
+  const ex = document.getElementById('demoExitBtn');
   if (txt) {
-    txt.textContent = S.PLAN === 'pro'
-      ? 'معاينة تفاعلية: الباقة الاحترافية (بلا قيود)'
-      : 'معاينة تفاعلية: الباقة الأساسية (محدودة — جرّب القيود!)';
+    txt.textContent = S.PLAN === 'pro' ? t('demo_pro_banner') : t('demo_basic_banner');
   }
   if (sw) {
-    sw.textContent = S.PLAN === 'pro' ? 'جرّب الباقة الأساسية' : 'جرّب الاحترافية PRO';
+    sw.textContent = S.PLAN === 'pro' ? t('demo_switch_basic') : t('demo_switch_pro');
+  }
+  if (ex) {
+    ex.textContent = t('login_your_acc');
   }
   brand();
 }
@@ -430,53 +428,53 @@ export function enterDemo(startPlan = 'pro') {
   ];
   S.V = [
     {
-      id: 'v1', n: 'RW-101', c: 0, p: 0, desc: 'تصميم هوية بصرية متكاملة',
-      items: [{ id: 'i1', service_id: 'p1', description: 'تصميم هوية بصرية متكاملة', unit_price: 15000 }],
-      t: 15000, due: day(-12), created_at: day(-14), draft: false,
-      pay: [{ id: 'pay1', a: 15000, m: 'bankily', d: day(-10), r: 'BNK-9921' }]
+      id: 'v1', n: 'RW-101', c: 0, p: 0, desc: 'عطر عود فاخر 100مل',
+      items: [{ id: 'i1', service_id: 'p1', description: 'عطر عود فاخر 100مل', unit_price: 15000 }],
+      t: 15000, due: day(-2), created_at: day(-4), draft: false,
+      pay: [{ id: 'pay1', a: 15000, m: 'bankily', d: day(-1), r: 'BNK-9921' }]
     },
     {
-      id: 'v2', n: 'RW-102', c: 1, p: 1, desc: 'إدارة حسابات التواصل (شهري)',
+      id: 'v2', n: 'RW-102', c: 1, p: 1, desc: 'محفظة جلدية رجالية',
       items: [
-        { id: 'i2', service_id: 'p2', description: 'إدارة حسابات التواصل (شهري)', unit_price: 8000 },
-        { id: 'i3', service_id: 'p3', description: 'إعلان ممول وحملة إطلاق', unit_price: 4500 }
+        { id: 'i2', service_id: 'p2', description: 'محفظة جلدية رجالية', unit_price: 8000 },
+        { id: 'i3', service_id: 'p3', description: 'ساعة مكتب نحاسية أنيقة', unit_price: 4500 }
       ],
       t: 12500, due: day(-3), created_at: day(-10), draft: false,
       pay: [{ id: 'pay2', a: 6000, m: 'sedad', d: day(-5), r: 'SD-4410' }]
     },
     {
-      id: 'v3', n: 'RW-103', c: 2, p: 3, desc: 'تصوير منتجات احترافي',
-      items: [{ id: 'i4', service_id: 'p4', description: 'تصوير منتجات احترافي', unit_price: 6000 }],
+      id: 'v3', n: 'RW-103', c: 2, p: 3, desc: 'طقم هدايا فاخر (بوكس)',
+      items: [{ id: 'i4', service_id: 'p4', description: 'طقم هدايا فاخر (بوكس)', unit_price: 6000 }],
       t: 6000, due: day(4), created_at: day(-2), draft: false,
       pay: []
     },
     {
-      id: 'v4', n: 'RW-104', c: 4, p: 4, desc: 'طباعة كروت وبانرات محل',
+      id: 'v4', n: 'RW-104', c: 4, p: 4, desc: 'دفتر ملاحظات جلدي وقلم',
       items: [
-        { id: 'i5', service_id: 'p5', description: 'طباعة كروت وبانرات محل', unit_price: 3500 },
-        { id: 'i6', service_id: 'p3', description: 'إعلان ممول وحملة إطلاق', unit_price: 4500 }
+        { id: 'i5', service_id: 'p5', description: 'دفتر ملاحظات جلدي وقلم', unit_price: 3500 },
+        { id: 'i6', service_id: 'p3', description: 'ساعة مكتب نحاسية أنيقة', unit_price: 4500 }
       ],
       t: 8000, due: day(2), created_at: day(-1), draft: false,
       pay: [{ id: 'pay3', a: 4000, m: 'masrvi', d: day(-1), r: 'MSR-210' }]
     },
     {
-      id: 'v5', n: 'RW-105', c: 3, p: 1, desc: 'إدارة حسابات التواصل (شهري)',
-      items: [{ id: 'i7', service_id: 'p2', description: 'إدارة حسابات التواصل (شهري)', unit_price: 8000 }],
+      id: 'v5', n: 'RW-105', c: 3, p: 1, desc: 'محفظة جلدية رجالية',
+      items: [{ id: 'i7', service_id: 'p2', description: 'محفظة جلدية رجالية', unit_price: 8000 }],
       t: 8000, due: day(10), created_at: day(0), draft: true,
       pay: []
     }
   ];
   S.EX = [
-    { id: 'e1', title: '[إيجار] إيجار المكتب الشهري', amount: 4500, spent_on: day(-8) },
-    { id: 'e2', title: '[إنترنت وفواتير] اشتراك الألياف البصرية', amount: 1200, spent_on: day(-4) },
-    { id: 'e3', title: '[تسويق] إعلانات ممولة للمكتب', amount: 1800, spent_on: day(-2) },
-    { id: 'e4', title: '[مشتريات] مستلزمات طباعة وأوراق', amount: 950, spent_on: day(-1) }
+    { id: 'e1', title: '[إيجار] إيجار المحل الشهري', amount: 4500, spent_on: day(-8) },
+    { id: 'e2', title: '[إنترنت وفواتير] فاتورة الكهرباء والإنترنت', amount: 1200, spent_on: day(-4) },
+    { id: 'e3', title: '[مشتريات] تغليف وأكياس هدايا للمحل', amount: 1800, spent_on: day(-2) },
+    { id: 'e4', title: '[مشتريات] مستلزمات فواتير وطباعة', amount: 950, spent_on: day(-1) }
   ];
   S.CHAT = [
     { role: 'user', content: 'لخّص لي وضع الفواتير والديون' },
     {
       role: 'assistant',
-      content: 'ملخص سريع لفواتير **استوديو الشنقيطي**:\n• إجمالي الفواتير: **5** (تشمل فاتورة متأخرة ومسودة).\n• المتبقي للتحصيل: **16,500 أوقية**.\nاضغط «رتّب الآن» لترتيب الفواتير حسب الأولوية.',
+      content: 'ملخص سريع لفواتير **متجر الشنقيطي**:\n• إجمالي الفواتير: **5** (تشمل فاتورة متأخرة ومسودة).\n• المتبقي للتحصيل: **16,500 أوقية**.\nاضغط «رتّب الآن» لترتيب الفواتير حسب الأولوية.',
       actions: [{ type: 'sort_invoices', by: 'status' }, { type: 'filter', status: 'overdue' }]
     }
   ];
@@ -502,13 +500,13 @@ export function enterDemo(startPlan = 'pro') {
     admin_enabled: true,
     shop_enabled: true,
     auto_issue: false,
-    greeting: 'مرحبًا بك في استوديو الشنقيطي! التوصيل والتسليم متاح داخل نواكشوط.',
+    greeting: 'مرحبًا بك في متجر الشنقيطي! التوصيل والتسليم متاح داخل نواكشوط.',
     trial_used: 0,
     monthly_used: startPlan === 'basic' ? 0 : 4,
     monthly_limit: 40,
     messages: [
-      { direction: 'out', body: 'أهلًا بك في استوديو الشنقيطي! خدمة تصوير المنتجات الاحترافي سعرها 6,000 أوقية. هل ترغب بتأكيد الطلب؟', customer_name: 'سيدي', created_at: new Date().toISOString() },
-      { direction: 'in', body: 'السلام عليكم، بكم تصوير المنتجات؟', customer_name: 'سيدي', created_at: new Date().toISOString() }
+      { direction: 'out', body: 'أهلًا بك في متجر الشنقيطي! طقم الهدايا الفاخر سعره 6,000 أوقية. هل ترغب بتأكيد الطلب؟', customer_name: 'سيدي', created_at: new Date().toISOString() },
+      { direction: 'in', body: 'السلام عليكم، بكم طقم الهدايا الفاخر؟', customer_name: 'سيدي', created_at: new Date().toISOString() }
     ]
   };
   document.getElementById('sidebar').hidden = false;

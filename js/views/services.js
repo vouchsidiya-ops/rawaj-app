@@ -149,41 +149,41 @@ function productsListView(stats) {
           const imgSrc = p.photo || 'assets/ico-services.jpg';
 
           return `
-            <div class="card item prod-card">
-              <div class="row" style="align-items:flex-start;gap:10px">
-                <div class="row-start" style="align-items:flex-start;flex:1;min-width:0">
-                  <div class="prod-thumb"><img src="${esc(imgSrc)}" alt="${esc(p.name)}"></div>
-                  <div style="min-width:0;flex:1">
-                    <strong style="font-size:16.5px;display:block">${esc(p.name)}</strong>
-                    <div class="mut">${p.cat ? esc(p.cat) + ' · ' : ''}مُباع: ${Number(p.soldQty || 0)}</div>
-                  </div>
+            <div class="fin-card prod-card">
+              <div class="fin-row" onclick="itemForm(${i})">
+                <div class="prod-thumb"><img src="${esc(imgSrc)}" alt="${esc(p.name)}"></div>
+                <div class="fin-body">
+                  <strong class="fin-title">${esc(p.name)}</strong>
+                  <div class="fin-sub">${p.cat ? esc(p.cat) + ' · ' : ''}مُباع: ${Number(p.soldQty || 0)}</div>
                 </div>
-                <span class="tag ${stockCls}">${stockLbl}</span>
+                <div class="fin-end">
+                  <strong class="fin-amt"><bdi>${f(price)}</bdi></strong>
+                  <div style="margin-top:3px"><span class="tag ${stockCls}">${stockLbl}</span></div>
+                </div>
               </div>
 
               <div class="prod-metrics mt-1">
                 <div class="prod-metric">
                   <span>الصافي (التكلفة)</span>
-                  <strong>${cost > 0 ? f(cost) : '—'}</strong>
-                </div>
-                <div class="prod-metric">
-                  <span>سعر البيع</span>
-                  <strong style="color:var(--pri)">${f(price)}</strong>
+                  <strong><bdi>${cost > 0 ? f(cost) : '—'}</bdi></strong>
                 </div>
                 <div class="prod-metric">
                   <span>الربح / قطعة</span>
-                  <strong class="${unitProfit >= 0 ? 'paid' : 'overdue'}">${unitProfit >= 0 ? '+' : ''}${f(unitProfit)}${cost > 0 ? ` (${margin}%)` : ''}</strong>
+                  <strong class="${unitProfit >= 0 ? 'paid' : 'overdue'}"><bdi>${unitProfit >= 0 ? '+' : ''}${f(unitProfit)}</bdi>${cost > 0 ? ` (${margin}%)` : ''}</strong>
+                </div>
+                <div class="prod-metric">
+                  <span>ربح الكمية</span>
+                  <strong class="${stockProfit >= 0 ? 'paid' : 'overdue'}"><bdi>${f(stockProfit)}</bdi></strong>
                 </div>
               </div>
 
-              <div class="row mt-2" style="padding-top:8px;border-top:1px solid var(--line)">
-                <div class="mut" style="font-size:12.5px">ربح الكمية: <strong class="${stockProfit >= 0 ? 'paid' : 'overdue'}">${f(stockProfit)}</strong></div>
-                <div class="row-start" style="gap:6px">
+              <div class="fin-foot">
+                <span class="fin-foot-meta">المخزون الحالي</span>
+                <div class="fin-foot-btns">
                   <button type="button" class="sm" aria-label="إنقاص الكمية" onclick="stepProdQty(${i},-1)">−</button>
                   <strong style="min-width:24px;text-align:center">${qty}</strong>
                   <button type="button" class="sm p" aria-label="زيادة الكمية" onclick="stepProdQty(${i},1)">+</button>
-                  <button type="button" class="sm" onclick="itemForm(${i})">تعديل</button>
-                  <button type="button" class="sm danger" onclick="delService(${i},this)">حذف</button>
+                  <button type="button" class="icon-pill-btn" onclick="itemForm(${i})" aria-label="تعديل" title="تعديل وحذف">⋯</button>
                 </div>
               </div>
             </div>
@@ -856,8 +856,8 @@ export function itemForm(i) {
   const isNew = i === undefined || i === null || i < 0;
   if (isNew && !canAddService()) {
     return showUpgrade(
-      `وصلت للحد الأقصى للمنتجات (${LIMITS.services} منتجات)`,
-      'الباقة الأساسية تسمح بحفظ 6 منتجات فقط. ارتقِ إلى الباقة الاحترافية لمخزون غير محدود مع الكاشير ووكيل المنتجات الذكي!'
+      `وصلت للحد الأقصى للمنتجات (${LIMITS.services} منتج)`,
+      `الباقة الأساسية تسمح بحفظ ${LIMITS.services} منتج. ارتقِ إلى الباقة الاحترافية لمخزون غير محدود مع الكاشير ووكيل المنتجات الذكي!`
     );
   }
   const p = S.P[i] || { name: '', price: '', cost: '', qty: 1, minQty: 3, cat: '', photo: '' };
@@ -883,7 +883,7 @@ export function itemForm(i) {
       </div>
       <div class="grid" style="margin-top:0">
         <label>السعر الصافي (التكلفة) <input name="cost" type="number" min="0" step="0.01" required value="${p.cost ?? 0}" oninput="updateProdProfitPreview()"></label>
-        <label>سعر البيع للزبون <input name="price" type="number" min="0" step="0.01" required value="${p.price}" oninput="updateProdProfitPreview()"></label>
+        <label>سعر البيع للعميل <input name="price" type="number" min="0" step="0.01" required value="${p.price}" oninput="updateProdProfitPreview()"></label>
       </div>
       <label>تنبيه نفاد المخزون عند أقل من <input name="minQty" type="number" min="0" step="1" value="${p.minQty ?? 3}"></label>
 

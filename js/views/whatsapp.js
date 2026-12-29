@@ -589,14 +589,16 @@ export function whatsappView() {
             </div>
           ` : `
             ${!isLiveServer && waCfg.server_checked ? `
-              <div class="server-box">
-                <strong>ربط خادم واتساب</strong>
-                <p class="mut" style="margin:4px 0 8px">الصق رابط خادم رَواج هنا ليعمل رمز QR الحي:</p>
-                <form onsubmit="saveApiServer(event)" class="row" style="gap:6px;flex-wrap:nowrap">
-                  <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app.onrender.com" style="flex:1;min-width:0;min-height:40px">
-                  <button class="p sm">حفظ</button>
-                </form>
-              </div>
+              <details class="extra-opts" style="margin-bottom:10px;text-align:start">
+                <summary>إعدادات متقدمة: رابط خادم رَواج</summary>
+                <div class="server-box" style="margin-top:8px">
+                  <p class="mut" style="margin:0 0 8px">الصق رابط خادم رَواج هنا ليعمل رمز QR الحي:</p>
+                  <form onsubmit="saveApiServer(event)" class="row" style="gap:6px;flex-wrap:nowrap">
+                    <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app.onrender.com" style="flex:1;min-width:0;min-height:40px">
+                    <button class="p sm">حفظ</button>
+                  </form>
+                </div>
+              </details>
             ` : ''}
 
             <ol class="qr-steps">

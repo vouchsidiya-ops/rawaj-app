@@ -2,128 +2,131 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <title>رَواج — الفواتير والتحصيل ومساعد الفواتير الذكي</title>
-  <meta name="description" content="منصة رَواج لإدارة الفواتير والتحصيل والعملاء والمصروفات مع مساعد ذكاء اصطناعي لترتيب الفواتير ووكيل واتساب في موريتانيا.">
+  <title>رواج — محلك كامل في جيبك</title>
+  <meta name="description" content="رواج... محلك كامل في جيبك. تطبيق الفواتير والتحصيل وإدارة العملاء والديون والمخزون في موريتانيا.">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="رواج">
-  <meta name="theme-color" content="#0b3a46">
+  <meta name="theme-color" content="#0B3A46">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=Tajawal:wght@400;500;700;800&display=swap">
   <link rel="stylesheet" href="css/styles.css">
   <script>
     (function() {
-      const t = localStorage.getItem('rawaj_theme');
+      var t = localStorage.getItem('rawaj_theme');
       if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      var l = localStorage.getItem('rawaj_lang') || 'ar';
+      if (l !== 'ar' && l !== 'fr' && l !== 'en') l = 'ar';
+      document.documentElement.lang = l;
+      document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr';
     })();
   </script>
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar" hidden>
-      <div class="brand" id="sideBrand">
-        <svg viewBox="0 0 100 100" width="44" height="44" aria-hidden="true">
-          <rect width="100" height="100" rx="24" fill="#0b3a46"/>
-          <g fill="#f5a623">
-            <rect x="64" y="52" width="14" height="28" rx="7"/>
-            <rect x="43" y="38" width="14" height="42" rx="7"/>
-            <rect x="22" y="23" width="14" height="57" rx="7"/>
-          </g>
-          <circle cx="71" cy="31" r="9" fill="#f7f4ee"/>
-        </svg>
+      <div class="side-brand-box" id="sideBrand">
+        <img class="brand-mark-img" src="assets/rawaj-mark.png" alt="رواج">
         <div>
-          <span class="brand-name">رَواج</span>
-          <div class="mut">الفواتير والتحصيل</div>
+          <span class="brand-name">رواج</span>
+          <div class="brand-slogan">محلك كامل في جيبك</div>
         </div>
       </div>
 
       <nav class="side-nav" id="sideNav" aria-label="القائمة الرئيسية">
         <button data-t="0" onclick="go(0)">
           <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>
-          <span>الرئيسية</span>
+          <span data-i18n="nav_home">الرئيسية</span>
         </button>
         <button data-t="1" onclick="go(1)">
           <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>
-          <span>الفواتير</span>
+          <span data-i18n="nav_invoices">الفواتير</span>
         </button>
         <button data-t="3" onclick="go(3)">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-9 15-9 16 0"/></svg>
-          <span>العملاء</span>
-        </button>
-        <button data-t="2" onclick="go(2)">
-          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M9 4v16"/></svg>
-          <span id="navSvcLabel">المنتجات والمخزون</span>
+          <span data-i18n="nav_clients">العملاء</span>
         </button>
         <button data-t="7" onclick="go(7)">
           <svg viewBox="0 0 24 24"><path d="M4 19h16M7 15v-4M12 15V7M17 15v-6"/></svg>
-          <span>التقارير والمصروفات</span>
+          <span data-i18n="nav_reports">التقارير</span>
+        </button>
+        <button data-t="2" onclick="go(2)">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M9 4v16"/></svg>
+          <span id="navSvcLabel" data-i18n="nav_products">المنتجات والمخزون</span>
         </button>
         <button data-t="5" onclick="go(5)">
           <svg viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></svg>
-          <span>مساعد الفواتير</span>
+          <span data-i18n="nav_assistant">مساعد الفواتير</span>
         </button>
         <button data-t="8" onclick="go(8)">
           <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-          <span>وكيل واتساب</span>
+          <span data-i18n="nav_whatsapp">وكيل واتساب</span>
         </button>
         <button data-t="4" id="sideAccBtn" onclick="go(4)" hidden>
           <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <span>حسابات العملاء</span>
+          <span data-i18n="nav_accounts">حسابات العملاء</span>
         </button>
         <button data-t="6" onclick="go(6)">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          <span>الإعدادات والمزيد</span>
+          <span data-i18n="nav_settings">الإعدادات</span>
         </button>
       </nav>
 
       <div class="side-footer">
-        <button class="p" onclick="go(1);newForm()">+ فاتورة جديدة</button>
+        <button class="acc" style="width:100%" onclick="newForm()" data-i18n="new_invoice">فاتورة جديدة</button>
       </div>
     </aside>
 
     <div class="main-wrap">
       <header class="topbar" id="topbar">
-        <div class="brand mobile-brand" id="topBrand">
-          <svg viewBox="0 0 100 100" width="42" height="42" aria-hidden="true">
-            <rect width="100" height="100" rx="24" fill="#0b3a46"/>
-            <g fill="#f5a623">
-              <rect x="64" y="52" width="14" height="28" rx="7"/>
-              <rect x="43" y="38" width="14" height="42" rx="7"/>
-              <rect x="22" y="23" width="14" height="57" rx="7"/>
-            </g>
-            <circle cx="71" cy="31" r="9" fill="#f7f4ee"/>
-          </svg>
-          <div>
-            <h1>رَواج</h1>
-            <span class="mut">الفواتير والتحصيل</span>
+        <div class="topbar-start">
+          <button type="button" class="hdr-icon-btn" id="hdrBackBtn" onclick="goBack()" hidden aria-label="رجوع">
+            <svg class="dir-flip" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+          </button>
+
+          <div class="brand" id="topBrand" onclick="if(S.WS||S.DEMO)go(0)">
+            <img class="brand-mark-img" src="assets/rawaj-mark.png" alt="رواج">
+            <div>
+              <h1>رواج</h1>
+              <span class="brand-slogan">محلك كامل في جيبك</span>
+            </div>
+          </div>
+
+          <div class="hdr-page-title" id="topPageTitle" hidden>
+            <strong id="pageHeading">الفواتير</strong>
           </div>
         </div>
 
-        <div class="row-start" id="topPageTitle" style="display:none">
-          <strong id="pageHeading" style="font-size:17px">الرئيسية</strong>
-        </div>
-
-        <div class="row-start">
-          <button type="button" id="installAppBtn" class="sm acc" onclick="installApp()" hidden>📲 تثبيت</button>
-          <button type="button" id="planPillTop" class="basic-pill" onclick="plans()" hidden>أساسية · ترقية</button>
-          <button class="icon-btn" id="themeBtn" onclick="cycleTheme()" title="تبديل المظهر" aria-label="تبديل المظهر">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <div class="topbar-end">
+          <button type="button" id="installAppBtn" class="sm acc" onclick="installApp()" hidden>📲</button>
+          <button type="button" id="planPillTop" class="pro-pill" onclick="go(4)" hidden>إدارة التجار</button>
+          <div class="hdr-lang-pills" id="landingLangPills" hidden>
+            <button type="button" data-lang-btn="ar" onclick="setLang('ar')">عربي</button>
+            <button type="button" data-lang-btn="fr" onclick="setLang('fr')">FR</button>
+            <button type="button" data-lang-btn="en" onclick="setLang('en')">EN</button>
+          </div>
+          <button type="button" class="hdr-icon-btn" id="bellBtn" onclick="openNotifications()" hidden title="التنبيهات" aria-label="التنبيهات">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="bell-dot" id="bellDot" hidden></span>
           </button>
-          <button class="p sm" id="quickInvBtn" onclick="go(1);newForm()" hidden>+ فاتورة</button>
+          <button type="button" class="hdr-icon-btn" id="settingsHdrBtn" onclick="go(6)" hidden title="الإعدادات" aria-label="الإعدادات">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <button type="button" class="acc sm" id="quickInvBtn" onclick="newForm()" hidden data-i18n="new_invoice">فاتورة جديدة</button>
         </div>
       </header>
 
       <main>
         <div id="demoBanner" class="demo-banner" hidden>
-          <span id="demoBannerTxt">معاينة تفاعلية</span>
+          <span id="demoBannerTxt">معاينة تجريبية</span>
           <div class="row-start">
-            <button class="sm acc" id="demoPlanSwitch" onclick="toggleDemoPlan()">جرّب الباقة الأساسية</button>
-            <button class="sm" onclick="exitDemo()">دخول لحسابك</button>
+            <button class="sm acc" id="demoPlanSwitch" onclick="toggleDemoPlan()">جرّب الأساسية</button>
+            <button class="sm" id="demoExitBtn" onclick="exitDemo()">دخول لحسابك</button>
           </div>
         </div>
         <div id="view"></div>
@@ -132,11 +135,22 @@
   </div>
 
   <nav class="mobile-nav" id="nav" hidden aria-label="التنقل السفلي">
-    <button id="t0" data-t="0" onclick="go(0)"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>الرئيسية</button>
-    <button id="t1" data-t="1" onclick="go(1)"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>الفواتير</button>
-    <button id="t5" data-t="5" class="ai" onclick="go(5)"><span><svg viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></svg></span>المساعد</button>
-    <button id="t3" data-t="3" onclick="go(3)"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-9 15-9 16 0"/></svg>العملاء</button>
-    <button id="t6" data-t="6" onclick="go(6)"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>المزيد</button>
+    <button id="t0" data-t="0" onclick="go(0)">
+      <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>
+      <span class="nav-lbl">الرئيسية</span>
+    </button>
+    <button id="t1" data-t="1" onclick="go(1)">
+      <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>
+      <span class="nav-lbl">الفواتير</span>
+    </button>
+    <button id="t3" data-t="3" onclick="go(3)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-9 15-9 16 0"/></svg>
+      <span class="nav-lbl">العملاء</span>
+    </button>
+    <button id="t7" data-t="7" onclick="go(7)">
+      <svg viewBox="0 0 24 24"><path d="M4 19h16M7 15v-4M12 15V7M17 15v-6"/></svg>
+      <span class="nav-lbl">التقارير</span>
+    </button>
   </nav>
 
   <dialog id="dlg"></dialog>

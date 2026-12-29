@@ -1,6 +1,7 @@
-import { S, isPro, clientName, clientWa, rem, st, payLines, getGoal } from '../state.js';
-import { esc, f, day, ym, wa, sum } from '../utils.js';
-import { planUsageCard, proTag } from '../plans.js';
+import { S, isPro, clientName, clientWa, rem, st, due, payLines } from '../state.js';
+import { esc, f, day, ym, wa, sum, open_ } from '../utils.js';
+import { t, getLang, payMethodLabel } from '../i18n.js';
+import { ico } from '../icons.js';
 import { invCard } from './invoices.js';
 import { pendingWaAlertHTML } from './whatsapp.js';
 
@@ -9,90 +10,210 @@ function daysOverdue(dueStr) {
   return Math.max(1, diff);
 }
 
+function clientWord(n) {
+  const lang = getLang();
+  if (lang === 'ar') return (n === 1 || n >= 11) ? t('client_singular') : t('clients_plural');
+  return n === 1 ? t('client_singular') : t('clients_plural');
+}
+
+export function calcDailyCashbox(targetDate = day(0)) {
+  const live = S.V.filter(v => !v.draft);
+  const todayPays = live.flatMap(v => v.pay).filter(p => String(p.d || '').startsWith(targetDate));
+  const cash = sum(todayPays.filter(p => p.m === 'cash').map(p => p.a));
+  const bankily = sum(todayPays.filter(p => p.m === 'bankily').map(p => p.a));
+  const sedad = sum(todayPays.filter(p => p.m === 'sedad').map(p => p.a));
+  const masrvi = sum(todayPays.filter(p => p.m === 'masrvi').map(p => p.a));
+  const totalIn = sum(todayPays.map(p => p.a));
+  const todayExp = sum((S.EX || []).filter(x => String(x.spent_on || '').startsWith(targetDate)).map(x => Number(x.amount || 0)));
+  const net = totalIn - todayExp;
+  return { date: targetDate, cash, bankily, sedad, masrvi, totalIn, todayExp, net, count: todayPays.length };
+}
+
+export function dailyCashboxCardHTML(showExpBtn = false) {
+  const cb = calcDailyCashbox();
+  const waText = [
+    `${t('daily_cashbox')} — ${S.BIZ} (${cb.date})`,
+    `• ${t('today_cash')}: ${f(cb.cash)}`,
+    `• Bankily: ${f(cb.bankily)}`,
+    `• Sedad: ${f(cb.sedad)}`,
+    `• Masrvi: ${f(cb.masrvi)}`,
+    ...(cb.todayExp > 0 ? [`• ${t('expenses_lbl')}: -${f(cb.todayExp)}`] : []),
+    `${t('daily_net')}: ${f(cb.net)}`
+  ].join('\n');
+
+  return `
+    <div class="cashbox-card">
+      <div class="row">
+        <div class="row-start" style="gap:8px">
+          <span class="set-ico acc">${ico('wallet', 18)}</span>
+          <div>
+            <strong style="font-family:'Cairo','Tajawal',sans-serif;font-size:15px;display:block;line-height:1.2">${t('daily_cashbox')}</strong>
+            <span class="mut" style="font-size:12px">${cb.date}</span>
+          </div>
+        </div>
+        <div style="text-align:end">
+          <small class="mut" style="display:block;font-size:11px">${t('daily_net')}</small>
+          <strong class="fin-amt" style="color:${cb.net < 0 ? 'var(--bad)' : 'var(--pri)'}"><bdi>${f(cb.net)}</bdi></strong>
+        </div>
+      </div>
+
+      <div class="cashbox-grid">
+        <div class="cashbox-cell">
+          <small>${t('today_cash')}</small>
+          <span class="cashbox-val"><bdi>${f(cb.cash)}</bdi></span>
+        </div>
+        <div class="cashbox-cell">
+          <small>Bankily</small>
+          <span class="cashbox-val"><bdi>${f(cb.bankily)}</bdi></span>
+        </div>
+        <div class="cashbox-cell">
+          <small>Sedad</small>
+          <span class="cashbox-val"><bdi>${f(cb.sedad)}</bdi></span>
+        </div>
+        <div class="cashbox-cell">
+          <small>Masrvi</small>
+          <span class="cashbox-val"><bdi>${f(cb.masrvi)}</bdi></span>
+        </div>
+      </div>
+
+      <div class="fin-foot">
+        <span class="fin-foot-meta">
+          ${cb.todayExp > 0 ? `${t('expenses_lbl')}: <strong class="overdue">-${f(cb.todayExp)}</strong>` : `${t('collected_lbl')}: <strong style="color:var(--ink)">${f(cb.totalIn)}</strong>`}
+        </span>
+        <div class="fin-foot-btns">
+          ${showExpBtn ? `<button type="button" class="sm" onclick="expForm()">${t('new_expense')}</button>` : ''}
+          <a class="btn sm p" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waText)}">
+            ${ico('whatsapp', 15)}
+            <span>${t('share_today_wa')}</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function onbSkipKey() {
+  return `rawaj_onb_skip_${S.WS || 'demo'}`;
+}
+
+export function dismissOnboarding() {
+  try { localStorage.setItem(onbSkipKey(), '1'); } catch (_) {}
+  window.render();
+}
+
+function onboardingCardHTML() {
+  if (S.DEMO || S.ADM) return '';
+  try { if (localStorage.getItem(onbSkipKey()) === '1') return ''; } catch (_) {}
+  const step1 = payLines().length > 0;
+  const step2 = S.C.length > 0;
+  const step3 = S.V.length > 0;
+  const doneCount = [step1, step2, step3].filter(Boolean).length;
+  if (doneCount === 3) return '';
+  const pct = Math.round((doneCount / 3) * 100);
+
+  return `
+    <div class="onb-card">
+      <div class="row">
+        <div>
+          <strong style="font-family:'Cairo','Tajawal',sans-serif;font-size:15.5px">${t('quick_start_title')}</strong>
+          <span class="mut" style="font-size:12px;margin-inline-start:6px">${doneCount}/3</span>
+        </div>
+        <button type="button" class="link-btn" style="font-size:12.5px" onclick="dismissOnboarding()">${t('quick_start_skip')}</button>
+      </div>
+      <div class="onb-bar"><i style="width:${pct}%"></i></div>
+      <button type="button" class="onb-step ${step1 ? 'done' : ''}" onclick="bizForm()">
+        <span class="row-start" style="gap:9px">
+          <span class="onb-num">${step1 ? '✓' : '1'}</span>
+          <span>${t('step_add_pay')}</span>
+        </span>
+        ${ico('chevron', 16)}
+      </button>
+      <button type="button" class="onb-step ${step2 ? 'done' : ''}" onclick="clientForm()">
+        <span class="row-start" style="gap:9px">
+          <span class="onb-num">${step2 ? '✓' : '2'}</span>
+          <span>${t('step_add_client')}</span>
+        </span>
+        ${ico('chevron', 16)}
+      </button>
+      <button type="button" class="onb-step ${step3 ? 'done' : ''}" onclick="newForm()">
+        <span class="row-start" style="gap:9px">
+          <span class="onb-num">${step3 ? '✓' : '3'}</span>
+          <span>${t('step_first_inv')}</span>
+        </span>
+        ${ico('chevron', 16)}
+      </button>
+    </div>
+  `;
+}
+
+export function openNotifications() {
+  const overdueList = S.V.filter(v => !v.draft && st(v) === 'overdue');
+  const pendingDrafts = S.V.filter(v => v.draft);
+  open_(`
+    <h2>${t('notifications')}</h2>
+    ${!overdueList.length && !pendingDrafts.length ? `
+      <p class="paid" style="margin:12px 0">${t('no_notifications')}</p>
+    ` : ''}
+    ${overdueList.length ? `
+      <p class="overdue" style="font-weight:800;margin:8px 0 6px">${t('overdue_alert_title')} (${overdueList.length})</p>
+      ${overdueList.map(v => `
+        <div class="fin-card" style="padding:11px 13px">
+          <div class="fin-row" onclick="show('${esc(v.n)}')">
+            <div class="fin-body">
+              <strong class="fin-title">${esc(clientName(v.c))}</strong>
+              <div class="fin-sub">${esc(v.n)} · <span class="overdue">${t('status_overdue')} (${daysOverdue(v.due)}d)</span></div>
+            </div>
+            <strong class="overdue fin-amt"><bdi>${f(rem(v))}</bdi></strong>
+          </div>
+          <div class="fin-foot">
+            <span class="fin-foot-meta">${v.due}</span>
+            <div class="fin-foot-btns">
+              <button class="sm acc" onclick="payForm('${esc(v.n)}','partial')">${t('btn_collect')}</button>
+              <button class="sm" onclick="show('${esc(v.n)}')">${t('btn_preview')}</button>
+            </div>
+          </div>
+        </div>
+      `).join('')}
+    ` : ''}
+    ${pendingDrafts.length ? `
+      <p style="font-weight:800;margin:12px 0 6px">${t('status_draft')} (${pendingDrafts.length})</p>
+      ${pendingDrafts.map(v => `
+        <div class="fin-card" style="padding:11px 13px">
+          <div class="fin-row" onclick="show('${esc(v.n)}')">
+            <div class="fin-body">
+              <strong class="fin-title">${esc(clientName(v.c))}</strong>
+              <div class="fin-sub">${esc(v.n)} · <bdi>${f(v.t)}</bdi></div>
+            </div>
+            <button class="sm p" onclick="show('${esc(v.n)}')">${t('btn_preview')}</button>
+          </div>
+        </div>
+      `).join('')}
+    ` : ''}
+  `);
+}
+
 export function lateList() {
   const l = S.V.filter(v => !v.draft && st(v) === 'overdue');
   if (!l.length) return '';
   return `
-    <h2>متأخرة عن الموعد (${l.length})</h2>
+    <h2>${t('overdue_alert_title')} (${l.length})</h2>
     <div class="card">
       ${l.map(v => `
         <div class="row" style="padding:9px 0;border-bottom:1px solid var(--line)">
-          <div>
+          <div style="min-width:0;flex:1">
             <strong>${esc(clientName(v.c))}</strong>
-            <div class="mut">${esc(v.n)} · <span class="overdue">متأخر ${daysOverdue(v.due)} يوم</span></div>
+            <div class="mut">${esc(v.n)} · <span class="overdue">${t('status_overdue')} (${daysOverdue(v.due)}d)</span></div>
           </div>
-          <div class="row-start">
-            <span class="overdue" style="font-weight:800">${f(rem(v))}</span>
-            <button class="sm acc" onclick="payForm('${v.n}','partial')">دفع جزئي</button>
+          <div class="row-start" style="flex-shrink:0">
+            <span class="overdue" style="font-weight:800"><bdi>${f(rem(v))}</bdi></span>
+            <button class="sm acc" onclick="payForm('${esc(v.n)}','partial')">${t('btn_collect')}</button>
             <a class="btn sm" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), [
-              `السلام عليكم ${clientName(v.c)}، تذكير ودي من ${S.BIZ}: المتبقي من الفاتورة ${v.n} هو ${f(rem(v))} وقد حل موعده في ${v.due}.`,
+              `السلام عليكم ${clientName(v.c)}، إشعار آلي لطيف من نظام ${S.BIZ}: المتبقي من الفاتورة ${v.n} هو ${f(rem(v))} وقد حل موعده في ${v.due}.`,
               ...payLines()
-            ].join('\n')))}">تذكير</a>
+            ].join('\n')))}">${t('btn_wa_msgs')}</a>
           </div>
         </div>
       `).join('')}
-    </div>
-  `;
-}
-
-function goalCard(monthInc) {
-  const goal = getGoal();
-  if (!goal) {
-    return `
-      <div class="card mt-2">
-        <div class="row">
-          <div>
-            <strong>🎯 حدد هدفك الشهري</strong>
-            <div class="mut">تابع تقدم تحصيلك يوميًا نحو هدف هذا الشهر</div>
-          </div>
-          <button class="sm p" onclick="goalForm()">تحديد الهدف</button>
-        </div>
-      </div>
-    `;
-  }
-  const pct = Math.min(100, Math.round((monthInc / goal) * 100));
-  const left = Math.max(0, goal - monthInc);
-  const now = new Date();
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const daysLeft = Math.max(1, daysInMonth - now.getDate() + 1);
-  const perDay = Math.ceil(left / daysLeft);
-
-  return `
-    <div class="card mt-2">
-      <div class="row">
-        <div>
-          <strong>🎯 هدف المبيعات الشهري</strong>
-          <div class="mut">${left > 0 ? `تبقى ${f(left)} (≈ ${f(perDay)} يوميًا)` : 'مبارك! حققت هدف الشهر بالكامل 🎉'}</div>
-        </div>
-        <button class="sm" onclick="goalForm()">${f(goal)} ✎</button>
-      </div>
-      <div class="bar-wrap" style="margin-bottom:0">
-        <div class="bar"><i style="width:${pct}%"></i></div>
-        <span class="bar-pct">${pct}%</span>
-      </div>
-    </div>
-  `;
-}
-
-function checklist() {
-  if (S.ADM) return '';
-  const steps = [
-    ['أضف حسابات بنكيلي / سداد', payLines().length, 'bizForm()'],
-    ['أضف أول عميل', S.C.length, 'go(3);clientForm()'],
-    ['أضف خدمة أو منتج', S.P.length, 'go(2);itemForm()'],
-    ['أنشئ أول فاتورة', S.V.length, 'go(1);newForm()'],
-    ...(isPro() ? [['جرّب مساعد الفواتير الذكي', S.CHAT.length > 0, 'go(5)']] : [])
-  ];
-  const done = steps.filter(x => x[1]).length;
-  if (done === steps.length) return '';
-  return `
-    <div class="card mt-2">
-      <div class="row">
-        <b>تجهيز متجرك (${done}/${steps.length})</b>
-        <span class="mut">${Math.round((done / steps.length) * 100)}%</span>
-      </div>
-      <progress class="mt-1" max="${steps.length}" value="${done}"></progress>
-      ${steps.filter(x => !x[1]).slice(0, 2).map(x => `<button class="step" onclick="${x[2]}"><span>${x[0]}</span><span>‹</span></button>`).join('')}
     </div>
   `;
 }
@@ -103,18 +224,21 @@ function adminQuickCard() {
   const proC = S.A.filter(a => a.plan === 'pro').length;
   const newC = S.A.filter(a => a.transfer_accounts?._signup_source === 'self' || (Date.now() - Date.parse(a.created_at || 0)) < 72 * 3600 * 1000).length;
   return `
-    <div class="card mt-2" style="border-color:color-mix(in srgb,var(--pri) 35%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--pri) 7%,var(--surface)),var(--surface))">
+    <div class="card mt-1" style="border-color:#0B3A46">
       <div class="row">
-        <div>
-          <strong style="font-size:16px">🛡️ لوحة تحكم الإدارة (${total} حساب)</strong>
-          <div class="mut">${proC} باقة PRO · ${newC} تسجيل جديد من الموقع</div>
+        <div class="row-start" style="gap:9px">
+          <span class="set-ico">${ico('shield', 18)}</span>
+          <div>
+            <strong style="font-size:15px">${t('admin_panel')} (${total})</strong>
+            <div class="mut">${proC} PRO · ${newC}</div>
+          </div>
         </div>
-        <button class="sm p" onclick="go(4)">إدارة الحسابات ‹</button>
+        <button class="sm p" onclick="go(4)">${t('manage_accounts')}</button>
       </div>
       <div class="row-start mt-2" style="flex-wrap:wrap">
-        <button class="sm acc" onclick="go(4)">تفعيل PRO والعروض المجانية</button>
-        <button class="sm" onclick="accForm()">+ إنشاء حساب عميل</button>
-        <button class="sm" onclick="settings()">إعدادات المنصة</button>
+        <button class="sm acc" onclick="go(4)">PRO & Trial</button>
+        <button class="sm" onclick="accForm()">+ ${t('new_client')}</button>
+        <button class="sm" onclick="settings()">${t('nav_settings')}</button>
       </div>
     </div>
   `;
@@ -125,111 +249,88 @@ export function dash() {
   const allPay = live.flatMap(v => v.pay.map(p => ({ ...p, v })));
   const totalInvoiced = sum(live.map(v => v.t));
   const totalCollected = sum(allPay.map(p => p.a));
-  const totalRem = sum(live.map(v => rem(v)));
   const collRate = totalInvoiced > 0 ? Math.round((totalCollected / totalInvoiced) * 100) : 0;
   const monthInc = sum(allPay.filter(p => p.d.startsWith(ym())).map(p => p.a));
 
-  const months = [...Array(6)].map((_, i) => {
-    const d = new Date();
-    d.setDate(1);
-    d.setMonth(d.getMonth() - 5 + i);
-    const k = d.toLocaleDateString('en-CA').slice(0, 7);
-    const inc = sum(allPay.filter(p => p.d.startsWith(k)).map(p => p.a));
-    const exp = isPro() ? sum(S.EX.filter(x => x.spent_on.startsWith(k)).map(x => x.amount)) : 0;
-    return [k, inc, exp];
-  });
-  const maxVal = Math.max(1, ...months.flatMap(m => [m[1], m[2]]));
+  const paidClients = S.C.filter((_, i) => {
+    const hasLive = live.some(v => v.c == i);
+    return hasLive && due(i) <= 0;
+  }).length;
+  const overdueClients = S.C.filter((_, i) => {
+    return live.some(v => v.c == i && st(v) === 'overdue');
+  }).length;
+  const debtorClients = S.C.filter((_, i) => due(i) > 0).length;
+  const displayOverdue = overdueClients || debtorClients;
+
+  const recent = S.V.slice(-3).reverse();
+  const greeting = new Date().getHours() < 12 ? t('greeting_morning') : t('greeting_evening');
 
   return `
-    <section class="app-hero">
-      <div>
-        <h2>${S.ADM ? 'رَواج — لوحة الإدارة' : esc(S.BIZ)}</h2>
-        <p>تحكم ذكي بالفواتير والتحصيل والكاشير السريع من مكان واحد.</p>
-        <div class="hero-meter">
-          <div class="row" style="font-size:13px">
-            <span>نسبة التحصيل الإجمالية</span>
-            <strong style="color:#ffca63">${collRate}%</strong>
-          </div>
-          <div class="hero-meter-bar"><i style="width:${collRate}%"></i></div>
-        </div>
-        <div class="row-start">
-          ${S.ADM
-            ? '<button class="acc" onclick="go(4)">إدارة حسابات العملاء</button><button class="sm" style="background:rgba(255,255,255,0.13);color:#fff;border-color:rgba(255,255,255,0.24);box-shadow:none" onclick="go(1);newForm()">+ فاتورة جديدة</button>'
-            : `<button class="acc" onclick="go(1);newForm()">+ فاتورة جديدة</button><button class="sm" style="background:rgba(255,255,255,0.13);color:#fff;border-color:rgba(255,255,255,0.24);box-shadow:none" onclick="quickPOS()">كاشير سريع ⚡ ${proTag()}</button>`
-          }
-        </div>
-      </div>
-      <div class="hero-art-stage">
-        <img class="app-hero-img" src="assets/hero.jpg" alt="رَواج للفواتير">
-      </div>
-    </section>
+    <div class="home-greeting">${greeting}</div>
 
+    ${onboardingCardHTML()}
+
+    <div class="income-hero-card">
+      <div class="income-hero-lbl">
+        <span>${t('month_income')}</span>
+        <span class="mut">${ym()}</span>
+      </div>
+      <div class="income-hero-val"><bdi>${f(monthInc)}</bdi></div>
+      <div class="income-hero-sub">
+        <span>${t('total_collected')}: <strong style="color:var(--ink)"><bdi>${f(totalCollected)}</bdi></strong></span>
+        <span class="tag paid">${collRate}%</span>
+      </div>
+    </div>
+
+    <div class="home-stat-row">
+      <button type="button" class="home-stat-card" onclick="go(3)">
+        <span class="home-stat-ico ok">✓</span>
+        <span class="home-stat-txt">
+          <small>${t('paid_clients_lbl')}</small>
+          <strong>${t('paid_clients_lbl')}: ${paidClients} ${clientWord(paidClients)}</strong>
+        </span>
+      </button>
+
+      <button type="button" class="home-stat-card" onclick="S.flt='overdue';go(1)">
+        <span class="home-stat-ico bad">!</span>
+        <span class="home-stat-txt">
+          <small>${t('overdue_clients_lbl')}</small>
+          <strong>${t('overdue_clients_lbl')}: ${displayOverdue} ${clientWord(displayOverdue)}</strong>
+        </span>
+      </button>
+    </div>
+
+    <div class="home-actions-row">
+      <button type="button" class="acc" onclick="newForm()">+ ${t('new_invoice')}</button>
+      <button type="button" class="white-act" onclick="clientForm()">+ ${t('new_client')}</button>
+      <button type="button" class="white-act" onclick="go(7)">${t('report_btn')}</button>
+    </div>
+
+    ${dailyCashboxCardHTML(false)}
     ${adminQuickCard()}
-
-    <div class="quick-pills">
-      <button class="quick-pill" onclick="go(1);newForm()">
-        <span class="tile-3d"><img src="assets/ico-invoice.jpg" alt=""></span>
-        <span>فاتورة جديدة</span>
-      </button>
-      <button class="quick-pill" onclick="go(2)">
-        <span class="tile-3d"><img src="assets/ico-services.jpg" alt=""></span>
-        <span>المنتجات والمخزون</span>
-      </button>
-      <button class="quick-pill" onclick="quickPOS()">
-        <span class="tile-3d"><img src="assets/ico-pos.jpg" alt=""></span>
-        <span>كاشير سريع ${proTag()}</span>
-      </button>
-      <button class="quick-pill" onclick="paymentCardModal()">
-        <span class="tile-3d"><img src="assets/ico-paycard.jpg" alt=""></span>
-        <span>بطاقة الدفع</span>
-      </button>
-    </div>
-
-    <div class="grid">
-      <div class="card kpi">
-        <div class="tile-3d"><img src="assets/ico-wallet.jpg" alt=""></div>
-        <span class="mut">المحصّل</span>
-        <b class="paid">${f(totalCollected)}</b>
-        <span class="mut">هذا الشهر: ${f(monthInc)}</span>
-      </div>
-      <div class="card kpi">
-        <div class="tile-3d"><img src="assets/ico-clock.jpg" alt=""></div>
-        <span class="mut">المتبقي (الديون)</span>
-        <b class="${totalRem > 0 ? 'overdue' : ''}">${f(totalRem)}</b>
-        <span class="mut">${live.filter(v => rem(v) > 0).length} فواتير مفتوحة</span>
-      </div>
-    </div>
-
     ${pendingWaAlertHTML()}
-    ${planUsageCard()}
-    ${goalCard(monthInc)}
-    ${checklist()}
-    ${lateList()}
 
-    <h2>الأداء الشهري</h2>
-    <div class="card">
-      <div class="chart-legend">
-        <span class="lg-inc">المحصّل</span>
-        ${isPro() ? '<span class="lg-exp">المصروفات</span>' : '<span class="mut">المصروفات (في PRO)</span>'}
-      </div>
-      <div class="chart-wrap">
-        ${months.map(([k, inc, exp]) => `
-          <div class="chart-col">
-            <span class="mut" style="font-size:11px">${inc ? Math.round(inc / 1000) + 'k' : ''}</span>
-            <div class="chart-bars">
-              <div class="chart-bar-inc" style="height:${Math.round((inc / maxVal) * 110)}px"></div>
-              ${isPro() ? `<div class="chart-bar-exp" style="height:${Math.round((exp / maxVal) * 110)}px"></div>` : ''}
-            </div>
-            <span>${k.slice(5)}</span>
-          </div>
-        `).join('')}
-      </div>
+    <div class="section-bar">
+      <h2>${t('recent_invoices')}</h2>
+      ${S.V.length ? `<button type="button" class="section-link" onclick="go(1)">${t('see_all')}</button>` : ''}
     </div>
 
-    <h2>أحدث الفواتير</h2>
-    ${S.V.length
-      ? S.V.slice(-3).reverse().map(invCard).join('')
-      : `<div class="card empty"><img src="assets/empty.jpg" alt=""><b>لا توجد فواتير بعد</b>اضغط على "فاتورة جديدة" للبدء.</div>`
+    ${recent.length
+      ? recent.map(invCard).join('')
+      : `<div class="card empty"><b>${t('no_invoices_yet')}</b>${t('no_invoices_hint')}</div>`
     }
+
+    <div class="section-bar">
+      <h2>${t('shop_tools')}</h2>
+    </div>
+    <div class="tools-strip">
+      <button type="button" class="tool-pill" onclick="go(2)">${ico('box', 17)}<span>${t('nav_products')}</span></button>
+      <button type="button" class="tool-pill" onclick="quickPOS()">${ico('bolt', 17)}<span>${t('quick_pos')}</span></button>
+      <button type="button" class="tool-pill" onclick="paymentCardModal()">${ico('card', 17)}<span>${t('pay_card')}</span></button>
+      <button type="button" class="tool-pill" onclick="go(5)">${ico('sparkles', 17)}<span>${t('nav_assistant')}</span></button>
+      <button type="button" class="tool-pill" onclick="go(8)">${ico('whatsapp', 17)}<span>${t('nav_whatsapp')}</span></button>
+      <button type="button" class="tool-pill" onclick="go(6)">${ico('settings', 17)}<span>${t('nav_settings')}</span></button>
+    </div>
   `;
 }
+

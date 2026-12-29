@@ -5,11 +5,11 @@ export const TRIAL_DAYS = 2;
 export const TRIAL_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
 
 export const LIMITS = {
-  invoicesPerMonth: 10,
-  clients: 8,
-  services: 6,
-  itemsPerInvoice: 1,
-  partialPaysPerInvoice: 1,
+  invoicesPerMonth: 25,
+  clients: 20,
+  services: 20,
+  itemsPerInvoice: 99,
+  partialPaysPerInvoice: 99,
   proTrialDays: TRIAL_DAYS,
   proTrialMax: TRIAL_DAYS
 };

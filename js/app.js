@@ -1,17 +1,19 @@
-import { S, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from './state.js';
+import { S, st, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner } from './state.js';
 import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, esc } from './utils.js';
+import { t, setLang, applyLangToShell } from './i18n.js';
+import { ico } from './icons.js';
 import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction } from './plans.js';
-import { dash } from './views/dashboard.js';
-import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
-import { clients, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient } from './views/clients.js';
+import { dash, openNotifications, dismissOnboarding } from './views/dashboard.js';
+import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
+import { clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient } from './views/clients.js';
 import { pages, setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
 import { more, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
-import { quickPOS, posTap, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
+import { quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
 import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec } from './views/whatsapp.js';
 
-const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView];
+const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView, newInvoiceView];
 let AUTH_MODE = 'login';
 let DEFERRED_INSTALL_PROMPT = null;
 
@@ -110,17 +112,82 @@ export async function installApp() {
   `);
 }
 
+function syncTopbar(isLanding = false) {
+  const topBrand = document.getElementById('topBrand');
+  const topTitle = document.getElementById('topPageTitle');
+  const heading = document.getElementById('pageHeading');
+  const backBtn = document.getElementById('hdrBackBtn');
+  const bellBtn = document.getElementById('bellBtn');
+  const bellDot = document.getElementById('bellDot');
+  const setBtn = document.getElementById('settingsHdrBtn');
+  const langPills = document.getElementById('landingLangPills');
+
+  if (isLanding) {
+    if (topBrand) topBrand.hidden = false;
+    if (topTitle) topTitle.hidden = true;
+    if (backBtn) backBtn.hidden = true;
+    if (bellBtn) bellBtn.hidden = true;
+    if (setBtn) setBtn.hidden = true;
+    if (langPills) langPills.hidden = false;
+    applyLangToShell();
+    return;
+  }
+
+  if (langPills) langPills.hidden = true;
+  if (bellBtn) bellBtn.hidden = S.tab === 9;
+  if (setBtn) setBtn.hidden = S.tab === 6 || S.tab === 9;
+
+  if (bellDot) {
+    const hasAlert = S.V.some(v => (!v.draft && st(v) === 'overdue') || v.draft);
+    bellDot.hidden = !hasAlert;
+  }
+
+  const isHome = S.tab === 0;
+  const isMainTab = [0, 1, 3, 7].includes(S.tab);
+  if (topBrand) topBrand.hidden = !isHome;
+  if (topTitle) topTitle.hidden = isHome;
+  if (backBtn) backBtn.hidden = isMainTab;
+
+  if (heading && !isHome) {
+    const titleMap = {
+      1: t('invoices_title'),
+      2: t('nav_products'),
+      3: t('clients_debts_title'),
+      4: t('nav_accounts'),
+      5: t('nav_assistant'),
+      6: t('settings_title'),
+      7: t('reports_title'),
+      8: t('nav_whatsapp'),
+      9: S.newInvCfg?.editNum ? `${t('edit_draft_title')} ${S.newInvCfg.editNum}` : t('new_invoice_title')
+    };
+    heading.textContent = titleMap[S.tab] || t('brand');
+  }
+}
+
+export function goBack() {
+  if (S.tab === 9) {
+    const target = [0, 1, 3, 7].includes(S.prevTab) ? S.prevTab : 1;
+    S.newInvCfg = null;
+    go(target);
+    return;
+  }
+  go(0);
+}
+
 export function render() {
+  applyLangToShell();
+  syncTopbar(false);
   const view = document.getElementById('view');
   view.innerHTML = VIEWS[S.tab]();
   syncInstallBtn();
 
-  const onMobile = [2, 4, 7, 8].includes(S.tab) ? 6 : S.tab;
+  const onMobile = S.tab === 9 ? 1 : [0, 1, 3, 7].includes(S.tab) ? S.tab : -1;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', +b.dataset.t === onMobile));
-  document.querySelectorAll('#sideNav button').forEach(b => b.classList.toggle('on', +b.dataset.t === S.tab));
+  document.querySelectorAll('#sideNav button').forEach(b => b.classList.toggle('on', +b.dataset.t === (S.tab === 9 ? 1 : S.tab)));
 }
 
 export function go(i) {
+  if (i !== S.tab && [0, 1, 3, 7].includes(S.tab)) S.prevTab = S.tab;
   S.tab = i;
   render();
   scrollTo(0, 0);
@@ -136,6 +203,7 @@ export function setAuthMode(mode) {
 
 export function login() {
   brand(true);
+  syncTopbar(true);
   syncInstallBtn();
   document.getElementById('nav').hidden = true;
   document.getElementById('sidebar').hidden = true;
@@ -149,119 +217,94 @@ export function login() {
       <div class="landing-top">
         <section class="app-hero landing-hero">
           <div>
-            <span class="pro-pill lg">منصة التجار رقم #1 في موريتانيا</span>
-            <h2 style="margin-top:10px;font-size:clamp(24px,4.5vw,32px)">أدر متجرك ومخزونك وفواتيرك وتحصيلك من جوالك</h2>
-            <p>فواتير فورية، مخزون المنتجات مع تصوير البضاعة وحساب الأرباح، كاشير سريع، بطاقة بنكيلي وسداد، ومساعد ذكاء اصطناعي ووكيل واتساب ذكي.</p>
+            <div class="row-start" style="margin-bottom:10px">
+              <img src="assets/rawaj-mark.png" alt="رواج" style="height:36px;width:auto;object-fit:contain">
+              <span class="pro-pill lg">${t('slogan')}</span>
+            </div>
+            <h2 style="margin-top:6px;font-size:clamp(22px,4.5vw,30px)">${t('slogan')}</h2>
+            <p>فواتير فورية، تتبّع العملاء والديون، طرق الدفع Bankily وSedad وMasrvi ونقداً، المخزون والأرباح، والتقارير في مكان واحد.</p>
             <div class="row-start" style="flex-wrap:wrap">
-              <button type="button" class="acc" onclick="setAuthMode('signup');document.getElementById('authCard')?.scrollIntoView({behavior:'smooth'})">أنشئ حسابك المجاني الآن</button>
-              <button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.25);box-shadow:none" onclick="installApp()">📲 نزّل التطبيق على هاتفك</button>
+              <button type="button" class="acc" onclick="setAuthMode('signup');document.getElementById('authCard')?.scrollIntoView({behavior:'smooth'})">${t('signup_btn')}</button>
+              <button type="button" class="sm" style="background:#144B59;color:#FFFFFF;border-color:#266373" onclick="installApp()">${ico('download', 16)}<span>${t('install_cta')}</span></button>
             </div>
           </div>
-          <div class="hero-art-stage">
-            <img class="app-hero-img" src="assets/hero.jpg" alt="منصة رَواج للتجار">
+          <div class="landing-logo-wrap">
+            <img class="landing-logo-img" src="assets/rawaj-logo.png" alt="${esc(t('brand'))}">
           </div>
         </section>
 
         <div class="card landing-login" id="authCard">
-          <div class="row-start" style="margin-bottom:8px">
-            <div class="tile-3d sm"><img src="assets/ico-wallet.jpg" alt=""></div>
-            <div>
-              <h2 style="margin:0">${isSignup ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}</h2>
-              <div class="mut">${isSignup ? 'ابدأ متجرك مع تجربة PRO مجانية لمدة يومين' : 'ادخل إلى مساحة عمل متجرك'}</div>
-            </div>
+          <div style="margin-bottom:10px">
+            <h2 style="margin:0">${isSignup ? t('signup_heading') : t('login_heading')}</h2>
+            <div class="mut">${isSignup ? t('signup_sub') : t('login_sub')}</div>
           </div>
 
           <div class="seg-tabs" id="authModeTabs">
-            <button type="button" class="${!isSignup ? 'on' : ''}" onclick="setAuthMode('login')">تسجيل الدخول</button>
-            <button type="button" class="${isSignup ? 'on' : ''}" onclick="setAuthMode('signup')">إنشاء حساب جديد</button>
+            <button type="button" class="${!isSignup ? 'on' : ''}" onclick="setAuthMode('login')">${t('login_tab')}</button>
+            <button type="button" class="${isSignup ? 'on' : ''}" onclick="setAuthMode('signup')">${t('signup_tab')}</button>
           </div>
 
           ${isSignup ? `
             <form onsubmit="signup(event)">
-              <label>اسم المتجر أو النشاط
-                <input name="shop_name" required maxlength="80" placeholder="مثال: متجر النور للعطور">
+              <label>${t('shop_name_lbl')}
+                <input name="shop_name" required maxlength="80" placeholder="متجر النور">
               </label>
-              <label>رقم واتساب
-                <input name="whatsapp" dir="ltr" inputmode="tel" pattern="[+0-9 ]{8,16}" required placeholder="مثال: 46123456">
+              <label>${t('field_whatsapp')}
+                <input name="whatsapp" dir="ltr" inputmode="tel" pattern="[+0-9 ]{8,16}" required placeholder="46123456">
               </label>
-              <label>البريد الإلكتروني
+              <label>${t('email_lbl')}
                 <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
               </label>
-              <label>كلمة السر (8 أحرف على الأقل)
+              <label>${t('password_lbl')}
                 <input name="password" type="password" dir="ltr" minlength="8" autocomplete="new-password" required placeholder="••••••••">
               </label>
               <p id="authErr" class="overdue" style="margin:4px 0"></p>
-              <button class="acc mt-1" id="signupBtn" style="width:100%">إنشاء حسابي المجاني الآن</button>
+              <button class="acc mt-1" id="signupBtn" style="width:100%">${t('signup_btn')}</button>
             </form>
           ` : `
             <form onsubmit="auth(event)">
-              <label>البريد الإلكتروني
+              <label>${t('email_lbl')}
                 <input name="email" type="email" dir="ltr" required placeholder="name@example.com">
               </label>
-              <label>كلمة السر
+              <label>${t('password_lbl')}
                 <input name="password" type="password" dir="ltr" minlength="8" required placeholder="••••••••">
               </label>
               <div style="text-align:end;margin:-4px 0 8px">
-                <button type="button" class="link-btn" onclick="forgotPassForm()">نسيت كلمة السر؟ إعادة تعيين</button>
+                <button type="button" class="link-btn" onclick="forgotPassForm()">${t('forgot_pass')}</button>
               </div>
-              <button class="p mt-1" style="width:100%">دخول إلى حسابي</button>
+              <button class="p mt-1" style="width:100%">${t('login_btn')}</button>
             </form>
           `}
 
           <div class="landing-demo-split">
-            <span class="mut">أو استكشف التطبيق فورًا بدون تسجيل:</span>
+            <span class="mut">${t('demo_prompt')}</span>
             <div class="grid" style="margin-top:8px">
-              <button type="button" class="sm acc" onclick="enterDemo('pro')">معاينة PRO ✦</button>
-              <button type="button" class="sm" onclick="enterDemo('basic')">معاينة الأساسية</button>
+              <button type="button" class="sm acc" onclick="enterDemo('pro')">${t('demo_pro_btn')}</button>
+              <button type="button" class="sm" onclick="enterDemo('basic')">${t('demo_basic_btn')}</button>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="card mt-2 install-banner-card">
+      <div class="card mt-2">
         <div class="row">
-          <div class="row-start">
-            <div class="tile-3d sm"><img src="assets/ico-pos.jpg" alt=""></div>
+          <div class="row-start" style="gap:10px">
+            <span class="set-ico acc">${ico('download', 18)}</span>
             <div>
-              <strong>📲 ثبّت تطبيق رَواج مباشرة على هاتفك الأندرويد</strong>
-              <div class="mut">يفتح بسرعة مثل التطبيقات الأصلية ويعمل من الشاشة الرئيسية بضغطة واحدة</div>
+              <strong>${t('install_cta')}</strong>
+              <div class="mut">${t('slogan')}</div>
             </div>
           </div>
-          <button type="button" class="p sm" onclick="installApp()">تنزيل التطبيق الآن</button>
+          <button type="button" class="acc sm" onclick="installApp()">${t('install_app')}</button>
         </div>
       </div>
 
-      <h2 style="text-align:center;font-size:22px;margin-top:28px">لماذا يتمناه كل تاجر في هاتفه؟</h2>
-      <div class="grid landing-feats">
-        <div class="card feat-card">
-          <div class="tile-3d"><img src="assets/ico-services.jpg" alt=""></div>
-          <strong>المخزون والمنتجات + وكيل التصوير 📸</strong>
-          <p class="mut">صوّر بضاعتك بالكاميرا، احسب السعر الصافي وسعر البيع وربحك التلقائي، واصدر فاتورة البضاعة.</p>
-        </div>
-        <div class="card feat-card">
-          <div class="tile-3d"><img src="assets/ico-partial.jpg" alt=""></div>
-          <strong>دفع جزئي ودفتر ديون ذكي</strong>
-          <p class="mut">تتبع الأقساط والديون المتبقية بدقة، وذكّر المتأخرين برسائل واتساب جاهزة بضغطة زر.</p>
-        </div>
-        <div class="card feat-card">
-          <div class="tile-3d"><img src="assets/ico-paycard.jpg" alt=""></div>
-          <strong>بطاقة بنكيلي وسداد ومصرفي</strong>
-          <p class="mut">بطاقة دفع رقمية فاخرة تحمل اسم متجرك وأرقام حساباتك ترسلها لزبائنك كصورة أو نص.</p>
-        </div>
-        <div class="card feat-card">
-          <div class="tile-3d"><img src="assets/ico-chart.jpg" alt=""></div>
-          <strong>أرباحك + مساعد الفواتير والواتساب AI</strong>
-          <p class="mut">اعرف صافي ربحك ومصروفاتك وصدّر Excel، ودَع الذكاء الاصطناعي يرتّب فواتيرك ويرد على زبائنك.</p>
-        </div>
-      </div>
-
-      <h2 style="text-align:center;font-size:22px;margin-top:30px">الباقة الأساسية مقابل الاحترافية (بلا قيود)</h2>
+      <h2 style="text-align:center;font-size:20px;margin-top:24px">${t('plans_lbl')}</h2>
       ${plansComparisonHTML(false)}
 
       <div class="card mt-2" style="text-align:center">
-        <span class="mut">الموقع الرسمي: </span>
-        <a href="${SITE_URL}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none">رواج</a>
-        <span class="mut"> · للتواصل والترقية عبر واتساب: </span>
+        <a href="${SITE_URL}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none">${t('brand')}</a>
+        <span class="mut"> · WhatsApp: </span>
         <a href="https://wa.me/22227690914" target="_blank" rel="noopener" dir="ltr" style="font-weight:700;color:var(--pri);text-decoration:none">+222 27 69 09 14</a>
       </div>
     </div>
@@ -549,17 +592,17 @@ async function enter() {
 }
 
 Object.assign(window, {
-  S, render, go, login, setAuthMode, installApp, triggerNativeInstall, copyInstallLink, auth, signup, forgotPassForm, sendResetEmail, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
+  S, brand, setLang, render, go, goBack, openNotifications, dismissOnboarding, login, setAuthMode, installApp, triggerNativeInstall, copyInstallLink, auth, signup, forgotPassForm, sendResetEmail, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
   showUpgrade, requirePro, toggleDemoPlan, runProTrialAction,
-  setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
+  setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
   addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
-  clients, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient,
+  clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient,
   setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, runInvAiAction,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction,
   siteLinkModal, exportBackup, plans, bizForm, saveBiz,
   settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
-  quickPOS, posTap, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal,
+  quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal,
   saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec
 });
 
