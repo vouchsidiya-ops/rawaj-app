@@ -176,12 +176,12 @@ export function list() {
   ];
 
   return `
-    <div class="row" style="gap:8px;margin-bottom:10px">
-      <div class="search-box" style="flex:1;margin:0">
+    <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">
+      <div class="search-box" style="flex:1 1 215px;margin:0;min-width:0">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
         <input type="search" value="${esc(S.invSearch)}" placeholder="${esc(t('search_inv_or_client'))}" aria-label="${esc(t('search_inv_or_client'))}" oninput="searchInv(this.value)">
       </div>
-      <select aria-label="sort" onchange="setInvSort(this.value)" style="width:auto;min-width:118px;margin:0;background:var(--surface)">
+      <select aria-label="${esc(tr('ترتيب', 'Trier', 'Sort'))}" onchange="setInvSort(this.value)" style="flex:0 1 auto;width:auto;min-width:110px;max-width:150px;margin:0;background:var(--surface)">
         <option value="newest" ${curSort === 'newest' ? 'selected' : ''}>${t('sort_newest')}</option>
         <option value="status" ${curSort === 'status' ? 'selected' : ''}>${t('sort_status')}</option>
         <option value="due_soon" ${curSort === 'due_soon' ? 'selected' : ''}>${t('sort_due_soon')}</option>

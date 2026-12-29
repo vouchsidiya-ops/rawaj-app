@@ -578,6 +578,27 @@ function populateDemoData(startPlan) {
 
 export function refreshDemoLocale() {
   if (!S.DEMO) return;
+  const defaultShops = ['متجر الشنقيطي', 'Boutique Chinguetti', 'Chinguetti Shop', 'رواج', 'Rawaj'];
+  const defaultOwners = ['محمد ولد الشنقيطي', 'Mohamed Ould Chinguetti'];
+  const curShop = String(S.BIZ || '').trim();
+  const curOwner = String(S.BZ?._owner_name || '').trim();
+  const hasCustomEdits =
+    (curShop && !defaultShops.includes(curShop)) ||
+    (curOwner && !defaultOwners.includes(curOwner)) ||
+    S.V.length !== 5 ||
+    S.P.length !== 5 ||
+    S.C.length !== 5;
+  if (hasCustomEdits) {
+    if (!curShop || defaultShops.includes(curShop)) {
+      S.BIZ = tr('متجر الشنقيطي', 'Boutique Chinguetti', 'Chinguetti Shop');
+    }
+    if (!curOwner || defaultOwners.includes(curOwner)) {
+      const nextOwner = tr('محمد ولد الشنقيطي', 'Mohamed Ould Chinguetti', 'Mohamed Ould Chinguetti');
+      S.BZ._owner_name = nextOwner;
+      S.USER = { ...(S.USER || {}), ownerName: nextOwner };
+    }
+    return;
+  }
   populateDemoData(S.PLAN);
 }
 
@@ -598,8 +619,8 @@ export function enterDemo(startPlan = 'pro') {
   S.tab = 0;
   window.render();
   toast(startPlan === 'pro'
-    ? tr('مرحبًا بك في المعاينة (الباقة الاحترافية PRO)', 'Bienvenue en mode démo (Pro)', 'Welcome to Demo Mode (Pro)')
-    : tr('مرحبًا بك في المعاينة (الباقة الأساسية)', 'Bienvenue en mode démo (Basic)', 'Welcome to Demo Mode (Basic)'));
+    ? tr('مرحبًا بك في المعاينة — الباقة الاحترافية ✦', 'Bienvenue en mode démo — Pro ✦', 'Welcome to Demo Mode — Pro ✦')
+    : tr('مرحبًا بك في المعاينة — الباقة الأساسية', 'Bienvenue en mode démo — Basic', 'Welcome to Demo Mode — Basic'));
 }
 
 export function exitDemo() {

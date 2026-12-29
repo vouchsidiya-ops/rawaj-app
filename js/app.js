@@ -741,11 +741,20 @@ export async function signup(e) {
         return;
       }
 
+      const activateSupportUrl = supportWaLink(tr(
+        `السلام عليكم، أنشأت حسابًا جديدًا في رواج (${ownerName} - ${shopName}) برقم +${phone} وأريد تفعيله فورًا.`,
+        `Bonjour, je viens de créer un compte Rawaj (${ownerName} - ${shopName}) avec le +${phone} et je souhaite l’activer.`,
+        `Hello, I just created a Rawaj account (${ownerName} - ${shopName}) with +${phone} and would like to activate it.`
+      ));
       open_(`
-        <h2>${tr('تم إنشاء حسابك بنجاح ✓', 'Compte créé avec succès ✓', 'Account created ✓')}</h2>
+        <h2>${tr('تم استلام تسجيلك ✓', 'Inscription enregistrée ✓', 'Registration received ✓')}</h2>
         <p class="paid">${esc(ownerName)} · ${esc(shopName)} — <bdi dir="ltr">+${esc(phone)}</bdi></p>
-        <p class="mut">${t('trial_banner_cta')} — ${t('trial_no_card_note')}</p>
-        <button class="p mt-1" style="width:100%" onclick="dlg.close();setLoginMethod('password');setAuthMode('login')">${t('login_tab')}</button>
+        <p class="mut">${optEmail
+          ? tr('تحقق من رسالة التفعيل في بريدك الإلكتروني لتأكيد الدخول، أو تواصل مع الدعم للتفعيل الفوري عبر واتساب.', 'Vérifiez votre e-mail pour activer votre compte, ou contactez le support WhatsApp.', 'Check your email to confirm your account, or contact WhatsApp support for instant activation.')
+          : tr('التفعيل التلقائي عبر الخادم قيد الإعداد — اضغط الزر أدناه لتفعيل حسابك فورًا عبر واتساب الدعم (+222 27 69 09 14).', 'L’activation automatique est en cours de configuration — cliquez ci-dessous pour activer votre compte immédiatement via WhatsApp (+222 27 69 09 14).', 'Automatic server activation is being configured — tap below to activate your account immediately via WhatsApp support (+222 27 69 09 14).')
+        }</p>
+        <a class="btn ok mt-1" style="width:100%" target="_blank" rel="noopener" href="${esc(activateSupportUrl)}">${tr('تفعيل الحساب فورًا عبر واتساب', 'Activer via WhatsApp', 'Activate via WhatsApp')}</a>
+        <button class="mt-1" style="width:100%" onclick="dlg.close();setLoginMethod('password');setAuthMode('login')">${t('login_tab')}</button>
       `);
     }
   } catch (err) {

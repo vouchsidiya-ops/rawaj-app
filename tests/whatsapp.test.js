@@ -293,7 +293,7 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v42');
+    assert.equal(hj.version, 'v43');
     assert.equal(hj.ai_primary_model, 'gemini-3.8-flash');
     assert.equal(hj.ai_timeout_ms, 55000);
 
@@ -658,5 +658,32 @@ test('Inventory AI enforces timeout fallback, rejects malformed keys, and handle
   assert.equal(batch.length, 6);
   assert.ok(elapsed < 350, `6 concurrent 80ms calls should run in parallel (<350ms), took ${elapsed}ms`);
 });
+
+test('Publishable key mistakenly set as SUPABASE_SERVICE_ROLE_KEY cleanly falls back without 400 Bearer error', async () => {
+  const prevSrk = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_publishable_dummy_key_for_test';
+  const app = createApp();
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const h = await fetch(`${base}/health`).then(r => r.json());
+    assert.equal(h.service_role_configured, false);
+    const resp = await fetch(`${base}/api/auth/whatsapp/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner_name: 'أحمد', shop_name: 'متجر النور', whatsapp: '46123456', password: '123456' })
+    });
+    assert.equal(resp.status, 200);
+    const j = await resp.json();
+    assert.equal(j.ok, false);
+    assert.equal(j.fallback, 'client_signup');
+    assert.equal(j.owner_name, 'أحمد');
+  } finally {
+    if (prevSrk === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSrk;
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
+
 
 

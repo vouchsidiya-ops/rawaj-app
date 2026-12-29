@@ -457,11 +457,15 @@ function localInventoryAiFallback(msg, hasPhoto) {
     const cost = costM ? Number(costM[1].replace(',', '.')) : (nums.length >= 2 ? nums[nums.length - 2] : 0);
     const price = sellM ? Number(sellM[1].replace(',', '.')) : (nums.length >= 1 ? nums[nums.length - 1] : cost);
     let guessName = norm
-      .replace(/(?:عندي|كمية|كميه|قطعة|قطع|حبة|حبات|السعر|الصافي|التكلفة|تكلفة|سعر|البيع|أبيعه|ابيعه|شريته|شريت|بـ|هو|و|في|من|أوقية|j’ai|j'ai|coût|cout|vente|prix|pièces?|have|cost|sell|pcs?|\d+)/gi, ' ')
+      .replace(/(?:السعر\s*الصافي|سعر\s*الصافي|الصافي|صافي|التكلفة|تكلفة|سعر\s*الشراء|الشراء|شريت(?:ه)?|جمل[ةه]|coût|cout|achat|cost)\s*[:\-]?\s*\d+(?:[.,]\d+)?\s*(?:أوقية|اوقية|mru|um)?/gi, ' ')
+      .replace(/(?:سعر\s*البيع|البيع|بيع|أبيعه|ابيعه|للزبون|prix\s*de\s*vente|vente|sell(?:\s*price)?|prix)\s*[:\-]?\s*\d+(?:[.,]\d+)?\s*(?:أوقية|اوقية|mru|um)?/gi, ' ')
+      .replace(/(?:الكمية|كمية|كميه|العدد|عدد|عندي|لد[يّ]|qty|quantity|quantité|j['’]ai|have)\s*[:\-]?\s*\d+\s*(?:قطعة|قطع|حبة|حبات|علبة|pièces?|pcs?)?/gi, ' ')
+      .replace(/\b(?:قطعة|قطع|حبة|حبات|أوقية|اوقية|mru|um|pièces?|pcs?)\b/gi, ' ')
+      .replace(/(?:^|[\s،,.;:])(?:و|في|من|بـ|هو|السعر|سعر|الكمية|كمية)(?=$|[\s،,.;:])/gi, ' ')
       .replace(/[،,.:؛\-]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 45);
+      .slice(0, 50);
     if (guessName.length < 2) guessName = hasPhoto ? tr('منتج جديد (مصوّر)', 'Nouveau produit (photo)', 'New product (photo)') : tr('منتج جديد', 'Nouveau produit', 'New product');
     const unitProfit = price - cost;
     return {

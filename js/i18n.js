@@ -760,6 +760,11 @@ export function applyLangToShell() {
     setBtn.setAttribute('title', t('nav_settings'));
     setBtn.setAttribute('aria-label', t('nav_settings'));
   }
+  const navEl = document.getElementById('nav');
+  if (navEl) navEl.setAttribute('aria-label', tr('التنقل السفلي', 'Navigation principale', 'Main navigation'));
+  document.querySelectorAll('img.brand-mark-img, img[alt="رواج"], img[alt="Rawaj"]').forEach(img => {
+    img.setAttribute('alt', t('brand'));
+  });
 
   // Update language pills if any
   document.querySelectorAll('[data-lang-btn]').forEach(btn => {

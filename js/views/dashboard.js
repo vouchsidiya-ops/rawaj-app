@@ -161,7 +161,7 @@ export function openNotifications() {
           <div class="fin-row" onclick="show('${esc(v.n)}')">
             <div class="fin-body">
               <strong class="fin-title">${esc(clientName(v.c))}</strong>
-              <div class="fin-sub">${esc(v.n)} · <span class="overdue">${t('status_overdue')} (${daysOverdue(v.due)}d)</span></div>
+              <div class="fin-sub">${esc(v.n)} · <span class="overdue">${t('status_overdue')} (${tr(`${daysOverdue(v.due)} يوم`, `${daysOverdue(v.due)}j`, `${daysOverdue(v.due)}d`)})</span></div>
             </div>
             <strong class="overdue fin-amt"><bdi>${f(rem(v))}</bdi></strong>
           </div>
@@ -202,7 +202,7 @@ export function lateList() {
         <div class="row" style="padding:9px 0;border-bottom:1px solid var(--line)">
           <div style="min-width:0;flex:1">
             <strong>${esc(clientName(v.c))}</strong>
-            <div class="mut">${esc(v.n)} · <span class="overdue">${t('status_overdue')} (${daysOverdue(v.due)}d)</span></div>
+            <div class="mut">${esc(v.n)} · <span class="overdue">${t('status_overdue')} (${tr(`${daysOverdue(v.due)} يوم`, `${daysOverdue(v.due)}j`, `${daysOverdue(v.due)}d`)})</span></div>
           </div>
           <div class="row-start" style="flex-shrink:0">
             <span class="overdue" style="font-weight:800"><bdi>${f(rem(v))}</bdi></span>

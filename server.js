@@ -103,9 +103,9 @@ async function checkWaAllowance(sb, ws, isAdmin = false) {
 
 function getServiceSupabase() {
   const url = process.env.SUPABASE_URL || 'https://gjqexlwpmqvdsdjjahzy.supabase.co';
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key) {
-    throw new Error('Missing SUPABASE_SERVICE_ROLE_KEY environment variable on server');
+  const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!key || key.startsWith('sb_publishable_')) {
+    throw new Error('Missing valid SUPABASE_SERVICE_ROLE_KEY environment variable on server');
   }
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
@@ -790,7 +790,7 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v42',
+      version: 'v43',
       cors: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(aiKey),
