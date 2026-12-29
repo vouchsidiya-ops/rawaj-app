@@ -3436,6 +3436,7 @@ dialog#dlg::before {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
   padding-top: 9px;
@@ -3446,12 +3447,13 @@ dialog#dlg::before {
   font-size: 12.5px;
   color: var(--mut);
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 .fin-foot-btns {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   flex-shrink: 0;
 }
@@ -3705,6 +3707,7 @@ dialog#dlg::before {
   justify-content: space-between;
   gap: 12px;
   text-align: start;
+  white-space: normal;
   font-weight: 700;
   font-size: 14.5px;
 }

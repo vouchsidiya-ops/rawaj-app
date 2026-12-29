@@ -1,10 +1,19 @@
 import { S, isPro, clientName, paid, rem, run } from '../state.js';
 import { esc, f, M, day, sum, open_, ok, head } from '../utils.js';
-import { t, payMethodLabel } from '../i18n.js';
+import { t, tr, payMethodLabel } from '../i18n.js';
 import { requirePro, getTrialStatus } from '../plans.js';
 import { dailyCashboxCardHTML, lateList } from './dashboard.js';
 
-const EXP_CATS = ['إيجار', 'رواتب', 'تسويق', 'إنترنت وفواتير', 'مشتريات', 'أخرى'];
+function expCats() {
+  return [
+    tr('إيجار', 'Loyer', 'Rent'),
+    tr('رواتب', 'Salaires', 'Salaries'),
+    tr('تسويق', 'Marketing', 'Marketing'),
+    tr('إنترنت وفواتير', 'Internet & factures', 'Internet & utilities'),
+    tr('مشتريات', 'Achats', 'Supplies'),
+    tr('أخرى', 'Autres', 'Other')
+  ];
+}
 
 export function reports() {
   const m = S.reportMonth || day(0).slice(0, 7);
@@ -33,8 +42,8 @@ export function reports() {
 
       <div class="card mt-2" style="text-align:center;padding:22px 16px">
         <h3>${t('reports_title')} PRO</h3>
-        <p class="mut" style="margin:8px 0 14px">اعرف صافي ربحك الحقيقي، تتبع المصروفات، وصدّر تقاريرك إلى Excel في الباقة الاحترافية.</p>
-        <button class="acc" onclick="showUpgrade('${esc(t('reports_title'))}','افتح حساب صافي الربح، تتبع المصروفات، تحليل طرق الدفع، وتصدير Excel في الباقة الاحترافية.')">PRO ✦</button>
+        <p class="mut" style="margin:8px 0 14px">${tr('اعرف صافي ربحك الحقيقي، تتبع المصروفات، وصدّر تقاريرك إلى Excel في الباقة الاحترافية.', 'Suivez votre bénéfice net, vos dépenses et exportez vers Excel avec le plan Pro.', 'Track your real net profit, expenses, and export reports to Excel with Pro.')}</p>
+        <button class="acc" onclick="showUpgrade('${esc(t('reports_title'))}','${esc(tr('افتح حساب صافي الربح، تتبع المصروفات، تحليل طرق الدفع، وتصدير Excel في الباقة الاحترافية.', 'Débloquez le bénéfice net, les dépenses, l’analyse des paiements et l’export Excel avec Pro.', 'Unlock net profit, expense tracking, payment analytics, and Excel export with Pro.'))}')">PRO ✦</button>
       </div>
 
       ${lateList()}
@@ -47,10 +56,9 @@ export function reports() {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5);
 
-  // Top products revenue
   const svcMap = {};
   for (const v of live) {
-    const items = (v.items && v.items.length) ? v.items : [{ description: v.desc || 'منتج', unit_price: v.t }];
+    const items = (v.items && v.items.length) ? v.items : [{ description: v.desc || tr('منتج', 'Produit', 'Product'), unit_price: v.t }];
     for (const it of items) {
       const k = it.description.replace(/\s*\(×\d+\).*$/, '').trim();
       svcMap[k] = (svcMap[k] || 0) + Number(it.unit_price || 0);
@@ -59,7 +67,6 @@ export function reports() {
   const topServices = Object.entries(svcMap).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const maxSvc = Math.max(1, ...topServices.map(x => x[1]));
 
-  // Payment methods breakdown (commercial brand names stay uniform)
   const byMethod = Object.keys(M)
     .map(k => [payMethodLabel(k), sum(filteredPays.filter(p => p.m === k).map(p => p.a))])
     .filter(x => x[1] > 0)
@@ -109,17 +116,17 @@ export function reports() {
               </div>
               <div class="row-start">
                 <strong class="overdue">${f(+x.amount)}</strong>
-                <button class="sm danger noprint" aria-label="حذف" onclick="delExp('${x.id}',this)">حذف</button>
+                <button class="sm danger noprint" aria-label="${esc(t('btn_delete'))}" onclick="delExp('${x.id}',this)">${t('btn_delete')}</button>
               </div>
             </div>
           `).join('')
-        : '<p class="mut">لا توجد مصروفات مسجلة في هذه الفترة.</p>'
+        : `<p class="mut">${tr('لا توجد مصروفات مسجلة في هذه الفترة.', 'Aucune dépense enregistrée sur cette période.', 'No expenses recorded for this period.')}</p>`
       }
     </div>
 
     <div class="grid grid-2">
       <div>
-        <h2>أكثر الخدمات مبيعًا</h2>
+        <h2>${tr('أكثر المنتجات مبيعًا', 'Meilleures ventes', 'Top products')}</h2>
         <div class="card">
           ${topServices.length
             ? topServices.map(([name, val]) => `
@@ -128,13 +135,13 @@ export function reports() {
                   <div class="bar"><i style="width:${Math.round((val / maxSvc) * 100)}%"></i></div>
                 </div>
               `).join('')
-            : '<p class="mut">لا توجد بيانات كافية بعد.</p>'
+            : `<p class="mut">${tr('لا توجد بيانات كافية بعد.', 'Pas encore assez de données.', 'Not enough data yet.')}</p>`
           }
         </div>
       </div>
 
       <div>
-        <h2>توزيع طرق الدفع</h2>
+        <h2>${tr('توزيع طرق الدفع', 'Répartition des paiements', 'Payment breakdown')}</h2>
         <div class="card">
           ${byMethod.length
             ? byMethod.map(([lbl, val]) => {
@@ -146,30 +153,28 @@ export function reports() {
                   </div>
                 `;
               }).join('')
-            : '<p class="mut">لا توجد دفعات في هذه الفترة.</p>'
+            : `<p class="mut">${tr('لا توجد دفعات في هذه الفترة.', 'Aucun paiement sur cette période.', 'No payments in this period.')}</p>`
           }
         </div>
       </div>
     </div>
 
-    <div class="grid grid-2">
-      <div>
-        <h2>أفضل العملاء</h2>
-        <div class="card">
-          <table>
-            ${topClients.map((x, idx) => `<tr><td>${idx + 1}. ${esc(x[0])}</td><td style="text-align:end;font-weight:700">${f(x[1])}</td></tr>`).join('') || '<tr><td>لا توجد دفعات بعد</td></tr>'}
-          </table>
-        </div>
+    <div class="mt-2">
+      <h2>${tr('أفضل العملاء', 'Meilleurs clients', 'Top clients')}</h2>
+      <div class="card">
+        <table>
+          ${topClients.map((x, idx) => `<tr><td>${idx + 1}. ${esc(x[0])}</td><td style="text-align:end;font-weight:700">${f(x[1])}</td></tr>`).join('') || `<tr><td>${tr('لا توجد دفعات بعد', 'Aucun paiement', 'No payments yet')}</td></tr>`}
+        </table>
       </div>
+    </div>
 
-      <div>
-        <h2>تصدير ومشاركة</h2>
-        <div class="card row-start">
-          <button onclick="csvInvoices()">تصدير الفواتير (Excel)</button>
-          <button onclick="csvExpenses()">تصدير المصروفات (Excel)</button>
-          <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(summaryWa)}">ملخص واتساب</a>
-          <button class="p" onclick="print()">طباعة PDF</button>
-        </div>
+    <div class="mt-2">
+      <h2>${tr('تصدير ومشاركة', 'Exporter et partager', 'Export & share')}</h2>
+      <div class="card row-start" style="flex-wrap:wrap">
+        <button class="sm" onclick="csvInvoices()">${tr('تصدير الفواتير (Excel)', 'Factures (Excel)', 'Invoices (Excel)')}</button>
+        <button class="sm" onclick="csvExpenses()">${tr('تصدير المصروفات (Excel)', 'Dépenses (Excel)', 'Expenses (Excel)')}</button>
+        <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(summaryWa)}">${tr('ملخص واتساب', 'Résumé WhatsApp', 'WhatsApp Summary')}</a>
+        <button class="p sm" onclick="print()">${tr('طباعة PDF', 'Imprimer PDF', 'Print PDF')}</button>
       </div>
     </div>
 
@@ -178,17 +183,20 @@ export function reports() {
 }
 
 export function expForm() {
-  if (!requirePro('تتبع المصروفات وحساب الربح الصافي', 'سجّل كل مصروفات محلك واعرف ربحك الحقيقي لحظة بلحظة في الباقة الاحترافية.')) return;
+  if (!requirePro(
+    tr('تتبع المصروفات وحساب الربح الصافي', 'Suivi des dépenses et bénéfice net', 'Expense tracking & net profit'),
+    tr('سجّل كل مصروفات محلك واعرف ربحك الحقيقي لحظة بلحظة في الباقة الاحترافية.', 'Enregistrez vos dépenses et suivez votre bénéfice réel avec Pro.', 'Record shop expenses and track real profit with Pro.')
+  )) return;
   open_(`
-    <h2>مصروف جديد</h2>
+    <h2>${tr('مصروف جديد', 'Nouvelle dépense', 'New expense')}</h2>
     <form onsubmit="saveExp(event)">
-      <label>الفئة
-        <select name="cat">${EXP_CATS.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
+      <label>${tr('الفئة', 'Catégorie', 'Category')}
+        <select name="cat">${expCats().map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
       </label>
-      <label>الوصف <input name="title" required maxlength="100" placeholder="مثال: إيجار المكتب"></label>
-      <label>المبلغ <input name="amount" type="number" min="0.01" step="0.01" required></label>
-      <label>التاريخ <input name="spent_on" type="date" value="${day(0)}" required></label>
-      <button class="p mt-1" style="width:100%">حفظ المصروف</button>
+      <label>${tr('الوصف', 'Description', 'Description')} <input name="title" required maxlength="100" placeholder="${esc(tr('مثال: إيجار المحل', 'Ex : Loyer boutique', 'e.g. Shop rent'))}"></label>
+      <label>${tr('المبلغ', 'Montant', 'Amount')} <input name="amount" type="number" min="0.01" step="0.01" required></label>
+      <label>${tr('التاريخ', 'Date', 'Date')} <input name="spent_on" type="date" value="${day(0)}" required></label>
+      <button class="p mt-1" style="width:100%">${tr('حفظ المصروف', 'Enregistrer la dépense', 'Save expense')}</button>
     </form>
   `);
 }
@@ -209,7 +217,7 @@ export function saveExp(e) {
 export function delExp(id, b) {
   if (!b.dataset.ok) {
     b.dataset.ok = 1;
-    b.textContent = 'تأكيد الحذف';
+    b.textContent = tr('تأكيد الحذف', 'Confirmer', 'Confirm');
     return;
   }
   run(async () => {
@@ -218,7 +226,7 @@ export function delExp(id, b) {
       return;
     }
     ok(await S.db.from('expenses').delete().eq('id', id));
-  }, 'تم حذف المصروف');
+  }, tr('تم حذف المصروف', 'Dépense supprimée', 'Expense deleted'));
 }
 
 function downloadCSV(filename, rows) {
@@ -234,18 +242,24 @@ function downloadCSV(filename, rows) {
 }
 
 export function csvInvoices() {
-  if (!requirePro('تصدير الفواتير إلى Excel', 'صدّر كل فواتيرك بضغطة زر إلى Excel في الباقة الاحترافية.')) return;
+  if (!requirePro(
+    tr('تصدير الفواتير إلى Excel', 'Exporter les factures (Excel)', 'Export invoices to Excel'),
+    tr('صدّر كل فواتيرك بضغطة زر إلى Excel في الباقة الاحترافية.', 'Exportez toutes vos factures en un clic avec Pro.', 'Export all your invoices to Excel in one click with Pro.')
+  )) return;
   const rows = [
-    ['رقم الفاتورة', 'العميل', 'الإجمالي', 'المدفوع', 'المتبقي', 'الاستحقاق'],
+    [tr('رقم الفاتورة', 'N° Facture', 'Invoice #'), t('client_name_lbl'), t('total_lbl'), t('paid_lbl'), t('remaining_lbl'), t('due_lbl')],
     ...S.V.filter(v => !v.draft).map(v => [v.n, clientName(v.c), v.t, paid(v), rem(v), v.due])
   ];
   downloadCSV('rawaj-invoices.csv', rows);
 }
 
 export function csvExpenses() {
-  if (!requirePro('تصدير المصروفات إلى Excel', 'صدّر سجل مصروفاتك كاملًا إلى Excel في الباقة الاحترافية.')) return;
+  if (!requirePro(
+    tr('تصدير المصروفات إلى Excel', 'Exporter les dépenses (Excel)', 'Export expenses to Excel'),
+    tr('صدّر سجل مصروفاتك كاملًا إلى Excel في الباقة الاحترافية.', 'Exportez toutes vos dépenses vers Excel avec Pro.', 'Export your full expense log to Excel with Pro.')
+  )) return;
   const rows = [
-    ['التاريخ', 'الوصف', 'المبلغ'],
+    [tr('التاريخ', 'Date', 'Date'), tr('الوصف', 'Description', 'Description'), tr('المبلغ', 'Montant', 'Amount')],
     ...S.EX.map(x => [x.spent_on, x.title, x.amount])
   ];
   downloadCSV('rawaj-expenses.csv', rows);

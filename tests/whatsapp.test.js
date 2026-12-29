@@ -6,17 +6,17 @@ import { encryptToken, decryptToken, verifyMetaSignature } from '../lib/crypto.j
 import { validateOrderItems, deterministicCatalogReply, parseTrainingFallback, normalizeTraining, normalizeGeminiContents, extractTextFromGeminiParts, extractJson } from '../lib/whatsapp-ai.js';
 import { generateSampleQrDataUrl, WhatsAppQRManager, decideOnClose } from '../lib/whatsapp-qr.js';
 import { renderInvoicePng, renderInvoicePdf } from '../lib/invoice-render.js';
-import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext } from '../lib/invoice-ai.js';
-import { extractInventoryResponse, compactInventoryContext, sanitizeInventoryMessages } from '../lib/inventory-ai.js';
+import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext, generateInvoiceReply } from '../lib/invoice-ai.js';
+import { extractInventoryResponse, compactInventoryContext, sanitizeInventoryMessages, generateInventoryReply } from '../lib/inventory-ai.js';
 import { createApp, getPlanQuotaLimit, TRIAL_DAYS, TRIAL_MS, evaluateTrial, MONTHLY_WA_LIMIT } from '../server.js';
 
 const SECRET = 'rawaj-test-encryption-key-32-chars-min';
 const META_SECRET = 'meta-app-secret-for-unit-tests';
 const VERIFY_TOKEN = 'rawaj-verify-token-test';
 
-test('Basic accounts get a 14-day auto-revoking free PRO trial & 100 WA msgs/month; Admin can extend or revoke', () => {
-  assert.equal(TRIAL_DAYS, 14);
-  assert.equal(TRIAL_MS, 14 * 24 * 60 * 60 * 1000);
+test('Basic accounts get a 30-day (1 full month) auto-revoking free PRO trial & 100 WA msgs/month; Admin can extend or revoke', () => {
+  assert.equal(TRIAL_DAYS, 30);
+  assert.equal(TRIAL_MS, 30 * 24 * 60 * 60 * 1000);
   assert.equal(MONTHLY_WA_LIMIT, 100);
   assert.equal(getPlanQuotaLimit('basic', false), 100);
   assert.equal(getPlanQuotaLimit('pro', false), 100);
@@ -27,37 +27,37 @@ test('Basic accounts get a 14-day auto-revoking free PRO trial & 100 WA msgs/mon
   const fresh = evaluateTrial({ plan: 'basic', transfer_accounts: {} }, false, now);
   assert.equal(fresh.isTrial, true);
   assert.equal(fresh.expired, false);
-  assert.equal(fresh.days, 14);
+  assert.equal(fresh.days, 30);
 
-  // 13 days elapsed → still active
+  // 29 days elapsed → still active
   const mid = evaluateTrial({
     plan: 'basic',
-    transfer_accounts: { _trial_started_at: new Date(now - 13 * 24 * 3600 * 1000).toISOString() }
+    transfer_accounts: { _trial_started_at: new Date(now - 29 * 24 * 3600 * 1000).toISOString() }
   }, false, now);
   assert.equal(mid.isTrial, true);
   assert.equal(mid.expired, false);
   assert.ok(mid.remainingMs >= 23 * 3600 * 1000);
 
-  // 15 days elapsed → automatically expired/revoked!
+  // 31 days elapsed → automatically expired/revoked!
   const over = evaluateTrial({
     plan: 'basic',
-    transfer_accounts: { _trial_started_at: new Date(now - 15 * 24 * 3600 * 1000).toISOString() }
+    transfer_accounts: { _trial_started_at: new Date(now - 31 * 24 * 3600 * 1000).toISOString() }
   }, false, now);
   assert.equal(over.isTrial, true);
   assert.equal(over.expired, true);
   assert.equal(over.remainingMs, 0);
 
-  // Admin extends to 30 days → 20 days elapsed is STILL active, 31 days elapsed expires!
+  // Admin extends to 60 days → 45 days elapsed is STILL active, 61 days elapsed expires!
   const extActive = evaluateTrial({
     plan: 'basic',
-    transfer_accounts: { _trial_started_at: new Date(now - 20 * 24 * 3600 * 1000).toISOString(), _trial_days: 30 }
+    transfer_accounts: { _trial_started_at: new Date(now - 45 * 24 * 3600 * 1000).toISOString(), _trial_days: 60 }
   }, false, now);
   assert.equal(extActive.expired, false);
-  assert.equal(extActive.days, 30);
+  assert.equal(extActive.days, 60);
 
   const extOver = evaluateTrial({
     plan: 'basic',
-    transfer_accounts: { _trial_started_at: new Date(now - 31 * 24 * 3600 * 1000).toISOString(), _trial_days: 30 }
+    transfer_accounts: { _trial_started_at: new Date(now - 61 * 24 * 3600 * 1000).toISOString(), _trial_days: 60 }
   }, false, now);
   assert.equal(extOver.expired, true);
 
@@ -291,8 +291,9 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(hj.whatsapp_qr_supported, true);
     assert.equal(typeof hj.whatsapp_voice_supported, 'boolean');
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
-    assert.equal(hj.trial_days, 14);
+    assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
+    assert.equal(hj.version, 'v40');
 
     const opt = await fetch(`${base}/api/whatsapp/qr/start`, {
       method: 'OPTIONS',
@@ -495,7 +496,7 @@ test('WhatsApp-only Registration, OTP Login, OTP Password Reset, and unconfigure
     assert.equal(regJ.ok, true);
     assert.equal(regJ.auth_email, 'wa22236112233@rawaj.app');
     assert.equal(mockWorkspaces.length, 1);
-    assert.equal(mockWorkspaces[0].transfer_accounts._trial_days, 14);
+    assert.equal(mockWorkspaces[0].transfer_accounts._trial_days, 30);
     assert.equal(mockMembers.length, 1);
 
     // Duplicate phone registration blocked with 409
@@ -554,6 +555,54 @@ test('WhatsApp-only Registration, OTP Login, OTP Password Reset, and unconfigure
     assert.equal(mockUsers[0].password, '654321');
   } finally {
     await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('AI agents route to models/gemini-3.8-flash first (never retired gemini-2.0/2.5) and fall back cleanly', async () => {
+  const calledUrls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    calledUrls.push(u);
+    assert.ok(!u.includes('gemini-2.0'), `Must never call retired model: ${u}`);
+    assert.ok(!u.includes('gemini-2.5'), `Must never call retired model: ${u}`);
+    if (calledUrls.length === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: '{"text":"جاهز ✓","actions":[]}' }] } }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: '{"text":"مخزونك مرتب ✓","actions":[]}' }] } }]
+      })
+    };
+  };
+  try {
+    const invRes = await generateInvoiceReply({
+      apiKey: 'AIzaSyTestDummyKeyForUnitTest12345',
+      messages: [{ role: 'user', content: 'أجب بكلمة: جاهز' }],
+      context: { business: 'رواج', invoices: [] }
+    });
+    assert.equal(invRes.model, 'gemini-3.8-flash');
+    assert.equal(invRes.text, 'جاهز ✓');
+    assert.ok(calledUrls[0].includes('models/gemini-3.8-flash:generateContent'));
+
+    const prodRes = await generateInventoryReply({
+      apiKey: 'AIzaSyTestDummyKeyForUnitTest12345',
+      message: 'ملخص المخزون',
+      context: { business: 'رواج', products: [] }
+    });
+    assert.equal(prodRes.model, 'gemini-3.8-flash');
+    assert.equal(prodRes.text, 'مخزونك مرتب ✓');
+    assert.ok(calledUrls[1].includes('models/gemini-3.8-flash:generateContent'));
+  } finally {
+    globalThis.fetch = origFetch;
   }
 });
 

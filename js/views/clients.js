@@ -1,9 +1,40 @@
 import { S, isPro, clientName, clientWa, clientNotes, paid, rem, st, due, payLines, run } from '../state.js';
 import { esc, f, wa, open_, ok, sum } from '../utils.js';
-import { t, statusLabel } from '../i18n.js';
+import { t, tr, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
 import { LIMITS, canAddClient, showUpgrade } from '../plans.js';
 import { invHead } from './invoices.js';
+
+function clientOpenInvoiceNumbers(i) {
+  const open = S.V.filter(v => v.c == i && !v.draft && rem(v) > 0);
+  if (open.length) return open.map(v => v.n);
+  const any = S.V.filter(v => v.c == i && !v.draft);
+  return any.length ? [any[any.length - 1].n] : [];
+}
+
+export function clientReminderHref(i) {
+  const name = clientName(i);
+  const phone = clientWa(i);
+  const d = due(i);
+  const invNums = clientOpenInvoiceNumbers(i);
+  const invStr = invNums.length ? invNums.join('، ') : '—';
+  const invStrLat = invNums.length ? invNums.join(', ') : '—';
+  const payTxt = payLines().length ? `\n${payLines().join('\n')}` : '';
+
+  const msg = d > 0
+    ? tr(
+        `السلام عليكم ${name}، عساكم بخير.\nتذكير لطيف من ${S.BIZ} بخصوص الفاتورة رقم ${invStr} — المبلغ المستحق حالياً هو ${f(d)}.${payTxt}\nشكرًا لتعاملكم وثقتكم الدائمة.`,
+        `Bonjour ${name}, nous espérons que vous allez bien.\nRappel aimable de ${S.BIZ} concernant la facture n° ${invStrLat} — le montant restant dû est de ${f(d)}.${payTxt}\nMerci pour votre confiance.`,
+        `Hello ${name}, hope you are doing well.\nFriendly reminder from ${S.BIZ} regarding invoice #${invStrLat} — the remaining balance due is ${f(d)}.${payTxt}\nThank you for your continued trust.`
+      )
+    : tr(
+        `السلام عليكم ${name}،\nشكرًا لثقتكم الدائمة بـ ${S.BIZ}! يسعدنا دائمًا خدمتكم.`,
+        `Bonjour ${name},\nMerci pour votre confiance envers ${S.BIZ} ! Nous restons à votre disposition.`,
+        `Hello ${name},\nThank you for your trust in ${S.BIZ}! We are always happy to serve you.`
+      );
+
+  return phone ? wa(phone, msg) : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
 
 export function clients() {
   const q = (S.clientSearch || '').trim().toLowerCase();
@@ -13,10 +44,11 @@ export function clients() {
 
   if (S.clientSort === 'due_desc') list.sort((a, b) => b.d - a.d);
   else if (S.clientSort === 'paid_desc') list.sort((a, b) => b.totalPaid - a.totalPaid);
-  else if (S.clientSort === 'name_asc') list.sort((a, b) => a.c[0].localeCompare(b.c[0], 'ar'));
+  else if (S.clientSort === 'name_asc') list.sort((a, b) => a.c[0].localeCompare(b.c[0], tr('ar', 'fr', 'en')));
 
   const totalDebt = sum(S.C.map((_, i) => due(i)));
   const debtorsCount = S.C.filter((_, i) => due(i) > 0).length;
+  const remindLbl = tr('تذكير واتساب', 'Rappel WhatsApp', 'WhatsApp Reminder');
 
   return `
     <div class="debt-navy-card">
@@ -41,7 +73,7 @@ export function clients() {
     ${list.length
       ? list.map(({ c, i, d, totalPaid }) => {
           const invCount = S.V.filter(v => v.c == i && !v.draft).length;
-          const initial = (c[0] || 'ع').trim()[0];
+          const initial = (c[0] || tr('ع', 'C', 'C')).trim()[0];
           const isVip = totalPaid >= 15000;
           return `
             <div class="fin-card">
@@ -64,7 +96,7 @@ export function clients() {
                 <span class="fin-foot-meta">${invCount} ${t('invoices_count_lbl')}</span>
                 <div class="fin-foot-btns">
                   <button type="button" class="sm p" onclick="newForm(${i})">${t('btn_add_inv')}</button>
-                  ${d > 0 ? `<button type="button" class="sm acc" onclick="waTemplates(${i})">${t('btn_wa_msgs')}</button>` : ''}
+                  ${d > 0 ? `<a class="btn sm acc" target="_blank" rel="noopener" href="${esc(clientReminderHref(i))}">${ico('whatsapp', 15)}<span>${remindLbl}</span></a>` : ''}
                   <button type="button" class="icon-pill-btn" onclick="clientSheet(${i})" aria-label="${esc(t('btn_more_actions'))}" title="${esc(t('btn_more_actions'))}">${ico('dots', 17)}</button>
                 </div>
               </div>
@@ -86,6 +118,7 @@ export function clientSheet(i) {
   const paidAll = invs.reduce((a, v) => a + paid(v), 0);
   const d = due(i);
   const recent = invs.slice(-3).reverse();
+  const remindLbl = tr('تذكير واتساب', 'Rappel WhatsApp', 'WhatsApp Reminder');
 
   open_(`
     <div class="sheet-hero">
@@ -106,11 +139,15 @@ export function clientSheet(i) {
     ${c[3] ? `<div class="card" style="background:var(--surface-2);padding:10px 12px;margin-bottom:10px;font-size:13px">${esc(c[3])}</div>` : ''}
 
     <div class="sheet-action-grid">
-      <button type="button" class="sheet-act-btn acc" onclick="dlg.close();newForm(${i})">${ico('receipt', 17)}<span>${t('btn_add_inv')}</span></button>
-      <button type="button" class="sheet-act-btn p" onclick="waTemplates(${i})">${ico('whatsapp', 17)}<span>${t('btn_wa_msgs')}</span></button>
+      <a class="btn sheet-act-btn acc" target="_blank" rel="noopener" href="${esc(clientReminderHref(i))}" style="text-decoration:none">${ico('whatsapp', 17)}<span>${remindLbl}</span></a>
+      <button type="button" class="sheet-act-btn p" onclick="dlg.close();newForm(${i})">${ico('receipt', 17)}<span>${t('btn_add_inv')}</span></button>
       <button type="button" class="sheet-act-btn" onclick="statement(${i})">${ico('file', 17)}<span>${t('btn_statement')}</span></button>
       <button type="button" class="sheet-act-btn" onclick="clientForm(${i})">${ico('edit', 17)}<span>${t('btn_edit')}</span></button>
     </div>
+
+    ${d > 0 ? `
+      <button type="button" class="sm mt-1" style="width:100%" onclick="waTemplates(${i})">${tr('صيغ تذكير أخرى عبر واتساب', 'Autres modèles de rappel WhatsApp', 'More WhatsApp reminder templates')}</button>
+    ` : ''}
 
     ${recent.length ? `
       <div class="section-bar" style="margin-top:14px">
@@ -141,24 +178,39 @@ export function waTemplates(i) {
   const phone = clientWa(i);
   const d = due(i);
   const dMro = Math.round(d * 10).toLocaleString('en-US');
+  const invNums = clientOpenInvoiceNumbers(i);
+  const invStr = invNums.length ? invNums.join('، ') : '—';
+  const invStrLat = invNums.length ? invNums.join(', ') : '—';
   const payTxt = payLines().length ? `\n${payLines().join('\n')}` : '';
 
   const templates = [
     [
-      'إشعار آلي من نظام المتجر (بلا حرج)',
-      `إشعار آلي من نظام حسابات ${S.BIZ}:\nالسلام عليكم ${name}،\nنحيطكم علمًا بأن الرصيد المتبقي المسجّل حاليًا هو ${f(d)} (${dMro} أوقية قديمة).${payTxt}\nيرجى إرسال رقم العملية بعد التحويل لتحديث الحساب تلقائيًا. شكرًا لتعاملكم!`
+      tr('إشعار آلي من نظام المتجر (بلا حرج)', 'Notification automatique du magasin (sans gêne)', 'Automated shop reminder (no awkwardness)'),
+      tr(
+        `إشعار آلي من نظام حسابات ${S.BIZ}:\nالسلام عليكم ${name}،\nنحيطكم علمًا بأن الفاتورة رقم ${invStr} يتبقى عليها رصيد ${f(d)} (${dMro} أوقية قديمة).${payTxt}\nيرجى إرسال رقم العملية بعد التحويل لتحديث الحساب تلقائيًا. شكرًا لتعاملكم!`,
+        `Notification automatique de ${S.BIZ} :\nBonjour ${name},\nLe solde restant de la facture n° ${invStrLat} est de ${f(d)} (${dMro} MRO).${payTxt}\nMerci d'envoyer la référence après transfert pour mise à jour.`,
+        `Automated notice from ${S.BIZ}:\nHello ${name},\nInvoice #${invStrLat} has a remaining balance of ${f(d)} (${dMro} MRO).${payTxt}\nPlease send the transfer reference after payment. Thank you!`
+      )
     ],
     [
-      'تذكير ودي لطيف (مهذّب)',
-      `السلام عليكم ورحمة الله ${name}، عساكم بخير وعافية.\nتذكير لطيف من ${S.BIZ} بخصوص المتبقي في الحساب: ${f(d)}.${payTxt}\nبارك الله فيكم وشكرًا لثقتكم الدائمة!`
+      tr('تذكير ودي لطيف (مهذّب)', 'Rappel amical et courtois', 'Polite friendly reminder'),
+      tr(
+        `السلام عليكم ورحمة الله ${name}، عساكم بخير وعافية.\nتذكير لطيف من ${S.BIZ} بخصوص الفاتورة ${invStr} — المبلغ المستحق: ${f(d)}.${payTxt}\nبارك الله فيكم وشكرًا لثقتكم الدائمة!`,
+        `Bonjour ${name}, nous espérons que vous allez bien.\nPetit rappel aimable de ${S.BIZ} concernant la facture ${invStrLat} — montant dû : ${f(d)}.${payTxt}\nMerci beaucoup pour votre fidélité !`,
+        `Hello ${name}, hope you are doing great.\nFriendly reminder from ${S.BIZ} about invoice ${invStrLat} — amount due: ${f(d)}.${payTxt}\nThank you for your loyalty!`
+      )
     ],
     [
-      'تذكير رسمي (عربي / Français)',
-      `Bonjour ${name} / السلام عليكم،\nRappel de solde chez ${S.BIZ} : ${f(d)}.\nنرجو منكم التكرم بتسوية الرصيد المتبقي البالغ ${f(d)}.${payTxt}\nMerci / شكرًا لتعاونكم.`
+      tr('تذكير رسمي (عربي / Français)', 'Rappel officiel (FR / AR)', 'Formal reminder (EN / FR)'),
+      `Bonjour ${name},\nRappel de solde chez ${S.BIZ} — Facture ${invStrLat} : ${f(d)}.${payTxt}\nMerci pour votre coopération.`
     ],
     [
-      'رسالة شكر لعميل مميز',
-      `السلام عليكم ${name}،\nشكرًا لثقتكم الدائمة بـ ${S.BIZ}! يسعدنا دائمًا خدمتكم، ولا تترددوا في التواصل معنا لأي طلب جديد.`
+      tr('رسالة شكر لعميل مميز', 'Message de remerciement client', 'Thank-you message'),
+      tr(
+        `السلام عليكم ${name}،\nشكرًا لثقتكم الدائمة بـ ${S.BIZ}! يسعدنا دائمًا خدمتكم، ولا تترددوا في التواصل معنا لأي طلب جديد.`,
+        `Bonjour ${name},\nMerci pour votre confiance en ${S.BIZ} ! Nous sommes toujours ravis de vous servir.`,
+        `Hello ${name},\nThank you for trusting ${S.BIZ}! We are always happy to serve you.`
+      )
     ]
   ];
 
@@ -170,8 +222,8 @@ export function waTemplates(i) {
       return `
         <div class="fin-card" style="padding:12px 14px">
           <div class="row" style="gap:8px;flex-wrap:nowrap">
-            <strong style="font-size:13.5px;min-width:0;flex:1">${title}</strong>
-            <a class="btn sm p" style="flex-shrink:0" target="_blank" rel="noopener" href="${esc(href)}">${ico('whatsapp', 15)}<span>إرسال</span></a>
+            <strong style="font-size:13.5px;min-width:0;flex:1">${esc(title)}</strong>
+            <a class="btn sm p" style="flex-shrink:0" target="_blank" rel="noopener" href="${esc(href)}">${ico('whatsapp', 15)}<span>${tr('إرسال', 'Envoyer', 'Send')}</span></a>
           </div>
           <p class="mut" style="margin:7px 0 0;white-space:pre-line;font-size:12.5px;line-height:1.55">${esc(msg)}</p>
         </div>
@@ -186,22 +238,22 @@ export function statement(i) {
   const paidAll = l.reduce((a, v) => a + paid(v), 0);
   const phone = clientWa(i);
   const text = [
-    `كشف حساب ${clientName(i)} لدى ${S.BIZ}`,
-    ...l.map(v => `${v.n}: الإجمالي ${f(v.t)}، المدفوع ${f(paid(v))}، المتبقي ${f(rem(v))}`),
-    `إجمالي الفواتير: ${f(totAll)}`,
-    `إجمالي المدفوع: ${f(paidAll)}`,
-    `إجمالي المتبقي: ${f(due(i))}`,
+    tr(`كشف حساب ${clientName(i)} لدى ${S.BIZ}`, `Relevé de compte — ${clientName(i)} (${S.BIZ})`, `Account statement — ${clientName(i)} (${S.BIZ})`),
+    ...l.map(v => `${v.n}: ${t('total_lbl')} ${f(v.t)} · ${t('paid_lbl')} ${f(paid(v))} · ${t('remaining_lbl')} ${f(rem(v))}`),
+    `${t('total_billed')}: ${f(totAll)}`,
+    `${t('paid_lbl')}: ${f(paidAll)}`,
+    `${t('remaining_lbl')}: ${f(due(i))}`,
     ...payLines(),
-    ...(!isPro() ? ['', '— أُصدر عبر منصة رَواج'] : [])
+    ...(!isPro() ? ['', tr('— أُصدر عبر منصة رواج', '— Émis via Rawaj', '— Issued via Rawaj')] : [])
   ].join('\n');
   const waHref = phone ? wa(phone, text) : `https://wa.me/?text=${encodeURIComponent(text)}`;
 
   open_(`
     ${invHead()}
-    <h2>كشف حساب: ${esc(clientName(i))}</h2>
+    <h2>${t('btn_statement')}: ${esc(clientName(i))}</h2>
     <p class="mut"><bdi>${esc(phone || '—')}</bdi></p>
     <table>
-      <thead><tr><th>الفاتورة</th><th>الإجمالي</th><th style="text-align:end">المتبقي</th></tr></thead>
+      <thead><tr><th>${tr('الفاتورة', 'Facture', 'Invoice')}</th><th>${t('total_lbl')}</th><th style="text-align:end">${t('remaining_lbl')}</th></tr></thead>
       <tbody>
         ${l.map(v => `
           <tr>
@@ -209,7 +261,7 @@ export function statement(i) {
             <td><bdi>${f(v.t)}</bdi></td>
             <td style="text-align:end" class="${rem(v) > 0 ? 'overdue' : 'paid'}"><bdi>${f(rem(v))}</bdi></td>
           </tr>
-        `).join('') || '<tr><td colspan="3">لا توجد فواتير معتمدة</td></tr>'}
+        `).join('') || `<tr><td colspan="3">${tr('لا توجد فواتير معتمدة', 'Aucune facture validée', 'No issued invoices')}</td></tr>`}
       </tbody>
     </table>
     <div class="card mt-2" style="background:var(--surface-2)">
@@ -218,8 +270,8 @@ export function statement(i) {
       <div class="row"><span>${t('remaining_lbl')}</span><strong class="${due(i) > 0 ? 'overdue' : 'paid'}"><bdi>${f(due(i))}</bdi></strong></div>
     </div>
     <div class="row-start mt-2 noprint">
-      <a class="btn p" target="_blank" rel="noopener" href="${esc(waHref)}">${ico('whatsapp', 16)}<span>إرسال عبر واتساب</span></a>
-      <button onclick="print()">طباعة / PDF</button>
+      <a class="btn p" target="_blank" rel="noopener" href="${esc(waHref)}">${ico('whatsapp', 16)}<span>${tr('إرسال عبر واتساب', 'Envoyer via WhatsApp', 'Send via WhatsApp')}</span></a>
+      <button onclick="print()">${tr('طباعة / PDF', 'Imprimer / PDF', 'Print / PDF')}</button>
     </div>
   `);
 }
@@ -227,16 +279,16 @@ export function statement(i) {
 export function record(i) {
   const r = S.V.filter(v => v.c == i);
   open_(`
-    <h2>سجل فواتير: ${esc(clientName(i))}</h2>
+    <h2>${tr('سجل فواتير', 'Historique des factures', 'Invoice history')}: ${esc(clientName(i))}</h2>
     ${clientNotes(i) ? `<p class="card" style="background:var(--surface-2)">${esc(clientNotes(i))}</p>` : ''}
     <table>
       ${r.map(v => `
         <tr>
           <td><strong>${esc(v.n)}</strong> · <span class="tag ${st(v)}">${statusLabel(st(v))}</span><div class="mut">${v.due}</div></td>
           <td style="text-align:end">${t('remaining_lbl')} <bdi>${f(rem(v))}</bdi></td>
-          <td style="text-align:end"><button class="sm" onclick="show('${v.n}')">فتح</button></td>
+          <td style="text-align:end"><button class="sm" onclick="show('${v.n}')">${tr('فتح', 'Ouvrir', 'Open')}</button></td>
         </tr>
-      `).join('') || '<tr><td>لا توجد فواتير بعد.</td></tr>'}
+      `).join('') || `<tr><td>${t('no_invoices_yet')}</td></tr>`}
     </table>
   `);
 }
@@ -245,8 +297,8 @@ export function clientForm(i) {
   const isNew = i === undefined || i === null || i < 0;
   if (isNew && !canAddClient()) {
     return showUpgrade(
-      `وصلت للحد الأقصى للعملاء (${LIMITS.clients} عميل)`,
-      `الباقة الأساسية تسمح بحفظ ${LIMITS.clients} عميل. ارتقِ إلى الباقة الاحترافية لحفظ عدد غير محدود من العملاء!`
+      tr(`وصلت للحد الأقصى للعملاء (${LIMITS.clients} عميل)`, `Limite atteinte (${LIMITS.clients} clients)`, `Client limit reached (${LIMITS.clients} clients)`),
+      tr(`الباقة الأساسية تسمح بحفظ ${LIMITS.clients} عميل. ارتقِ إلى الباقة الاحترافية لحفظ عدد غير محدود من العملاء!`, `Le plan Basic inclut ${LIMITS.clients} clients. Passez à Pro pour des clients illimités !`, `Basic includes ${LIMITS.clients} clients. Upgrade to Pro for unlimited clients!`)
     );
   }
   const c = S.C[i] || ['', '', '', ''];
@@ -270,14 +322,14 @@ export function confirmDelClient(i) {
   const invCount = invs.length;
   const remDebt = due(i);
   open_(`
-    <h2>${t('delete_client_btn')}: «${esc(c[0])}»؟</h2>
+    <h2>${t('delete_client_btn')}: «${esc(c[0])}»</h2>
     ${invCount > 0 ? `
       <div class="card mt-1" style="background:var(--bad-bg);border-color:var(--bad);padding:12px 14px">
         <strong class="overdue">${invCount} ${t('invoices_count_lbl')}${remDebt > 0 ? ` (${t('remaining_lbl')}: ${f(remDebt)})` : ''}</strong>
-        <p class="mut" style="margin:6px 0 0;font-size:13px">عند تأكيد الحذف، سيتم حذف العميل مع جميع فواتيره ودفعاته نهائيًا ولا يمكن التراجع.</p>
+        <p class="mut" style="margin:6px 0 0;font-size:13px">${tr('عند تأكيد الحذف، سيتم حذف العميل مع جميع فواتيره ودفعاته نهائيًا ولا يمكن التراجع.', 'La suppression effacera définitivement ce client ainsi que toutes ses factures et paiements.', 'Confirming will permanently delete this client along with all their invoices and payments.')}</p>
       </div>
     ` : `
-      <p class="mut">سيتم حذف العميل <strong>${esc(c[0])}</strong> نهائيًا.</p>
+      <p class="mut">${tr(`سيتم حذف العميل «${esc(c[0])}» نهائيًا.`, `Le client « ${esc(c[0])} » sera supprimé définitivement.`, `Client "${esc(c[0])}" will be permanently deleted.`)}</p>
     `}
     <div class="grid mt-2">
       <button type="button" class="danger" onclick="doDelClient(${i})">${t('confirm_delete')}</button>
@@ -342,20 +394,31 @@ export function doDelClient(i) {
     if (delRes.error) {
       const msg = String(delRes.error.message || '');
       if (/foreign key|23503|violates|policy/i.test(msg)) {
-        throw new Error('تعذر حذف العميل لأن لديه فواتير معتمدة محمية في قاعدة البيانات. شغّل ملف supabase/admin_and_auth.sql مرة واحدة في Supabase SQL Editor لتفعيل الحذف الكامل للعملاء وفواتيرهم.');
+        throw new Error(tr(
+          'تعذر حذف العميل لأن لديه فواتير معتمدة محمية في قاعدة البيانات.',
+          'Impossible de supprimer ce client car il a des factures protégées dans la base de données.',
+          'Cannot delete this client because they have protected invoices in the database.'
+        ));
       }
       throw delRes.error;
     }
     if (Array.isArray(delRes.data) && delRes.data.length === 0) {
-      throw new Error('قاعدة البيانات منعت حذف هذا العميل (صلاحيات الحذف). شغّل ملف supabase/admin_and_auth.sql مرة واحدة في Supabase SQL Editor لتفعيل الحذف الفوري.');
+      throw new Error(tr(
+        'قاعدة البيانات منعت حذف هذا العميل.',
+        'La base de données a refusé la suppression de ce client.',
+        'Database permission prevented deleting this client.'
+      ));
     }
-  }, 'تم حذف العميل نهائيًا ✓');
+  }, tr('تم حذف العميل نهائيًا ✓', 'Client supprimé définitivement ✓', 'Client permanently deleted ✓'));
 }
 
 export function saveClient(e, i) {
   e.preventDefault();
   if (i < 0 && !canAddClient()) {
-    return showUpgrade(`وصلت للحد الأقصى (${LIMITS.clients} عميل)`, 'ارتقِ للاحترافية لإضافة عملاء بلا حدود.');
+    return showUpgrade(
+      tr(`وصلت للحد الأقصى (${LIMITS.clients} عميل)`, `Limite atteinte (${LIMITS.clients} clients)`, `Limit reached (${LIMITS.clients} clients)`),
+      tr('ارتقِ للاحترافية لإضافة عملاء بلا حدود.', 'Passez à Pro pour ajouter des clients illimités.', 'Upgrade to Pro for unlimited clients.')
+    );
   }
   const x = Object.fromEntries(new FormData(e.target));
   let w = String(x.w || '').replace(/\D/g, '');
@@ -371,4 +434,3 @@ export function saveClient(e, i) {
     ok(await (i < 0 ? S.db.from('clients').insert(row) : S.db.from('clients').update(row).eq('id', S.C[i][4])));
   });
 }
-

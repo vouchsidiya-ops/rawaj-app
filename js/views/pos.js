@@ -1,22 +1,22 @@
 import { S, isPro, payLines, run, getGoal, setGoalVal, deductStockForItems } from '../state.js';
-import { esc, f, M, day, open_, ok, opts, pal, font, logoURL, toast } from '../utils.js';
-import { t } from '../i18n.js';
+import { esc, f, day, open_, ok, pal, font, logoURL, toast } from '../utils.js';
+import { t, tr } from '../i18n.js';
 import { ico } from '../icons.js';
 import { requirePro, proTag } from '../plans.js';
 import { methodPillsHTML, nextInvoiceNumber } from './invoices.js';
 
-/* --- 1. Quick POS (Instant Sale / الكاشير السريع) [PRO] --- */
+/* --- 1. Quick POS (Instant Sale) [PRO] --- */
 export function quickPOS(trialAllowed = false) {
   if (!trialAllowed && !requirePro(
-    'كاشير البيع السريع (نقطة البيع الفورية)',
-    'أتمّ عمليات البيع وأصدر فاتورة وإيصالًا فوريًا خلال 5 ثوانٍ مع دعم Bankily وSedad وMasrvi — حصريًا في الباقة الاحترافية.',
+    tr('كاشير البيع السريع (نقطة البيع الفورية)', 'Caisse rapide (POS instantané)', 'Quick POS (Instant Sale)'),
+    tr('أتمّ عمليات البيع وأصدر فاتورة وإيصالًا فوريًا خلال 5 ثوانٍ مع دعم Bankily وSedad وMasrvi — حصريًا في الباقة الاحترافية.', 'Encaissez vos ventes et créez un reçu en 5 secondes avec Bankily, Sedad et Masrvi — inclus dans Pro.', 'Complete sales and issue an instant receipt in 5 seconds with Bankily, Sedad & Masrvi — included in Pro.'),
     () => quickPOS(true)
   )) return;
 
   if (!S.P.length) {
     return open_(`
-      <h2>تجهيز الكاشير السريع</h2>
-      <p class="mut">أضف منتجًا واحدًا على الأقل لاستخدام الكاشير السريع.</p>
+      <h2>${tr('تجهيز الكاشير السريع', 'Configurer la caisse rapide', 'Setup Quick POS')}</h2>
+      <p class="mut">${tr('أضف منتجًا واحدًا على الأقل لاستخدام الكاشير السريع.', 'Ajoutez au moins un produit pour utiliser la caisse rapide.', 'Add at least one product to use Quick POS.')}</p>
       <div class="row-start mt-2">
         <button class="p" onclick="dlg.close();go(2);itemForm()">+ ${t('nav_products')}</button>
       </div>
@@ -32,7 +32,7 @@ function renderPOSModal() {
   const mroTxt = total > 0 ? `≈ ${(Math.round(total * 10)).toLocaleString('en-US')} ${t('mro_equiv')}` : '';
   const clientOpts = [
     ...S.C.map((c, i) => `<option value="${i}">${esc(c[0])}</option>`),
-    `<option value="__walkin__" ${S.C.length ? '' : 'selected'}>عميل نقدي عابر</option>`
+    `<option value="__walkin__" ${S.C.length ? '' : 'selected'}>${tr('عميل نقدي عابر', 'Client de passage', 'Walk-in customer')}</option>`
   ].join('');
 
   open_(`
@@ -40,7 +40,7 @@ function renderPOSModal() {
       <span class="set-ico acc">${ico('bolt', 20)}</span>
       <div>
         <h2 style="margin:0">${t('quick_pos')}</h2>
-        <div class="mut">اضغط على المنتجات لإضافتها وعدّل السعر عند المساومة</div>
+        <div class="mut">${tr('اضغط على المنتجات لإضافتها وعدّل السعر عند الحاجة', 'Touchez les produits pour les ajouter et ajustez le prix si besoin', 'Tap products to add and adjust price if needed')}</div>
       </div>
     </div>
 
@@ -72,7 +72,7 @@ function renderPOSModal() {
               </div>
             </div>
           `).join('')
-        : '<p class="mut" style="margin:0;text-align:center">اختر منتجًا من الأعلى للبدء</p>'
+        : `<p class="mut" style="margin:0;text-align:center">${tr('اختر منتجًا من الأعلى للبدء', 'Sélectionnez un produit ci-dessus', 'Tap a product above to begin')}</p>`
       }
       <div class="row mt-1" style="padding-top:6px">
         <div>
@@ -93,7 +93,7 @@ function renderPOSModal() {
         <select name="pmode" onchange="document.getElementById('posPartWrap').hidden=this.value!=='partial'">
           <option value="full">${t('pay_state_paid')}</option>
           <option value="partial">${t('pay_state_partial')}</option>
-          <option value="credit">آجل (كريدي / دين)</option>
+          <option value="credit">${tr('آجل (كريدي / دين)', 'Crédit / À payer', 'Credit / Unpaid')}</option>
         </select>
       </label>
       <div id="posPartWrap" hidden>
@@ -101,7 +101,7 @@ function renderPOSModal() {
           <input name="part_amt" type="number" min="1" max="${Math.max(1, total)}" step="0.01" placeholder="${esc(t('paid_now_lbl'))}">
         </label>
       </div>
-      <button class="acc mt-1" style="width:100%" ${total > 0 ? '' : 'disabled'}>إتمام البيع وإصدار الإيصال (${f(total)})</button>
+      <button class="acc mt-1" style="width:100%" ${total > 0 ? '' : 'disabled'}>${tr('إتمام البيع وإصدار الإيصال', 'Valider la vente et créer le reçu', 'Complete sale & issue receipt')} (${f(total)})</button>
     </form>
   `);
 }
@@ -133,29 +133,32 @@ export function posQty(cartIdx, delta) {
 
 export function posCheckout(e) {
   e.preventDefault();
-  if (!S.posCart.length) return toast('اختر منتجًا أولًا');
+  if (!S.posCart.length) return toast(tr('اختر منتجًا أولًا', 'Choisissez un produit d’abord', 'Select a product first'));
   const form = e.target;
   const rawC = form.c.value;
   const method = form.m.value;
   const pmode = form.pmode.value;
   const total = S.posCart.reduce((a, it) => a + it.qty * it.price, 0);
   const payAmt = pmode === 'credit' ? 0 : (pmode === 'partial' ? +form.part_amt.value : total);
-  if (pmode !== 'credit' && (!(payAmt > 0) || payAmt > total)) return toast('أدخل مبلغ دفع صحيح');
+  if (pmode !== 'credit' && (!(payAmt > 0) || payAmt > total)) {
+    return toast(tr('أدخل مبلغ دفع صحيح', 'Entrez un montant valide', 'Enter a valid payment amount'));
+  }
 
+  const walkinName = tr('عميل نقدي', 'Client comptant', 'Walk-in client');
   let createdNum = '';
   run(async () => {
-    let clientIdx = rawC === '__walkin__' ? S.C.findIndex(c => c[0] === 'عميل نقدي') : +rawC;
+    let clientIdx = rawC === '__walkin__' ? S.C.findIndex(c => c[0] === walkinName || c[0] === 'عميل نقدي') : +rawC;
     let dbClientId = clientIdx >= 0 ? S.C[clientIdx]?.[4] : null;
     if (clientIdx < 0) {
       if (S.DEMO) {
         const cid = 'c-walkin-' + Date.now();
-        S.C.push(['عميل نقدي', '', '', '', cid]);
+        S.C.push([walkinName, '', '', '', cid]);
         clientIdx = S.C.length - 1;
         dbClientId = cid;
       } else {
-        const ins = ok(await S.db.from('clients').insert({ workspace_id: S.WS, name: 'عميل نقدي', whatsapp: '', business: '', notes: '' }).select('id').single());
+        const ins = ok(await S.db.from('clients').insert({ workspace_id: S.WS, name: walkinName, whatsapp: '', business: '', notes: '' }).select('id').single());
         dbClientId = ins.id;
-        S.C.push(['عميل نقدي', '', '', '', dbClientId]);
+        S.C.push([walkinName, '', '', '', dbClientId]);
         clientIdx = S.C.length - 1;
       }
     }
@@ -211,18 +214,22 @@ export function posCheckout(e) {
     }
     await deductStockForItems(cartSnapshot);
     S.posCart = [];
-  }, pmode === 'credit' ? 'تم تسجيل الفاتورة الآجلة ✓' : 'تم إتمام البيع وإصدار الإيصال ✓').then(() => {
+  }, pmode === 'credit'
+    ? tr('تم تسجيل الفاتورة الآجلة ✓', 'Facture à crédit enregistrée ✓', 'Credit invoice saved ✓')
+    : tr('تم إتمام البيع وإصدار الإيصال ✓', 'Vente validée et reçu créé ✓', 'Sale completed & receipt issued ✓')).then(() => {
     if (createdNum && window.show) setTimeout(() => window.show(createdNum), 180);
   });
 }
 
 export function copyPayCardText() {
   const shareTxt = [
-    `حسابات الدفع لـ ${S.BIZ}:`,
+    tr(`حسابات الدفع لـ ${S.BIZ}:`, `Comptes de paiement — ${S.BIZ} :`, `Payment accounts — ${S.BIZ}:`),
     ...payLines(),
-    'يرجى إرسال رقم العملية بعد التحويل للتأكيد السريع. شكرًا لتعاملكم معنا!'
+    tr('يرجى إرسال رقم العملية بعد التحويل للتأكيد السريع. شكرًا لتعاملكم معنا!', 'Merci d’envoyer la référence après le transfert. Merci pour votre confiance !', 'Please send the transfer reference after payment. Thank you!')
   ].join('\n');
-  navigator.clipboard.writeText(shareTxt).then(() => toast('تم نسخ حسابات الدفع ✓')).catch(() => toast('تعذر النسخ'));
+  navigator.clipboard.writeText(shareTxt)
+    .then(() => toast(tr('تم نسخ حسابات الدفع ✓', 'Comptes copiés ✓', 'Accounts copied ✓')))
+    .catch(() => toast(tr('تعذر النسخ', 'Copie impossible', 'Copy failed')));
 }
 
 /* --- 2. Digital Payment Card (Bankily / Sedad / Masrvi) --- */
@@ -231,13 +238,13 @@ export function paymentCardModal() {
     ['Bankily', S.BZ.bankily],
     ['Sedad', S.BZ.sedad],
     ['Masrvi', S.BZ.masrvi],
-    ['الهاتف', S.BZ.phone]
+    [tr('الهاتف', 'Téléphone', 'Phone'), S.BZ.phone]
   ].filter(([, v]) => v);
 
   const shareTxt = [
-    `حسابات الدفع لـ ${S.BIZ}:`,
+    tr(`حسابات الدفع لـ ${S.BIZ}:`, `Comptes de paiement — ${S.BIZ} :`, `Payment accounts — ${S.BIZ}:`),
     ...payLines(),
-    'يرجى إرسال رقم العملية بعد التحويل للتأكيد السريع. شكرًا لتعاملكم معنا!'
+    tr('يرجى إرسال رقم العملية بعد التحويل للتأكيد السريع. شكرًا لتعاملكم معنا!', 'Merci d’envoyer la référence après le transfert. Merci pour votre confiance !', 'Please send the transfer reference after payment. Thank you!')
   ].join('\n');
 
   open_(`
@@ -245,7 +252,7 @@ export function paymentCardModal() {
       <span class="set-ico acc">${ico('card', 20)}</span>
       <div>
         <h2 style="margin:0">${t('pay_card')}</h2>
-        <div class="mut">شارك حسابات Bankily وSedad وMasrvi بضغطة واحدة</div>
+        <div class="mut">${tr('شارك حسابات Bankily وSedad وMasrvi بضغطة واحدة', 'Partagez vos comptes Bankily, Sedad et Masrvi en un clic', 'Share Bankily, Sedad & Masrvi numbers in one tap')}</div>
       </div>
     </div>
 
@@ -253,7 +260,7 @@ export function paymentCardModal() {
       <div class="row">
         <div>
           <strong style="font-size:20px;color:#fff">${esc(S.BIZ)}</strong>
-          <div style="color:#cfe2e6;font-size:12.5px">${esc(S.BZ.address || 'موريتانيا · حسابات التحويل الرسمية')}</div>
+          <div style="color:#cfe2e6;font-size:12.5px">${esc(S.BZ.address || tr('موريتانيا · حسابات التحويل الرسمية', 'Mauritanie · Comptes de transfert officiels', 'Mauritania · Official transfer accounts'))}</div>
         </div>
         <span class="chip-gold"></span>
       </div>
@@ -261,32 +268,32 @@ export function paymentCardModal() {
       ${accounts.length
         ? `<div class="pay-card-nums">
             ${accounts.map(([lbl, num]) => `
-              <button type="button" class="pay-num-row" onclick="navigator.clipboard.writeText('${esc(num)}');toast('تم نسخ رقم ${esc(lbl)}')">
+              <button type="button" class="pay-num-row" onclick="navigator.clipboard.writeText('${esc(num)}');toast('${esc(tr(`تم نسخ رقم ${lbl}`, `Numéro ${lbl} copié`, `${lbl} number copied`))}')">
                 <span>${esc(lbl)}</span>
                 <strong dir="ltr">${esc(num)}</strong>
               </button>
             `).join('')}
           </div>`
-        : `<p style="color:#cfe2e6;margin:18px 0">لم تُضف أرقام Bankily أو Sedad بعد.</p>`
+        : `<p style="color:#cfe2e6;margin:18px 0">${tr('لم تُضف أرقام Bankily أو Sedad بعد.', 'Aucun compte Bankily ou Sedad ajouté.', 'No Bankily or Sedad numbers added yet.')}</p>`
       }
     </div>
 
     <div class="row-start mt-2">
       ${accounts.length
-        ? `<button class="p" onclick="copyPayCardText()">نسخ الكل</button>
-           <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(shareTxt)}">مشاركة واتساب</a>
-           <button class="acc" onclick="downloadPayCardPNG()">تنزيل PNG ${proTag()}</button>`
+        ? `<button class="p" onclick="copyPayCardText()">${tr('نسخ الكل', 'Tout copier', 'Copy all')}</button>
+           <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(shareTxt)}">${tr('مشاركة واتساب', 'Partager WhatsApp', 'Share WhatsApp')}</a>
+           <button class="acc" onclick="downloadPayCardPNG()">${tr('تنزيل PNG', 'Télécharger PNG', 'Download PNG')} ${proTag()}</button>`
         : ''
       }
-      <button onclick="bizForm()">تعديل الحسابات</button>
+      <button onclick="bizForm()">${tr('تعديل الحسابات', 'Modifier les comptes', 'Edit accounts')}</button>
     </div>
   `);
 }
 
 export async function downloadPayCardPNG() {
   if (!requirePro(
-    'تنزيل بطاقة الدفع الرقمية كصورة PNG',
-    'حمّل بطاقة دفع فاخرة بشعارك وأرقام بنكيلي وسداد ومصرفي لإرسالها مباشرة في واتساب — حصرية للباقة الاحترافية.'
+    tr('تنزيل بطاقة الدفع الرقمية كصورة PNG', 'Télécharger la carte de paiement PNG', 'Download Payment Card PNG'),
+    tr('حمّل بطاقة دفع فاخرة بشعارك وأرقام Bankily وSedad وMasrvi لإرسالها في واتساب — حصرية للباقة الاحترافية.', 'Téléchargez votre carte de paiement avec vos comptes Bankily, Sedad et Masrvi — inclus dans Pro.', 'Download a branded payment card with your Bankily, Sedad & Masrvi numbers — included in Pro.')
   )) return;
 
   const p = (S.BR && isPro()) ? pal(S.BR) : { dk: '#0b3a46', lt: '#f7f4ee', ac: '#f5a623' };
@@ -307,27 +314,34 @@ export async function downloadPayCardPNG() {
   g.fillRect(0, 0, 1080, 18);
   g.fillRect(0, 662, 1080, 18);
 
-  g.direction = 'rtl';
-  g.textAlign = 'right';
-  let x = 1000;
+  const isRtl = document.documentElement.dir === 'rtl';
+  g.direction = isRtl ? 'rtl' : 'ltr';
+  g.textAlign = isRtl ? 'right' : 'left';
+  let x = isRtl ? 1000 : 80;
   if (S.BR && isPro()) {
     const im = new Image();
     im.src = logoURL(S.BR);
     try {
       await im.decode();
       g.fillStyle = '#fff';
-      g.fillRect(855, 65, 145, 145);
-      g.drawImage(im, 870, 80, 115, 115);
-      x = 825;
+      if (isRtl) {
+        g.fillRect(855, 65, 145, 145);
+        g.drawImage(im, 870, 80, 115, 115);
+        x = 825;
+      } else {
+        g.fillRect(80, 65, 145, 145);
+        g.drawImage(im, 95, 80, 115, 115);
+        x = 255;
+      }
     } catch (_) {}
   }
 
   g.fillStyle = '#ffffff';
   g.font = `700 60px "${ft}",Tajawal`;
-  g.fillText(S.BIZ, x, 138, x - 60);
+  g.fillText(S.BIZ, x, 138, 740);
   g.fillStyle = '#cfe2e6';
   g.font = `400 32px "${ft}",Tajawal`;
-  g.fillText('حسابات الدفع والتحويل الرسمية', x, 195, x - 60);
+  g.fillText(tr('حسابات الدفع والتحويل الرسمية', 'Comptes de paiement officiels', 'Official Payment Accounts'), x, 195, 740);
 
   const lines = payLines();
   let y = 310;
@@ -336,7 +350,7 @@ export async function downloadPayCardPNG() {
     g.fillRect(70, y - 48, 940, 68);
     g.fillStyle = '#ffca63';
     g.font = '700 36px Tajawal';
-    g.fillText(line, 980, y, 880);
+    g.fillText(line, isRtl ? 980 : 100, y, 880);
     y += 82;
   }
 
@@ -344,17 +358,17 @@ export async function downloadPayCardPNG() {
   a.href = c.toDataURL('image/png');
   a.download = 'rawaj-payment-card.png';
   a.click();
-  toast('تم تنزيل بطاقة الدفع الرقمية');
+  toast(tr('تم تنزيل بطاقة الدفع الرقمية', 'Carte de paiement téléchargée', 'Payment card downloaded'));
 }
 
 /* --- 3. Monthly Revenue Goal Modal --- */
 export function goalForm() {
   const cur = getGoal();
   open_(`
-    <h2>هدف المبيعات الشهري 🎯</h2>
-    <p class="mut">حدد المبلغ الذي تطمح لتحصيله هذا الشهر ليتابع رَواج تقدمك يوميًا.</p>
+    <h2>${tr('هدف المبيعات الشهري 🎯', 'Objectif mensuel 🎯', 'Monthly Sales Goal 🎯')}</h2>
+    <p class="mut">${tr('حدد المبلغ الذي تطمح لتحصيله هذا الشهر ليتابع رواج تقدمك يوميًا.', 'Définissez votre objectif mensuel pour suivre vos progrès chaque jour.', 'Set your monthly collection target to track progress daily.')}</p>
     <form onsubmit="saveGoal(event)">
-      <label>الهدف الشهري (بالأوقية)
+      <label>${tr('الهدف الشهري (بالأوقية)', 'Objectif mensuel (MRU)', 'Monthly target (MRU)')}
         <input name="g" type="number" min="0" step="100" value="${cur || 50000}" required>
       </label>
       <div class="row-start mt-1">
@@ -363,7 +377,7 @@ export function goalForm() {
         <button type="button" class="sm" onclick="this.form.g.value=100000">100,000</button>
         <button type="button" class="sm" onclick="this.form.g.value=250000">250,000</button>
       </div>
-      <button class="p mt-2" style="width:100%">حفظ الهدف</button>
+      <button class="p mt-2" style="width:100%">${tr('حفظ الهدف', 'Enregistrer l’objectif', 'Save goal')}</button>
     </form>
   `);
 }
@@ -373,5 +387,5 @@ export function saveGoal(e) {
   setGoalVal(+e.target.g.value);
   document.getElementById('dlg').close();
   window.render();
-  toast('تم تحديث هدف المبيعات الشهري');
+  toast(tr('تم تحديث هدف المبيعات الشهري', 'Objectif mensuel mis à jour', 'Monthly goal updated'));
 }

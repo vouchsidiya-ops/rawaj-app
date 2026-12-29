@@ -1,23 +1,28 @@
 import { S, isPro, run, get, rem, paid, st, pn, clientName, clientWa, due as clientDue } from '../state.js';
 import { esc, f, M, day, wa, open_, ok, fail, toast, sum, apiUrl, formatChatHTML } from '../utils.js';
+import { t, tr, statusLabel, payMethodLabel } from '../i18n.js';
 import { LIMITS, proTrialLeft, proTrialLabel, hasProTrial, consumeProTrial } from '../plans.js';
 
-const CHIPS = [
-  'رتّب لي الفواتير حسب الأولوية والديون',
-  'ما هي الفواتير المتأخرة الآن؟',
-  'من أكثر عميل عليه مبالغ متبقية؟',
-  'لخّص لي وضع الفواتير والتحصيل'
-];
+function getChips() {
+  return [
+    tr('رتّب لي الفواتير حسب الأولوية والديون', 'Trie mes factures par priorité et dettes', 'Sort my invoices by priority and debt'),
+    tr('ما هي الفواتير المتأخرة الآن؟', 'Quelles factures sont en retard ?', 'Which invoices are overdue right now?'),
+    tr('من أكثر عميل عليه مبالغ متبقية؟', 'Quel client a le plus gros solde dû ?', 'Which client owes the most?'),
+    tr('لخّص لي وضع الفواتير والتحصيل', 'Résume mes factures et encaissements', 'Summarize my invoices and collections')
+  ];
+}
 
-const STATUS_AR = { draft: 'مسودة', paid: 'مدفوعة', overdue: 'متأخرة', partial: 'جزئية', unpaid: 'غير مدفوعة', all: 'الكل' };
-const SORT_AR = {
-  due_soon: 'الأقدم استحقاقًا أولًا',
-  highest_rem: 'الأعلى دينًا متبقيًا أولًا',
-  highest_total: 'الأعلى مبلغًا أولًا',
-  status: 'حسب الحالة (المتأخرة ثم غير المسددة)',
-  newest: 'الأحدث أولًا'
-};
-const AI_NAME = 'مساعد الفواتير';
+function sortLabel(by) {
+  const map = {
+    due_soon: t('sort_due_soon'),
+    highest_rem: t('sort_highest_rem'),
+    highest_total: t('sort_highest_total'),
+    status: t('sort_status'),
+    newest: t('sort_newest')
+  };
+  return map[by] || by;
+}
+function aiName() { return t('nav_assistant'); }
 
 /* ---------- Workspace snapshot sent to the AI assistant ---------- */
 export function buildContext() {
@@ -63,42 +68,46 @@ function localAnswer(q) {
   const overdue = open.filter(v => st(v) === 'overdue');
   const drafts = S.V.filter(v => v.draft);
   const text = String(q || '');
-  const line = v => `• **${v.n}** — ${clientName(v.c)} — المتبقي **${f(rem(v))}** (الحالة: ${STATUS_AR[st(v)] || st(v)} · الاستحقاق ${v.due})`;
+  const line = v => `• **${v.n}** — ${clientName(v.c)} — ${t('remaining_lbl')} **${f(rem(v))}** (${statusLabel(st(v))} · ${v.due})`;
 
   // 1. Specific invoice number (RW-101)
   const invMatch = text.match(/RW-\d+/i);
   if (invMatch) {
     const v = get(invMatch[0].toUpperCase());
-    if (!v) return { text: `لم أجد فاتورة برقم **${invMatch[0].toUpperCase()}** في حسابك.`, actions: [] };
+    if (!v) return { text: tr(`لم أجد فاتورة برقم **${invMatch[0].toUpperCase()}**.`, `Facture **${invMatch[0].toUpperCase()}** introuvable.`, `Invoice **${invMatch[0].toUpperCase()}** not found.`), actions: [] };
     const r = rem(v);
     const acts = [{ type: 'open_invoice', invoice: v.n }];
     if (v.draft) acts.push({ type: 'issue_draft', invoice: v.n });
     else if (r > 0) acts.push({ type: 'remind', invoice: v.n });
     return {
-      text: `تفاصيل الفاتورة **${v.n}**:\n• العميل: ${clientName(v.c)}\n• البنود: ${pn(v)}\n• الإجمالي: **${f(v.t)}** · المدفوع: ${f(paid(v))} · المتبقي: **${f(r)}**\n• الحالة: ${STATUS_AR[st(v)]} · الاستحقاق: ${v.due}`,
+      text: `${tr('تفاصيل الفاتورة', 'Détails de la facture', 'Invoice details')} **${v.n}**:\n• ${t('client_name_lbl')}: ${clientName(v.c)}\n• ${pn(v)}\n• ${t('total_lbl')}: **${f(v.t)}** · ${t('paid_lbl')}: ${f(paid(v))} · ${t('remaining_lbl')}: **${f(r)}**\n• ${statusLabel(st(v))} · ${v.due}`,
       actions: acts
     };
   }
 
   // 2. Specific client name mentioned
-  const matchedClientIdx = S.C.findIndex(c => c[0] && c[0].length >= 3 && text.includes(c[0]));
+  const matchedClientIdx = S.C.findIndex(c => c[0] && c[0].length >= 3 && text.toLowerCase().includes(c[0].toLowerCase()));
   if (matchedClientIdx >= 0) {
     const cName = S.C[matchedClientIdx][0];
     const cInvs = S.V.filter(v => v.c === matchedClientIdx);
     const owed = clientDue(matchedClientIdx);
     const openC = cInvs.filter(v => !v.draft && rem(v) > 0);
     return {
-      text: `وضع فواتير العميل **${cName}**:\n• عدد الفواتير: ${cInvs.length}\n• إجمالي المتبقي عليه: **${f(owed)}**\n${cInvs.slice(-5).map(line).join('\n') || 'لا توجد فواتير مسجلة.'}`,
+      text: tr(
+        `وضع فواتير العميل **${cName}**:\n• عدد الفواتير: ${cInvs.length}\n• إجمالي المتبقي عليه: **${f(owed)}**\n${cInvs.slice(-5).map(line).join('\n') || 'لا توجد فواتير مسجلة.'}`,
+        `Factures du client **${cName}** :\n• Nombre de factures : ${cInvs.length}\n• Reste dû total : **${f(owed)}**\n${cInvs.slice(-5).map(line).join('\n') || 'Aucune facture enregistrée.'}`,
+        `Invoices for **${cName}**:\n• Total invoices: ${cInvs.length}\n• Total remaining: **${f(owed)}**\n${cInvs.slice(-5).map(line).join('\n') || 'No invoices recorded.'}`
+      ),
       actions: openC.slice(0, 2).map(v => ({ type: 'remind', invoice: v.n }))
     };
   }
 
   // 3. Overdue invoices
-  if (/متأخر/.test(text)) {
+  if (/متأخر|retard|overdue|late/i.test(text)) {
     return {
       text: overdue.length
-        ? `الفواتير المتأخرة (${overdue.length}):\n${overdue.map(line).join('\n')}`
-        : 'ممتاز! لا توجد أي فواتير متأخرة حاليًا 🎉',
+        ? `${tr(`الفواتير المتأخرة (${overdue.length})`, `Factures en retard (${overdue.length})`, `Overdue invoices (${overdue.length})`)}:\n${overdue.map(line).join('\n')}`
+        : tr('ممتاز! لا توجد أي فواتير متأخرة حاليًا 🎉', 'Excellent ! Aucune facture en retard actuellement 🎉', 'Great! No overdue invoices right now 🎉'),
       actions: overdue.length
         ? [{ type: 'filter', status: 'overdue' }, { type: 'sort_invoices', by: 'due_soon' }, ...overdue.slice(0, 2).map(v => ({ type: 'remind', invoice: v.n }))]
         : []
@@ -106,11 +115,11 @@ function localAnswer(q) {
   }
 
   // 4. Draft invoices
-  if (/مسود/.test(text)) {
+  if (/مسود|brouillon|draft/i.test(text)) {
     return {
       text: drafts.length
-        ? `المسودات غير المعتمدة (${drafts.length}):\n${drafts.map(v => `• **${v.n}** — ${clientName(v.c)} — ${f(v.t)}`).join('\n')}`
-        : 'لا توجد مسودات معلّقة حاليًا.',
+        ? `${tr(`المسودات غير المعتمدة (${drafts.length})`, `Brouillons non validés (${drafts.length})`, `Unissued drafts (${drafts.length})`)}:\n${drafts.map(v => `• **${v.n}** — ${clientName(v.c)} — ${f(v.t)}`).join('\n')}`
+        : tr('لا توجد مسودات معلّقة حاليًا.', 'Aucun brouillon en attente.', 'No pending drafts right now.'),
       actions: drafts.length
         ? [{ type: 'filter', status: 'draft' }, ...drafts.slice(0, 2).map(v => ({ type: 'issue_draft', invoice: v.n }))]
         : []
@@ -118,23 +127,27 @@ function localAnswer(q) {
   }
 
   // 5. Top debtors
-  if (/أكثر|أكبر|ديون|عليه|مديون/.test(text)) {
+  if (/أكثر|أكبر|ديون|عليه|مديون|dette|doit|owe|debt/i.test(text)) {
     const byClient = S.C.map((c, i) => ({ name: c[0], owed: clientDue(i) })).filter(x => x.owed > 0).sort((a, b) => b.owed - a.owed);
     return {
       text: byClient.length
-        ? `العملاء حسب أعلى دين متبقٍ:\n${byClient.slice(0, 5).map((x, idx) => `${idx + 1}. **${x.name}**: ${f(x.owed)}`).join('\n')}`
-        : 'لا توجد ديون متبقية على أي عميل حاليًا ✓',
+        ? `${tr('العملاء حسب أعلى دين متبقٍ', 'Clients par dette restante', 'Clients by highest balance')}:\n${byClient.slice(0, 5).map((x, idx) => `${idx + 1}. **${x.name}**: ${f(x.owed)}`).join('\n')}`
+        : tr('لا توجد ديون متبقية على أي عميل حاليًا ✓', 'Aucune dette restante actuellement ✓', 'No remaining client debts right now ✓'),
       actions: byClient.length ? [{ type: 'sort_invoices', by: 'highest_rem' }] : []
     };
   }
 
   // 6. Organize / sort / priorities
-  if (/رتب|رتّب|نظم|نظّم|أولوي|تحصيل|تنظيم/.test(text)) {
+  if (/رتب|رتّب|نظم|نظّم|أولوي|تحصيل|تنظيم|trie|priorit|sort|organi/i.test(text)) {
     const sorted = open.slice().sort((a, b) => (a.due < b.due ? -1 : 1)).slice(0, 5);
     return {
       text: sorted.length
-        ? `رتّبت لك أولويات التحصيل (الأقرب والأكثر تأخرًا أولًا):\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nاضغط «رتّب الآن» أدناه لتطبيق الترتيب مباشرة في شاشة الفواتير.`
-        : 'كل فواتيرك مسددة ومرتّبة حاليًا ✓',
+        ? tr(
+            `رتّبت لك أولويات التحصيل (الأقرب والأكثر تأخرًا أولًا):\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nاضغط «رتّب الآن» أدناه لتطبيق الترتيب مباشرة في شاشة الفواتير.`,
+            `Priorités de recouvrement triées (les plus urgentes d’abord) :\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nCliquez sur « Trier » ci-dessous pour appliquer ce tri.`,
+            `Collection priorities sorted (most urgent first):\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nClick "Sort now" below to apply in Invoices.`
+          )
+        : tr('كل فواتيرك مسددة ومرتّبة حاليًا ✓', 'Toutes vos factures sont réglées et organisées ✓', 'All your invoices are paid and organized ✓'),
       actions: sorted.length
         ? [{ type: 'sort_invoices', by: 'status' }, { type: 'sort_invoices', by: 'due_soon' }, ...sorted.slice(0, 1).map(v => ({ type: 'remind', invoice: v.n }))]
         : [{ type: 'sort_invoices', by: 'newest' }]
@@ -143,7 +156,11 @@ function localAnswer(q) {
 
   // 7. General summary
   return {
-    text: `ملخص فواتير **${S.BIZ}**:\n• إجمالي الفواتير: **${S.V.length}** (${drafts.length} مسودة)\n• إجمالي المحصّل: **${f(totalCollected)}**\n• المتبقي غير المسدد: **${f(totalDue)}** (${open.length} فواتير)\n• المتأخرة: **${overdue.length}**`,
+    text: tr(
+      `ملخص فواتير **${S.BIZ}**:\n• إجمالي الفواتير: **${S.V.length}** (${drafts.length} مسودة)\n• إجمالي المحصّل: **${f(totalCollected)}**\n• المتبقي غير المسدد: **${f(totalDue)}** (${open.length} فواتير)\n• المتأخرة: **${overdue.length}**`,
+      `Résumé des factures — **${S.BIZ}** :\n• Total factures : **${S.V.length}** (${drafts.length} brouillons)\n• Total encaissé : **${f(totalCollected)}**\n• Reste à encaisser : **${f(totalDue)}** (${open.length} factures)\n• En retard : **${overdue.length}**`,
+      `Invoice summary — **${S.BIZ}**:\n• Total invoices: **${S.V.length}** (${drafts.length} drafts)\n• Total collected: **${f(totalCollected)}**\n• Remaining unpaid: **${f(totalDue)}** (${open.length} invoices)\n• Overdue: **${overdue.length}**`
+    ),
     actions: open.length
       ? [{ type: 'sort_invoices', by: 'status' }, { type: 'filter', status: overdue.length ? 'overdue' : 'unpaid' }]
       : [{ type: 'filter', status: 'all' }]
@@ -177,28 +194,28 @@ async function saveChat(m) {
     identity: null,
     updated_at: new Date().toISOString()
   });
-  if (r.error) toast('تعذّر حفظ المحادثة');
+  if (r.error) toast(tr('تعذّر حفظ المحادثة', 'Impossible d’enregistrer la conversation', 'Could not save chat'));
 }
 
 /* ---------- Action rendering ---------- */
 function actionLabel(a) {
   switch (a.type) {
     case 'sort_invoices':
-      return `🗂️ ترتيب الفواتير في التطبيق: <b>${esc(SORT_AR[a.by] || a.by)}</b>`;
+      return `🗂️ ${tr('ترتيب الفواتير', 'Trier les factures', 'Sort invoices')}: <b>${esc(sortLabel(a.by))}</b>`;
     case 'filter':
-      return `🔎 تصفية وعرض الفواتير: <b>${esc(STATUS_AR[a.status] || a.status)}</b>`;
+      return `🔎 ${tr('تصفية الفواتير', 'Filtrer les factures', 'Filter invoices')}: <b>${esc(a.status === 'all' ? t('filter_all') : statusLabel(a.status))}</b>`;
     case 'create_invoice': {
       const tot = a.items.reduce((s, i) => s + i.unit_price * i.qty, 0);
-      return `🧾 إنشاء فاتورة لـ <b>${esc(a.client)}</b> بإجمالي ${f(tot)} ${a.status === 'draft' ? '(مسودة)' : a.status === 'paid' ? '(مدفوعة)' : ''}`;
+      return `🧾 ${tr('إنشاء فاتورة لـ', 'Créer une facture pour', 'Create invoice for')} <b>${esc(a.client)}</b> — ${f(tot)}`;
     }
     case 'record_payment':
-      return `💵 تسجيل دفعة ${f(a.amount)} على <b>${esc(a.invoice)}</b> (${esc(M[a.method] || a.method)})`;
+      return `💵 ${tr('تسجيل دفعة', 'Enregistrer un paiement', 'Record payment')} ${f(a.amount)} — <b>${esc(a.invoice)}</b> (${esc(payMethodLabel(a.method))})`;
     case 'issue_draft':
-      return `✅ اعتماد وإصدار المسودة <b>${esc(a.invoice)}</b>`;
+      return `✅ ${tr('اعتماد المسودة', 'Valider le brouillon', 'Issue draft')} <b>${esc(a.invoice)}</b>`;
     case 'open_invoice':
-      return `📄 فتح الفاتورة <b>${esc(a.invoice)}</b>`;
+      return `📄 ${tr('فتح الفاتورة', 'Ouvrir la facture', 'Open invoice')} <b>${esc(a.invoice)}</b>`;
     case 'remind':
-      return `🔔 إرسال تذكير واتساب للفاتورة <b>${esc(a.invoice)}</b>`;
+      return `🔔 ${tr('تذكير واتساب للفاتورة', 'Rappel WhatsApp pour', 'WhatsApp reminder for')} <b>${esc(a.invoice)}</b>`;
     default:
       return esc(a.type);
   }
@@ -206,14 +223,14 @@ function actionLabel(a) {
 
 function actionBtnText(a) {
   switch (a.type) {
-    case 'sort_invoices': return 'رتّب الآن';
-    case 'filter': return 'اعرضها';
-    case 'create_invoice': return 'أنشئ الفاتورة';
-    case 'record_payment': return 'سجّل الدفعة';
-    case 'issue_draft': return 'اعتمدها';
-    case 'open_invoice': return 'افتحها';
-    case 'remind': return 'أرسل تذكير';
-    default: return 'موافق';
+    case 'sort_invoices': return tr('رتّب الآن', 'Trier', 'Sort now');
+    case 'filter': return tr('اعرضها', 'Afficher', 'Show');
+    case 'create_invoice': return tr('أنشئ الفاتورة', 'Créer', 'Create');
+    case 'record_payment': return tr('سجّل الدفعة', 'Encaisser', 'Record');
+    case 'issue_draft': return t('btn_issue');
+    case 'open_invoice': return tr('افتحها', 'Ouvrir', 'Open');
+    case 'remind': return tr('تذكير واتساب', 'Rappel WhatsApp', 'WhatsApp Reminder');
+    default: return tr('موافق', 'OK', 'OK');
   }
 }
 
@@ -223,7 +240,7 @@ function actionsHTML(m, mi) {
     <div class="ag-action ${a.done ? 'done' : ''}">
       <span>${actionLabel(a)}</span>
       ${a.done
-        ? '<em class="paid">تم ✓</em>'
+        ? `<em class="paid">${tr('تم ✓', 'Fait ✓', 'Done ✓')}</em>`
         : `<button type="button" class="sm acc" onclick="runAgentAction(${mi},${ai})">${actionBtnText(a)}</button>`}
     </div>`).join('')}</div>`;
 }
@@ -236,18 +253,19 @@ export function assistantView() {
   const totRem = sum(live.map(rem));
   const overdueCnt = live.filter(v => st(v) === 'overdue').length;
   const draftCnt = S.V.filter(v => v.draft).length;
+  const name = aiName();
 
   const h = `
     <section class="app-hero" style="margin-bottom:14px">
       <div>
-        <span class="pro-pill lg">${isPro() ? 'الباقة الاحترافية · PRO' : isTrial ? `جرّب Pro مجاناً 14 يوماً · ${esc(proTrialLabel())}` : 'انتهت التجربة المجانية (14 يوماً) · PRO'}</span>
-        <h2 style="margin-top:8px">${AI_NAME} بالذكاء الاصطناعي</h2>
-        <p>ينظّم ويرتّب فواتيرك داخل التطبيق، يكشف المتأخرات والديون، ويجيب عن أي سؤال يخص فواتيرك وعملائك فورًا.</p>
-        ${blocked ? '<button class="acc" onclick="showUpgrade(\'مساعد الفواتير بالذكاء الاصطناعي\',\'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.\')">افتح مساعد الفواتير في PRO</button>' : ''}
+        <span class="pro-pill lg">${isPro() ? 'PRO' : isTrial ? `${t('trial_banner_cta')} · ${esc(proTrialLabel())}` : 'PRO'}</span>
+        <h2 style="margin-top:8px">${esc(name)}</h2>
+        <p>${tr('ينظّم ويرتّب فواتيرك داخل التطبيق، يكشف المتأخرات والديون، ويجيب عن أي سؤال يخص فواتيرك وعملائك فورًا.', 'Organise vos factures, détecte les retards et répond instantanément à toute question sur vos clients.', 'Organizes your invoices, spots overdue balances, and answers any question about your clients instantly.')}</p>
+        ${blocked ? `<button class="acc" onclick="showUpgrade('${esc(name)}')">${tr('افتح مساعد الفواتير في PRO', 'Débloquer avec PRO', 'Unlock with PRO')}</button>` : ''}
       </div>
       <div class="hero-art-stage" style="display:flex;justify-content:center">
         <div class="tile-3d" style="width:128px;height:128px;border-radius:30px;padding:10px">
-          <img src="assets/ico-invoice.jpg" alt="${AI_NAME}">
+          <img src="assets/ico-invoice.jpg" alt="${esc(name)}">
         </div>
       </div>
     </section>
@@ -255,16 +273,10 @@ export function assistantView() {
 
   if (blocked) {
     return h + `
-      <div class="grid">
-        <div class="card"><strong>ترتيب وتنظيم الفواتير</strong><p class="mut" style="margin:6px 0 0">يرتّب فواتيرك حسب الأولوية والاستحقاق والديون بضغطة واحدة.</p></div>
-        <div class="card"><strong>اسأله أي شيء عن فواتيرك</strong><p class="mut" style="margin:6px 0 0">«كم المتبقي على أحمد؟» «ما الفواتير المتأخرة؟» ويجيبك فورًا من بياناتك.</p></div>
-        <div class="card"><strong>ينفّذ أوامرك بضغطة</strong><p class="mut" style="margin:6px 0 0">ينشئ فاتورة أو يسجّل دفعة أو يعتمد مسودة أو يجهّز تذكير واتساب.</p></div>
-        <div class="card"><strong>100 رسالة شهريًا</strong><p class="mut" style="margin:6px 0 0">للباقة الاحترافية Pro، مع كل ميزات رواج.</p></div>
-      </div>
       <div class="card mt-2" style="text-align:center">
-        <strong>انتهت تجربتك المجانية (14 يوماً) بدون أي خصم</strong>
-        <p class="mut">اشترك في Pro داخل التطبيق ببانكيلي أو سداد أو مصرفي للمتابعة.</p>
-        <button class="acc" onclick="proSubscribeModal('monthly')">اشترك في Pro الآن</button>
+        <strong>${tr('انتهى الشهر المجاني تلقائياً بدون أي خصم', 'Mois gratuit terminé sans frais', 'Free month ended with zero charges')}</strong>
+        <p class="mut">${tr('اشترك في Pro للمتابعة.', 'Passez à Pro pour continuer.', 'Upgrade to Pro to continue.')}</p>
+        <button class="acc" onclick="proSubscribeModal('monthly')">${t('pay_in_app_btn')}</button>
       </div>
     `;
   }
@@ -274,15 +286,15 @@ export function assistantView() {
     ${isTrial ? `
       <div class="trial-pill-bar mb-1">
         <div class="row" style="gap:8px">
-          <span><strong>جرّب Pro مجاناً 14 يوماً:</strong> ${esc(proTrialLabel())} — بدون بطاقة وتنتهي تلقائيًا بلا خصم</span>
-          <button type="button" class="sm acc" onclick="plans()">باقة Pro</button>
+          <span><strong>${t('trial_banner_cta')}:</strong> ${esc(proTrialLabel())}</span>
+          <button type="button" class="sm acc" onclick="plans()">PRO</button>
         </div>
       </div>` : ''}
 
     <div class="inv-strip mb-1">
-      <div class="inv-strip-box"><span>الفواتير</span><strong>${S.V.length}</strong></div>
-      <div class="inv-strip-box"><span>المتبقي</span><strong class="${totRem > 0 ? 'overdue' : 'paid'}">${f(totRem)}</strong></div>
-      <div class="inv-strip-box"><span>متأخرة / مسودات</span><strong>${overdueCnt} / ${draftCnt}</strong></div>
+      <div class="inv-strip-box"><span>${t('nav_invoices')}</span><strong>${S.V.length}</strong></div>
+      <div class="inv-strip-box"><span>${t('remaining_lbl')}</span><strong class="${totRem > 0 ? 'overdue' : 'paid'}">${f(totRem)}</strong></div>
+      <div class="inv-strip-box"><span>${t('filter_overdue')} / ${t('filter_draft')}</span><strong>${overdueCnt} / ${draftCnt}</strong></div>
     </div>
 
     <div id="agChat">
@@ -293,30 +305,31 @@ export function assistantView() {
           return `
             <div class="msg ${isMe ? 'me' : ''}">
               ${isMe ? `<div class="msg-txt">${esc(text)}</div>` : formatChatHTML(text)}
-              ${!isMe ? `${actionsHTML(m, i)}<div class="msg-actions"><button type="button" class="msg-copy" onclick="copyAgentMsg(${i})">نسخ</button></div>` : ''}
+              ${!isMe ? `${actionsHTML(m, i)}<div class="msg-actions"><button type="button" class="msg-copy" onclick="copyAgentMsg(${i})">${tr('نسخ', 'Copier', 'Copy')}</button></div>` : ''}
             </div>`;
         }).join('')
-      : `<div class="msg">أهلًا 👋 أنا <strong>${AI_NAME}</strong>. اسألني أي شيء عن فواتيرك وعملائك، أو اطلب مني ترتيب الفواتير حسب الأولوية أو إنشاء فاتورة أو تسجيل دفعة.</div>`}
-    ${S.WAIT ? `<div class="msg msg-wait">${esc(S.WAIT_MSG || 'جارٍ تحليل فواتيرك…')}</div>` : ''}
+      : `<div class="msg">${tr(`أهلًا 👋 أنا <strong>${name}</strong>. اسألني أي شيء عن فواتيرك وعملائك.`, `Bonjour 👋 Je suis <strong>${name}</strong>. Posez-moi toute question sur vos factures et clients.`, `Hi 👋 I’m <strong>${name}</strong>. Ask me anything about your invoices and clients.`)}</div>`}
+    ${S.WAIT ? `<div class="msg msg-wait">${esc(S.WAIT_MSG || tr('جارٍ تحليل فواتيرك…', 'Analyse de vos factures…', 'Analyzing your invoices…'))}</div>` : ''}
     </div>
 
-    <div class="chips">${CHIPS.map((c, i) => `<button type="button" onclick="chip(${i})">${c}</button>`).join('')}</div>
+    <div class="chips">${getChips().map((c, i) => `<button type="button" onclick="chip(${i})">${esc(c)}</button>`).join('')}</div>
     <form onsubmit="ask(event)" class="studio-form">
-      <textarea id="agentQ" name="q" rows="2" required maxlength="1500" placeholder="مثال: رتّب الفواتير حسب المتأخر، أو كم المتبقي على فاتورة RW-101؟">${esc(S.LAST_Q || '')}</textarea>
+      <textarea id="agentQ" name="q" rows="2" required maxlength="1500" placeholder="${esc(tr('مثال: رتّب الفواتير حسب المتأخر، أو كم المتبقي على فاتورة RW-101؟', 'Ex : Quelles factures sont en retard ? Ou reste dû sur RW-101 ?', 'e.g. Which invoices are overdue? Or remaining on RW-101?'))}">${esc(S.LAST_Q || '')}</textarea>
       <div class="row-start mt-2">
-        <button class="p" ${S.WAIT ? 'disabled' : ''}>إرسال</button>
-        <button type="button" onclick="newChat()">محادثة جديدة</button>
-        ${!S.DEMO ? '<button type="button" onclick="history_()">السجل</button>' : ''}
+        <button class="p" ${S.WAIT ? 'disabled' : ''}>${tr('إرسال', 'Envoyer', 'Send')}</button>
+        <button type="button" onclick="newChat()">${tr('محادثة جديدة', 'Nouvelle discussion', 'New chat')}</button>
+        ${!S.DEMO ? `<button type="button" onclick="history_()">${tr('السجل', 'Historique', 'History')}</button>` : ''}
       </div>
     </form>
   `;
 }
 
 export function chip(i) {
-  const t = document.querySelector('[name=q]');
-  if (t && CHIPS[i]) {
-    t.value = CHIPS[i];
-    t.focus();
+  const inp = document.querySelector('[name=q]');
+  const list = getChips();
+  if (inp && list[i]) {
+    inp.value = list[i];
+    inp.focus();
   }
 }
 
@@ -324,7 +337,9 @@ export function copyAgentMsg(idx) {
   const m = S.CHAT[idx];
   if (!m) return;
   const txt = String(m.show ?? m.content ?? '').trim();
-  navigator.clipboard?.writeText(txt).then(() => toast('تم نسخ النص ✓')).catch(() => toast('تعذر النسخ'));
+  navigator.clipboard?.writeText(txt)
+    .then(() => toast(tr('تم نسخ النص ✓', 'Copié ✓', 'Copied ✓')))
+    .catch(() => toast(tr('تعذر النسخ', 'Copie impossible', 'Copy failed')));
 }
 
 /* ---------- Asking the agent ---------- */
@@ -392,17 +407,17 @@ async function sendPrompt(q) {
   if (S.WAIT) return;
   if (!isPro() && proTrialLeft() <= 0) {
     window.render();
-    return open_('<p class="overdue">انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.</p><p class="mt-2"><button class="acc" onclick="dlg.close();proSubscribeModal(\'monthly\')">اشترك في Pro الآن</button></p>');
+    return open_(`<p class="overdue">${tr('انتهى الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.', 'Mois gratuit terminé sans frais. Passez à Pro pour continuer.', 'Free month ended with zero charges. Upgrade to Pro to continue.')}</p><p class="mt-2"><button class="acc" onclick="dlg.close();proSubscribeModal('monthly')">${t('pay_in_app_btn')}</button></p>`);
   }
   if (isPro() && !S.DEMO && await monthMsgCount() >= 100) {
-    return open_('<p class="overdue">وصلت إلى حد 100 رسالة للمساعد هذا الشهر. يتجدد الحد بداية الشهر القادم.</p>');
+    return open_(`<p class="overdue">${tr('وصلت إلى حد 100 رسالة للمساعد هذا الشهر. يتجدد الحد بداية الشهر القادم.', 'Limite de 100 messages atteinte ce mois-ci. Elle se renouvelle le mois prochain.', 'Reached 100 assistant messages this month. Resets next month.')}</p>`);
   }
 
   const mine = S.CHAT;
   mine.push({ role: 'user', content: q });
   S.LAST_Q = '';
   S.WAIT = true;
-  S.WAIT_MSG = 'جارٍ تحليل فواتيرك…';
+  S.WAIT_MSG = tr('جارٍ تحليل فواتيرك…', 'Analyse de vos factures…', 'Analyzing your invoices…');
   window.render();
 
   const isBusy = m => /مزدحمة|429|503|busy|rate|quota|overloaded|resource_exhausted|too many|timeout/i.test(m);
@@ -417,7 +432,7 @@ async function sendPrompt(q) {
       let lastErr = null;
       for (let attempt = 0; attempt < 2; attempt++) {
         if (attempt) {
-          S.WAIT_MSG = 'جارٍ إكمال الرد تلقائيًا…';
+          S.WAIT_MSG = tr('جارٍ إكمال الرد تلقائيًا…', 'Finalisation de la réponse…', 'Completing reply…');
           if (S.tab === 5) window.render();
           await sleep(2500);
         }
@@ -434,18 +449,18 @@ async function sendPrompt(q) {
         // Never leave the merchant empty-handed on network/key hiccup: fall back to deterministic local invoice analyzer unless explicitly blocked by quota/suspension
         if (lastErr.status === 403) throw lastErr;
         out = localAnswer(q);
-        out.text += '\n\n*(تحليل فوري مباشر من فواتيرك الحالية)*';
+        out.text += `\n\n*(${tr('تحليل فوري مباشر من فواتيرك الحالية', 'Analyse locale directe de vos factures', 'Direct local analysis of your invoices')})*`;
       }
     }
     if (mine !== S.CHAT) return;
     mine.push({ role: 'assistant', content: out.text || '…', actions: Array.isArray(out.actions) ? out.actions : [] });
-    if (!isPro()) consumeProTrial(AI_NAME);
+    if (!isPro()) consumeProTrial(aiName());
     if (!S.DEMO) await saveChat(mine);
   } catch (x) {
     mine.pop();
     S.LAST_Q = q;
     const m = String(x.message || x);
-    open_(`<p class="overdue">${esc(m)}</p><p class="mt-2"><button class="p" onclick="retryAsk()">إعادة المحاولة</button></p>`);
+    open_(`<p class="overdue">${esc(m)}</p><p class="mt-2"><button class="p" onclick="retryAsk()">${tr('إعادة المحاولة', 'Réessayer', 'Retry')}</button></p>`);
   } finally {
     S.WAIT = false;
     S.WAIT_MSG = '';
@@ -470,7 +485,7 @@ function markDone(mi, ai) {
 
 async function createInvoiceAction(a) {
   const ci = findClientIdx(a.client);
-  if (ci < 0) throw new Error(`العميل «${a.client}» غير موجود. أضفه من تبويب العملاء أولًا ثم أعد الطلب.`);
+  if (ci < 0) throw new Error(tr(`العميل «${a.client}» غير موجود. أضفه من تبويب العملاء أولًا ثم أعد الطلب.`, `Client « ${a.client} » introuvable. Ajoutez-le d’abord dans Clients.`, `Client "${a.client}" not found. Add them in Clients first.`));
   const lines = a.items.map(it => {
     const svc = S.P.find(p => p.name && (it.description.includes(p.name) || p.name.includes(it.description)));
     return {
@@ -523,7 +538,7 @@ export async function runAgentAction(mi, ai) {
     if (a.type === 'sort_invoices') {
       S.invSort = a.by || 'due_soon';
       markDone(mi, ai);
-      toast(`تم ترتيب الفواتير: ${SORT_AR[S.invSort] || S.invSort} ✓`);
+      toast(`${tr('تم ترتيب الفواتير', 'Factures triées', 'Invoices sorted')}: ${sortLabel(S.invSort)} ✓`);
       window.go(1);
       return;
     }
@@ -534,7 +549,7 @@ export async function runAgentAction(mi, ai) {
       return;
     }
     if (a.type === 'open_invoice') {
-      if (!get(a.invoice)) return toast('الفاتورة غير موجودة');
+      if (!get(a.invoice)) return toast(tr('الفاتورة غير موجودة', 'Facture introuvable', 'Invoice not found'));
       markDone(mi, ai);
       window.go(1);
       window.show(a.invoice);
@@ -542,26 +557,30 @@ export async function runAgentAction(mi, ai) {
     }
     if (a.type === 'issue_draft') {
       const v = get(a.invoice);
-      if (!v) return toast('الفاتورة غير موجودة');
-      if (!v.draft) return toast('هذه الفاتورة معتمدة بالفعل');
+      if (!v) return toast(tr('الفاتورة غير موجودة', 'Facture introuvable', 'Invoice not found'));
+      if (!v.draft) return toast(tr('هذه الفاتورة معتمدة بالفعل', 'Déjà validée', 'Already issued'));
       await run(async () => {
         if (S.DEMO) {
           v.draft = false;
         } else {
           ok(await S.db.from('invoices').update({ is_draft: false }).eq('id', v.id));
         }
-      }, `تم اعتماد الفاتورة ${v.n} ✓`);
+      }, `${tr('تم اعتماد الفاتورة', 'Facture validée', 'Invoice issued')} ${v.n} ✓`);
       markDone(mi, ai);
       window.render();
       return;
     }
     if (a.type === 'remind') {
       const v = get(a.invoice);
-      if (!v) return toast('الفاتورة غير موجودة');
-      if (rem(v) <= 0) return toast('هذه الفاتورة مسددة بالكامل');
+      if (!v) return toast(tr('الفاتورة غير موجودة', 'Facture introuvable', 'Invoice not found'));
+      if (rem(v) <= 0) return toast(tr('هذه الفاتورة مسددة بالكامل', 'Déjà réglée', 'Already paid'));
       const phone = clientWa(v.c);
-      if (!phone) return toast('لا يوجد رقم واتساب لهذا العميل');
-      const msg = `السلام عليكم ${clientName(v.c)}، تذكير ودي من ${S.BIZ}: المتبقي من الفاتورة ${v.n} هو ${f(rem(v))} واستحقاقها ${v.due}. شكرًا لتعاونكم!`;
+      if (!phone) return toast(tr('لا يوجد رقم واتساب لهذا العميل', 'Aucun numéro WhatsApp', 'No WhatsApp number'));
+      const msg = tr(
+        `السلام عليكم ${clientName(v.c)}، تذكير ودي من ${S.BIZ}: المتبقي من الفاتورة ${v.n} هو ${f(rem(v))} واستحقاقها ${v.due}. شكرًا لتعاونكم!`,
+        `Bonjour ${clientName(v.c)}, rappel aimable de ${S.BIZ} : reste dû sur la facture ${v.n} = ${f(rem(v))} (échéance ${v.due}). Merci !`,
+        `Hello ${clientName(v.c)}, friendly reminder from ${S.BIZ}: remaining balance on invoice ${v.n} is ${f(rem(v))} (due ${v.due}). Thank you!`
+      );
       markDone(mi, ai);
       window.render();
       window.open(wa(phone, msg), '_blank', 'noopener');
@@ -569,24 +588,24 @@ export async function runAgentAction(mi, ai) {
     }
     if (a.type === 'record_payment') {
       const v = get(a.invoice);
-      if (!v) return toast('الفاتورة غير موجودة');
-      if (v.draft) return toast('هذه مسودة، اعتمدها أولًا');
+      if (!v) return toast(tr('الفاتورة غير موجودة', 'Facture introuvable', 'Invoice not found'));
+      if (v.draft) return toast(tr('هذه مسودة، اعتمدها أولًا', 'Validez d’abord ce brouillon', 'Issue draft first'));
       const left = rem(v);
-      if (!(a.amount > 0) || a.amount > left) return toast(`المبلغ غير صحيح. المتبقي على ${v.n}: ${f(left)}`);
+      if (!(a.amount > 0) || a.amount > left) return toast(`${t('remaining_lbl')} ${v.n}: ${f(left)}`);
       await run(async () => {
         if (S.DEMO) {
           v.pay.push({ id: 'pay-' + Date.now(), a: a.amount, m: a.method, d: day(0), r: '' });
         } else {
           ok(await S.db.from('payments').insert({ workspace_id: S.WS, invoice_id: v.id, amount: a.amount, method: a.method, reference: '', paid_at: day(0) }));
         }
-      }, 'تم تسجيل الدفعة ✓');
+      }, tr('تم تسجيل الدفعة ✓', 'Paiement enregistré ✓', 'Payment recorded ✓'));
       markDone(mi, ai);
       window.render();
       return;
     }
     if (a.type === 'create_invoice') {
       let made = '';
-      await run(async () => { made = await createInvoiceAction(a); }, 'تم إنشاء الفاتورة ✓');
+      await run(async () => { made = await createInvoiceAction(a); }, tr('تم إنشاء الفاتورة ✓', 'Facture créée ✓', 'Invoice created ✓'));
       if (made) {
         markDone(mi, ai);
         window.render();
@@ -602,16 +621,16 @@ export async function history_() {
   try {
     S.HIST = ok(await S.db.from('ai_chats').select('*').eq('workspace_id', S.WS).order('updated_at', { ascending: false }).limit(30));
     open_(`
-      <h2>المحادثات السابقة</h2>
+      <h2>${tr('المحادثات السابقة', 'Historique', 'Chat History')}</h2>
       ${S.HIST.map((h, i) => `
         <div class="row card item">
           <button style="border:0;background:none;text-align:start;flex:1" onclick="openChat(${i})">
-            <strong>${esc(h.title || 'محادثة')}</strong><br>
+            <strong>${esc(h.title || tr('محادثة', 'Discussion', 'Chat'))}</strong><br>
             <span class="mut">${h.updated_at.slice(0, 10)}</span>
           </button>
-          <button class="sm danger" onclick="delChat(${i},this)">حذف</button>
+          <button class="sm danger" onclick="delChat(${i},this)">${t('btn_delete')}</button>
         </div>
-      `).join('') || '<p class="mut">لا توجد محادثات بعد.</p>'}
+      `).join('') || `<p class="mut">${tr('لا توجد محادثات بعد.', 'Aucune conversation.', 'No chats yet.')}</p>`}
     `);
   } catch (e) {
     fail(e);
@@ -630,7 +649,7 @@ export function openChat(i) {
 export async function delChat(i, b) {
   if (!b.dataset.ok) {
     b.dataset.ok = 1;
-    b.textContent = 'تأكيد الحذف';
+    b.textContent = tr('تأكيد الحذف', 'Confirmer', 'Confirm');
     return;
   }
   try {

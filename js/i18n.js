@@ -175,7 +175,7 @@ const DICT = {
     login_heading: 'تسجيل الدخول',
     signup_heading: 'إنشاء حساب جديد',
     login_sub: 'ادخل برقم واتساب فقط — سريع وآمن',
-    signup_sub: 'جرّب Pro مجاناً 14 يوماً — بدون بطاقة وبدون دفع',
+    signup_sub: 'جرّب Pro مجاناً شهراً كاملاً — بدون بطاقة وبدون دفع',
     shop_name_lbl: 'اسم المحل أو النشاط',
     email_lbl: 'البريد الإلكتروني',
     email_optional_lbl: 'البريد الإلكتروني (اختياري)',
@@ -184,7 +184,7 @@ const DICT = {
     simple_pass_lbl: 'كلمة سر بسيطة (6 أحرف أو أرقام)',
     forgot_pass: 'نسيت كلمة السر؟',
     login_btn: 'دخول إلى حسابي',
-    signup_btn: 'جرّب Pro مجاناً 14 يوماً',
+    signup_btn: 'جرّب Pro مجاناً شهراً كاملاً',
     demo_prompt: 'أو جرّب التطبيق فورًا بدون تسجيل:',
     demo_pro_btn: 'معاينة PRO ✦',
     demo_basic_btn: 'معاينة الأساسية',
@@ -196,8 +196,8 @@ const DICT = {
     otp_code_lbl: 'رمز التحقق الواصل على واتساب (6 أرقام)',
     verify_otp_btn: 'تأكيد الرمز والدخول',
     contact_support: 'تواصل مع الدعم',
-    trial_banner_cta: 'جرّب Pro مجاناً 14 يوماً',
-    trial_no_card_note: 'بدون بطاقة وبدون دفع، وتنتهي وحدها ولا تخصم أي مبلغ بعد انتهائها.',
+    trial_banner_cta: 'جرّب Pro مجاناً شهراً كاملاً',
+    trial_no_card_note: 'بدون بطاقة وبدون دفع، وينتهي وحده ولا يخصم أي مبلغ بعد انتهائه.',
     monthly_plan_lbl: 'شهري',
     annual_plan_lbl: 'سنوي (شهران مجاناً)',
     pay_in_app_btn: 'اشترك وادفع داخل التطبيق',
@@ -381,7 +381,7 @@ const DICT = {
     theme_dark: 'Sombre',
     theme_auto: 'Auto',
     install_app: 'Installer l’application',
-    shop_info: 'Infos boutique & comptes de paiement',
+    shop_info: 'Boutique & comptes paiement',
     plans_lbl: 'Offres & Abonnement',
     backup_lbl: 'Sauvegarde des données (JSON)',
     change_pass: 'Changer le mot de passe',
@@ -398,7 +398,7 @@ const DICT = {
     login_heading: 'Connexion',
     signup_heading: 'Créer un compte',
     login_sub: 'Connectez-vous avec votre numéro WhatsApp',
-    signup_sub: 'Essayez Pro gratuitement 14 jours — sans carte, sans paiement',
+    signup_sub: 'Essayez Pro gratuitement 1 mois complet — sans carte, sans paiement',
     shop_name_lbl: 'Nom de la boutique',
     email_lbl: 'Adresse e-mail',
     email_optional_lbl: 'E-mail (optionnel)',
@@ -407,7 +407,7 @@ const DICT = {
     simple_pass_lbl: 'Code secret simple (6 caractères min.)',
     forgot_pass: 'Mot de passe oublié ?',
     login_btn: 'Se connecter',
-    signup_btn: 'Essayez Pro gratuitement 14 jours',
+    signup_btn: 'Essayez Pro gratuitement 1 mois complet',
     demo_prompt: 'Ou essayez sans inscription :',
     demo_pro_btn: 'Démo PRO ✦',
     demo_basic_btn: 'Démo Basique',
@@ -419,7 +419,7 @@ const DICT = {
     otp_code_lbl: 'Code reçu sur WhatsApp (6 chiffres)',
     verify_otp_btn: 'Valider et se connecter',
     contact_support: 'Contacter le support',
-    trial_banner_cta: 'Essayez Pro gratuitement 14 jours',
+    trial_banner_cta: 'Essayez Pro gratuitement 1 mois complet',
     trial_no_card_note: 'Sans carte ni paiement, se termine automatiquement sans aucun prélèvement.',
     monthly_plan_lbl: 'Mensuel',
     annual_plan_lbl: 'Annuel (2 mois offerts)',
@@ -433,7 +433,7 @@ const DICT = {
     daily_cashbox: 'Caisse du jour',
     daily_net: 'Net du jour',
     today_cash: 'Espèces en caisse',
-    share_today_wa: 'Envoyer le bilan du jour',
+    share_today_wa: 'Bilan WhatsApp',
     btn_collect: 'Encaisser',
     btn_more_actions: 'Options',
     quick_client_opt: '+ Nouveau client rapide / Passage',
@@ -619,7 +619,7 @@ const DICT = {
     login_heading: 'Log in',
     signup_heading: 'Create account',
     login_sub: 'Sign in with your WhatsApp number',
-    signup_sub: 'Try Pro free for 14 days — no card, no payment',
+    signup_sub: 'Try Pro free for 1 full month — no card, no payment',
     shop_name_lbl: 'Shop name',
     email_lbl: 'Email address',
     email_optional_lbl: 'Email address (optional)',
@@ -628,7 +628,7 @@ const DICT = {
     simple_pass_lbl: 'Simple secret code (6+ chars)',
     forgot_pass: 'Forgot password?',
     login_btn: 'Log in to my account',
-    signup_btn: 'Try Pro free for 14 days',
+    signup_btn: 'Try Pro free for 1 full month',
     demo_prompt: 'Or explore right away without signing up:',
     demo_pro_btn: 'PRO Demo ✦',
     demo_basic_btn: 'Basic Demo',
@@ -640,7 +640,7 @@ const DICT = {
     otp_code_lbl: 'Verification code from WhatsApp (6 digits)',
     verify_otp_btn: 'Verify & Log in',
     contact_support: 'Contact Support',
-    trial_banner_cta: 'Try Pro free for 14 days',
+    trial_banner_cta: 'Try Pro free for 1 full month',
     trial_no_card_note: 'No card or payment required — ends automatically with zero charges.',
     monthly_plan_lbl: 'Monthly',
     annual_plan_lbl: 'Annual (2 months free)',
@@ -688,6 +688,13 @@ export function isRTL() {
 export function t(key) {
   const lang = getLang();
   return DICT[lang]?.[key] ?? DICT.ar[key] ?? key;
+}
+
+export function tr(ar, fr, en) {
+  const lang = getLang();
+  if (lang === 'fr') return fr;
+  if (lang === 'en') return en;
+  return ar;
 }
 
 export function payMethodLabel(k) {
@@ -740,6 +747,20 @@ export function applyLangToShell() {
     if (k) el.textContent = t(k);
   });
 
+  // Update header accessibility labels & titles
+  const backBtn = document.getElementById('hdrBackBtn');
+  if (backBtn) backBtn.setAttribute('aria-label', t('btn_back'));
+  const bellBtn = document.getElementById('bellBtn');
+  if (bellBtn) {
+    bellBtn.setAttribute('title', t('notifications'));
+    bellBtn.setAttribute('aria-label', t('notifications'));
+  }
+  const setBtn = document.getElementById('settingsHdrBtn');
+  if (setBtn) {
+    setBtn.setAttribute('title', t('nav_settings'));
+    setBtn.setAttribute('aria-label', t('nav_settings'));
+  }
+
   // Update language pills if any
   document.querySelectorAll('[data-lang-btn]').forEach(btn => {
     btn.classList.toggle('on', btn.getAttribute('data-lang-btn') === lang);
@@ -750,6 +771,7 @@ export function setLang(lang) {
   const clean = (lang === 'fr' || lang === 'en') ? lang : 'ar';
   localStorage.setItem(LANG_KEY, clean);
   applyLangToShell();
+  if (typeof window.refreshDemoLocale === 'function') window.refreshDemoLocale();
   if (typeof window.brand === 'function') window.brand();
   if (typeof window.updateDemoBanner === 'function') window.updateDemoBanner();
   if (window.S?.WS || window.S?.DEMO) {

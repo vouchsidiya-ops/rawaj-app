@@ -193,13 +193,13 @@ begin
 
   if not public.is_admin() and coalesce(ws_plan, 'basic') <> 'pro' then
     if coalesce((ws_ta->>'_trial_revoked')::boolean, false) then
-      raise exception 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.';
+      raise exception 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.';
     end if;
     if ws_ta ? '_trial_started_at' and coalesce(ws_ta->>'_trial_started_at', '') <> '' then
       begin
         trial_start := (ws_ta->>'_trial_started_at')::timestamptz;
-        if now() >= trial_start + interval '2 days' then
-          raise exception 'انتهت التجربة المجانية لمدة يومين وتم سحب صلاحيات PRO تلقائيًا.';
+        if now() >= trial_start + interval '30 days' then
+          raise exception 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.';
         end if;
       exception when others then null;
       end;

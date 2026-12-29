@@ -1,6 +1,6 @@
 import { S, isPro, run, resetApp } from '../state.js';
-import { esc, f, L, PAYK, open_, fail, ok, sum, toast, SITE_URL, getApiBase, apiUrl, pwInput } from '../utils.js';
-import { t, getLang } from '../i18n.js';
+import { esc, f, L, PAYK, payKeyLabel, open_, fail, ok, sum, toast, SITE_URL, APP_VERSION, getApiBase, apiUrl, pwInput } from '../utils.js';
+import { t, tr, getLang, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
 import { plansComparisonHTML, requirePro, proTag, supportWaLink, SUPPORT_PHONE_DISPLAY } from '../plans.js';
 
@@ -29,7 +29,7 @@ export function siteLinkModal() {
     </div>
     <div class="row-start mt-2">
       <a class="btn p" target="_blank" rel="noopener" href="${esc(url)}">${t('brand')}</a>
-      <button type="button" onclick="navigator.clipboard.writeText('${esc(url)}');toast('✓')">نسخ / Copy</button>
+      <button type="button" onclick="navigator.clipboard.writeText('${esc(url)}');toast('✓')">${tr('نسخ', 'Copier', 'Copy')}</button>
     </div>
   `);
 }
@@ -81,13 +81,17 @@ export function more() {
       ${!S.DEMO ? setRow('key', t('change_pass'), 'passForm()') : ''}
       ${setRow('logout', S.DEMO ? t('exit_demo_lbl') : t('logout_lbl'), S.DEMO ? 'exitDemo()' : 'logout()', '', 'bad')}
     </div>
+
+    <div id="appVersionFooter" class="mut" style="text-align:center;font-size:12.5px;font-weight:700;padding:16px 8px 6px">
+      ${t('brand')} · ${tr(`الإصدار ${APP_VERSION}`, `Version ${APP_VERSION}`, `Version ${APP_VERSION}`)}
+    </div>
   `;
 }
 
 export function exportBackup() {
   if (!requirePro(
-    'النسخ الاحتياطي الكامل (JSON)',
-    'احفظ نسخة احتياطية كاملة من عملائك وفواتيرك ومصروفاتك على جهازك بضغطة زر في الباقة الاحترافية.'
+    tr('النسخ الاحتياطي الكامل (JSON)', 'Sauvegarde complète (JSON)', 'Full Backup (JSON)'),
+    tr('احفظ نسخة احتياطية كاملة من عملائك وفواتيرك ومصروفاتك على جهازك بضغطة زر في الباقة الاحترافية.', 'Sauvegardez tous vos clients, factures et dépenses en un clic avec Pro.', 'Save a full backup of your clients, invoices, and expenses in one click with Pro.')
   )) return;
 
   const data = {
@@ -103,23 +107,23 @@ export function exportBackup() {
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   a.download = `rawaj-backup-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
-  toast('تم تنزيل النسخة الاحتياطية');
+  toast(tr('تم تنزيل النسخة الاحتياطية', 'Sauvegarde téléchargée ✓', 'Backup downloaded ✓'));
 }
 
 export function plans() {
   open_(`
-    <h2 style="margin-bottom:10px">اختر باقتك في رَواج</h2>
+    <h2 style="margin-bottom:10px">${tr('اختر باقتك في رواج', 'Choisissez votre plan Rawaj', 'Choose your Rawaj plan')}</h2>
     ${plansComparisonHTML(true)}
   `);
 }
 
 export function bizForm() {
   open_(`
-    <h2>بيانات المحل وحسابات الدفع</h2>
-    <p class="mut">تظهر على الفاتورة وفي بطاقة الدفع الرقمية ورسائل واتساب.</p>
+    <h2>${t('shop_info')}</h2>
+    <p class="mut">${tr('تظهر على الفاتورة وفي بطاقة الدفع الرقمية ورسائل واتساب.', 'Affichées sur vos factures, la carte de paiement et les messages WhatsApp.', 'Displayed on your invoices, payment card, and WhatsApp messages.')}</p>
     <form onsubmit="saveBiz(event)">
-      ${Object.entries(PAYK).map(([k, l]) => `<label>${l}<input name="${k}" maxlength="80" value="${esc(S.BZ[k] || '')}"></label>`).join('')}
-      <button class="p mt-1" style="width:100%">حفظ</button>
+      ${Object.keys(PAYK).map(k => `<label>${payKeyLabel(k)}<input name="${k}" maxlength="80" value="${esc(S.BZ[k] || '')}"></label>`).join('')}
+      <button class="p mt-1" style="width:100%">${tr('حفظ', 'Enregistrer', 'Save')}</button>
     </form>
   `);
 }
@@ -148,6 +152,9 @@ export async function reloadSet() {
       S.SET = {
         ...S.SET,
         ...row0,
+        pro_price: (row0.pro_price && !/1[,.\s]?500/.test(String(row0.pro_price)))
+          ? row0.pro_price
+          : '1,100 أوقية / شهر',
         whatsapp: (row0.whatsapp && !/^22236000000$/.test(String(row0.whatsapp).replace(/\D/g, '')))
           ? row0.whatsapp
           : '22227690914'
@@ -158,35 +165,37 @@ export async function reloadSet() {
 
 export function settings() {
   open_(`
-    <h2>إعدادات الباقة</h2>
+    <h2>${tr('إعدادات الباقة', 'Paramètres du plan', 'Plan settings')}</h2>
     <form onsubmit="saveSettings(event)">
-      <label>سعر الباقة الاحترافية <input name="price" value="${esc(S.SET.pro_price)}" placeholder="مثال: 1,500 أوقية شهريًا"></label>
-      <label>رقم واتساب لطلبات الترقية <input name="wa" dir="ltr" inputmode="tel" value="${esc(S.SET.whatsapp || '22227690914')}"></label>
-      <button class="p">حفظ</button>
+      <label>${tr('سعر الباقة الاحترافية', 'Prix du plan Pro', 'Pro plan price')} <input name="price" value="${esc(S.SET.pro_price)}" placeholder="1,100 MRU / mois"></label>
+      <label>${tr('رقم واتساب لطلبات الترقية', 'WhatsApp pour les demandes Pro', 'Support WhatsApp number')} <input name="wa" dir="ltr" inputmode="tel" value="${esc(S.SET.whatsapp || '22227690914')}"></label>
+      <button class="p">${tr('حفظ', 'Enregistrer', 'Save')}</button>
     </form>
-    <h2>مفتاح الذكاء الاصطناعي</h2>
-    <p class="mut">${S.SET.has_key ? 'المفتاح الحالي محفوظ. لتحديثه، الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) هنا:' : 'الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) كاملًا بدون مسافات.'}</p>
+    <h2>${tr('مفتاح الذكاء الاصطناعي', 'Clé API IA', 'AI API Key')}</h2>
+    <p class="mut">${S.SET.has_key
+      ? tr('المفتاح الحالي محفوظ. لتحديثه، الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) هنا:', 'Clé enregistrée. Pour la mettre à jour, collez votre clé Gemini ou Claude :', 'Key saved. To update, paste your Gemini or Claude key:')
+      : tr('الصق مفتاح Google AI Studio (AQ. / AIza) أو Claude (sk-ant-) كاملًا بدون مسافات.', 'Collez votre clé Google AI Studio ou Claude sans espaces.', 'Paste your Google AI Studio or Claude key with no spaces.')}</p>
     <form onsubmit="saveKey(event)">
-      <label>مفتاح API ${pwInput({ name: 'k', minlength: 20, required: true, autocomplete: 'off', placeholder: 'AIza... / sk-ant-...' })}</label>
+      <label>${tr('مفتاح API', 'Clé API', 'API Key')} ${pwInput({ name: 'k', minlength: 20, required: true, autocomplete: 'off', placeholder: 'AIza... / sk-ant-...' })}</label>
       <p id="err" class="overdue"></p>
       <div class="row-start">
-        <button class="p">حفظ المفتاح</button>
-        <button type="button" onclick="testAgentSpeed()">اختبار سرعة مساعد الفواتير ⚡</button>
+        <button class="p">${tr('حفظ المفتاح', 'Enregistrer la clé', 'Save key')}</button>
+        <button type="button" onclick="testAgentSpeed()">${tr('اختبار سرعة مساعد الفواتير ⚡', 'Tester la vitesse de l’assistant ⚡', 'Test Invoice Assistant speed ⚡')}</button>
       </div>
     </form>
     <p id="aiTestRes" class="mut mt-1"></p>
-    <h2>رابط خادم رَواج الحي (QR + واتساب + المساعد)</h2>
-    <p class="mut">عند النشر على Render أو Cloud Run، الصق الرابط هنا لتشغيل رمز QR الحي ومساعد الفواتير.</p>
+    <h2>${tr('رابط خادم رواج الحي (QR + واتساب + المساعد)', 'Serveur Live Rawaj (QR + WhatsApp + IA)', 'Live Rawaj Server (QR + WhatsApp + AI)')}</h2>
+    <p class="mut">${tr('عند النشر على Render أو Cloud Run، الصق الرابط هنا لتشغيل رمز QR الحي ومساعد الفواتير.', 'URL du serveur Render pour WhatsApp QR et l’assistant IA.', 'Render server URL for live WhatsApp QR and AI assistant.')}</p>
     <form onsubmit="saveApiServer(event)">
-      <label>رابط الخادم (HTTPS) <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app.onrender.com"></label>
-      <button class="acc sm mt-1">حفظ واختبار الخادم</button>
+      <label>${tr('رابط الخادم (HTTPS)', 'URL du serveur (HTTPS)', 'Server URL (HTTPS)')} <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app.onrender.com"></label>
+      <button class="acc sm mt-1">${tr('حفظ واختبار الخادم', 'Enregistrer et tester', 'Save & test server')}</button>
     </form>
   `);
 }
 
 export async function testAgentSpeed() {
   const out = document.getElementById('aiTestRes');
-  if (out) out.textContent = 'جارٍ قياس سرعة الاستجابة…';
+  if (out) out.textContent = tr('جارٍ قياس سرعة الاستجابة…', 'Test de vitesse en cours…', 'Measuring response speed…');
   const t0 = performance.now();
   try {
     const { data: { session } } = await S.db.auth.getSession();
@@ -202,9 +211,9 @@ export async function testAgentSpeed() {
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
     const ms = Math.round(performance.now() - t0);
-    if (out) out.innerHTML = `<span class="paid">نجح الاختبار في ${(ms / 1000).toFixed(1)} ثانية ✓ (${esc(data.model || 'AI')})</span>`;
+    if (out) out.innerHTML = `<span class="paid">${tr(`نجح الاختبار في ${(ms / 1000).toFixed(1)} ثانية ✓`, `Test réussi en ${(ms / 1000).toFixed(1)} s ✓`, `Test succeeded in ${(ms / 1000).toFixed(1)}s ✓`)} (${esc(data.model || 'AI')})</span>`;
   } catch (e) {
-    if (out) out.innerHTML = `<span class="overdue">فشل: ${esc(e?.message || e)}</span>`;
+    if (out) out.innerHTML = `<span class="overdue">${tr('فشل', 'Échec', 'Failed')}: ${esc(e?.message || e)}</span>`;
   }
 }
 
@@ -214,7 +223,7 @@ export async function saveSettings(e) {
   try {
     ok(await S.db.rpc('admin_save_settings', x));
     await reloadSet();
-    open_('<p class="paid">تم الحفظ.</p>');
+    open_(`<p class="paid">${tr('تم الحفظ.', 'Enregistré ✓', 'Saved ✓')}</p>`);
   } catch (err) {
     document.getElementById('dlg').close();
     fail(err);
@@ -226,36 +235,38 @@ export async function saveKey(e) {
   const k = e.target.k.value.trim();
   const box = e.target.querySelector('#err');
   const err = m => { if (box) box.textContent = m; else fail(m); };
-  if (/\s/.test(k)) return err('المفتاح فيه مسافات أو سطور — انسخه كاملًا بدون مسافات.');
-  if (!/^(AQ\.|AIza|sk-ant-)/.test(k) || k.length < 30) return err('المفتاح غير مكتمل أو غير صالح.');
+  if (/\s/.test(k)) return err(tr('المفتاح فيه مسافات أو سطور — انسخه كاملًا بدون مسافات.', 'La clé contient des espaces.', 'Key contains spaces.'));
+  if (!/^(AQ\.|AIza|sk-ant-)/.test(k) || k.length < 30) return err(tr('المفتاح غير مكتمل أو غير صالح.', 'Clé invalide ou incomplète.', 'Invalid or incomplete key.'));
   try {
     ok(await S.db.rpc('admin_set_ai_key', { k }));
     await reloadSet();
     window.render();
-    open_('<p class="paid">حُفظ المفتاح. جرّب المساعد من تبويب «مساعد الفواتير».</p>');
-  } catch (err) {
+    open_(`<p class="paid">${tr('حُفظ المفتاح. جرّب المساعد من تبويب «مساعد الفواتير».', 'Clé enregistrée ✓', 'Key saved ✓')}</p>`);
+  } catch (err2) {
     document.getElementById('dlg').close();
-    fail(err);
+    fail(err2);
   }
 }
 
 function calcAccTrial(a) {
   if (a.plan === 'pro') return { state: 'pro', label: 'PRO ✦' };
   const ta = a.transfer_accounts || {};
-  const days = Number(ta._trial_days || 0) >= 1 ? Number(ta._trial_days) : 14;
+  const days = Number(ta._trial_days || 0) >= 1 ? Number(ta._trial_days) : 30;
   const durMs = days * 24 * 60 * 60 * 1000;
-  if (ta._trial_revoked) return { state: 'revoked', label: 'التجربة مسحوبة' };
-  if (!ta._trial_started_at) return { state: 'eligible', label: `مؤهل لعرض ${days} يوم` };
+  if (ta._trial_revoked) return { state: 'revoked', label: tr('التجربة مسحوبة', 'Essai révoqué', 'Trial revoked') };
+  if (!ta._trial_started_at) return { state: 'eligible', label: tr(`مؤهل لشهر مجاني (${days} يوم)`, `Éligible ${days}j`, `Eligible ${days}d`) };
   const startMs = Date.parse(ta._trial_started_at);
-  if (!Number.isFinite(startMs)) return { state: 'eligible', label: `مؤهل لعرض ${days} يوم` };
+  if (!Number.isFinite(startMs)) return { state: 'eligible', label: tr(`مؤهل لشهر مجاني (${days} يوم)`, `Éligible ${days}j`, `Eligible ${days}d`) };
   const rem = (startMs + durMs) - Date.now();
-  if (rem <= 0) return { state: 'expired', label: `انتهى العرض (${days} يوم)` };
+  if (rem <= 0) return { state: 'expired', label: tr(`انتهى الشهر المجاني (${days} يوم)`, `Expiré (${days}j)`, `Expired (${days}d)`) };
   const hrs = Math.max(1, Math.ceil(rem / 3600000));
   const d = Math.floor(hrs / 24);
   const h = hrs % 24;
   return {
     state: 'active',
-    label: d >= 1 ? `عرض نشط (متبقي ${d}ي ${h}س)` : `عرض نشط (متبقي ${hrs}س)`
+    label: d >= 1
+      ? tr(`شهر مجاني نشط (متبقي ${d}ي ${h}س)`, `Mois gratuit actif (${d}j ${h}h)`, `Free month (${d}d ${h}h)`)
+      : tr(`شهر مجاني نشط (متبقي ${hrs}س)`, `Mois gratuit actif (${hrs}h)`, `Free month (${hrs}h)`)
   };
 }
 
@@ -273,7 +284,6 @@ export async function loadAcc() {
     baseList = ok(await S.db.rpc('admin_accounts')) || [];
   } catch (_) {}
 
-  // Also fetch workspace metadata (trial state, signup source, phone, newly self-registered accounts)
   let wsMeta = [];
   try {
     const r1 = await S.db.rpc('admin_workspaces_meta');
@@ -301,14 +311,13 @@ export async function loadAcc() {
     };
   });
 
-  // Include any newly self-registered workspaces not yet returned by admin_accounts RPC
   for (const m of metaById.values()) {
     if (m.workspace_id === S.WS) continue;
     const ta = m.transfer_accounts || {};
     merged.unshift({
       workspace_id: m.workspace_id,
-      name: m.name || 'متجر جديد',
-      email: ta._signup_email || 'مسجّل من الموقع',
+      name: m.name || tr('متجر جديد', 'Nouvelle boutique', 'New shop'),
+      email: ta._signup_email || tr('مسجّل من الموقع', 'Inscrit en ligne', 'Web signup'),
       plan: m.plan || 'basic',
       active: m.active !== false,
       clients: 0,
@@ -339,13 +348,15 @@ export async function toggleAdminWa(i) {
   try {
     ok(await S.db.rpc('admin_set_whatsapp_enabled', { w: a.workspace_id, enabled: !cur }));
     await loadAcc();
-    toast(!cur ? `تم تفعيل وكيل واتساب لـ ${a.name} ✓` : `تم إيقاف وكيل واتساب لـ ${a.name}`);
+    toast(!cur
+      ? tr(`تم تفعيل وكيل واتساب لـ ${a.name} ✓`, `Agent WhatsApp activé pour ${a.name} ✓`, `WhatsApp agent enabled for ${a.name} ✓`)
+      : tr(`تم إيقاف وكيل واتساب لـ ${a.name}`, `Agent WhatsApp désactivé pour ${a.name}`, `WhatsApp agent disabled for ${a.name}`));
   } catch (e) {
     fail(e);
   }
 }
 
-export async function setAccountTrial(i, action = 'grant', days = 2) {
+export async function setAccountTrial(i, action = 'grant', days = 30) {
   const a = S.A[i];
   if (!a) return;
   try {
@@ -370,8 +381,8 @@ export async function setAccountTrial(i, action = 'grant', days = 2) {
     await loadAcc();
     if (document.getElementById('dlg')?.open) detail(i);
     toast(action === 'revoke'
-      ? `تم سحب التجربة المجانية عن «${a.name}»`
-      : `تم تفعيل العرض المجاني (${days} يوم) لحساب «${a.name}» ✓`);
+      ? tr(`تم سحب التجربة المجانية عن «${a.name}»`, `Essai révoqué pour « ${a.name} »`, `Trial revoked for "${a.name}"`)
+      : tr(`تم تفعيل العرض المجاني (${days} يوم) لحساب «${a.name}» ✓`, `Essai (${days}j) activé pour « ${a.name} » ✓`, `${days}-day trial enabled for "${a.name}" ✓`));
   } catch (e) {
     fail(e);
   }
@@ -381,12 +392,12 @@ export function renameAccountForm(i) {
   const a = S.A[i];
   if (!a) return;
   open_(`
-    <h2>تعديل اسم المتجر</h2>
+    <h2>${tr('تعديل اسم المتجر', 'Renommer la boutique', 'Rename Shop')}</h2>
     <form onsubmit="saveAccountName(event, ${i})">
-      <label>الاسم الجديد للمتجر
+      <label>${tr('الاسم الجديد للمتجر', 'Nouveau nom', 'New shop name')}
         <input name="name" required maxlength="80" value="${esc(a.name)}">
       </label>
-      <button class="p mt-1" style="width:100%">حفظ الاسم</button>
+      <button class="p mt-1" style="width:100%">${t('btn_save')}</button>
     </form>
   `);
 }
@@ -408,7 +419,7 @@ export async function saveAccountName(e, i) {
     }
     document.getElementById('dlg')?.close();
     await loadAcc();
-    toast('تم تحديث اسم المتجر ✓');
+    toast(tr('تم تحديث اسم المتجر ✓', 'Nom mis à jour ✓', 'Shop name updated ✓'));
   } catch (err) {
     fail(err);
   }
@@ -421,19 +432,19 @@ export function accounts() {
   const enriched = S.A.map((a, i) => ({
     a,
     i,
-    tr: calcAccTrial(a),
+    trialInfo: calcAccTrial(a),
     isNew: isNewSignup(a),
     phone: a.transfer_accounts?.phone || ''
   }));
 
-  const list = enriched.filter(({ a, tr, isNew, phone }) => {
+  const list = enriched.filter(({ a, trialInfo, isNew, phone }) => {
     const matchQ = !q ||
       String(a.name || '').toLowerCase().includes(q) ||
       String(a.email || '').toLowerCase().includes(q) ||
       String(phone).includes(q);
     if (!matchQ) return false;
     if (flt === 'pro') return a.plan === 'pro';
-    if (flt === 'trial') return a.plan !== 'pro' && tr.state === 'active';
+    if (flt === 'trial') return a.plan !== 'pro' && trialInfo.state === 'active';
     if (flt === 'basic') return a.plan !== 'pro';
     if (flt === 'new') return isNew || a.transfer_accounts?._signup_source === 'self';
     if (flt === 'off') return !a.active;
@@ -441,7 +452,7 @@ export function accounts() {
   });
 
   const proCount = enriched.filter(x => x.a.plan === 'pro').length;
-  const trialCount = enriched.filter(x => x.tr.state === 'active').length;
+  const trialCount = enriched.filter(x => x.trialInfo.state === 'active').length;
   const newCount = enriched.filter(x => x.isNew || x.a.transfer_accounts?._signup_source === 'self').length;
   const totalVol = sum(S.A.map(a => +a.collected || 0));
 
@@ -450,68 +461,68 @@ export function accounts() {
       <div class="row-start">
         <div class="tile-3d"><img src="assets/ico-clients.jpg" alt=""></div>
         <div>
-          <h2 style="margin:0">إدارة حسابات العملاء (${S.A.length})</h2>
-          <div class="mut">${proCount} PRO · ${trialCount} عرض مجاني · ${newCount} تسجيل جديد · تحصيل ${f(totalVol)}</div>
+          <h2 style="margin:0">${tr('إدارة حسابات العملاء', 'Gestion des comptes', 'Client Accounts')} (${S.A.length})</h2>
+          <div class="mut">${proCount} PRO · ${trialCount} ${tr('عرض مجاني', 'essais', 'trials')} · ${newCount} ${tr('تسجيل جديد', 'nouveaux', 'new')} · ${f(totalVol)}</div>
         </div>
       </div>
-      <button class="p" onclick="accForm()">+ حساب عميل</button>
+      <button class="p" onclick="accForm()">+ ${tr('حساب عميل', 'Nouveau compte', 'New account')}</button>
     </div>
 
     <div class="filter-bar">
-      <button class="filter-pill ${flt === 'all' ? 'on' : ''}" onclick="S.accFilter='all';render()">الكل (${S.A.length})</button>
-      <button class="filter-pill ${flt === 'new' ? 'on' : ''}" onclick="S.accFilter='new';render()">تسجيل جديد (${newCount})</button>
+      <button class="filter-pill ${flt === 'all' ? 'on' : ''}" onclick="S.accFilter='all';render()">${t('filter_all')} (${S.A.length})</button>
+      <button class="filter-pill ${flt === 'new' ? 'on' : ''}" onclick="S.accFilter='new';render()">${tr('تسجيل جديد', 'Nouveaux', 'New')} (${newCount})</button>
       <button class="filter-pill ${flt === 'pro' ? 'on' : ''}" onclick="S.accFilter='pro';render()">PRO ✦ (${proCount})</button>
-      <button class="filter-pill ${flt === 'trial' ? 'on' : ''}" onclick="S.accFilter='trial';render()">عرض مجاني (${trialCount})</button>
-      <button class="filter-pill ${flt === 'basic' ? 'on' : ''}" onclick="S.accFilter='basic';render()">الأساسية</button>
-      <button class="filter-pill ${flt === 'off' ? 'on' : ''}" onclick="S.accFilter='off';render()">موقوف</button>
+      <button class="filter-pill ${flt === 'trial' ? 'on' : ''}" onclick="S.accFilter='trial';render()">${tr('عرض مجاني', 'Essai', 'Trial')} (${trialCount})</button>
+      <button class="filter-pill ${flt === 'basic' ? 'on' : ''}" onclick="S.accFilter='basic';render()">Basic</button>
+      <button class="filter-pill ${flt === 'off' ? 'on' : ''}" onclick="S.accFilter='off';render()">${tr('موقوف', 'Suspendus', 'Suspended')}</button>
     </div>
 
     <div class="search-box">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input type="search" value="${esc(S.accSearch)}" placeholder="ابحث باسم المحل أو البريد أو رقم الهاتف..." oninput="S.accSearch=this.value;render()">
+      <input type="search" value="${esc(S.accSearch)}" placeholder="${esc(tr('ابحث باسم المحل أو البريد أو رقم الهاتف...', 'Rechercher boutique, email ou téléphone...', 'Search shop, email, or phone...'))}" oninput="S.accSearch=this.value;render()">
     </div>
 
-    ${list.map(({ a, i, tr, isNew, phone }) => {
+    ${list.map(({ a, i, trialInfo, isNew, phone }) => {
       const waInfo = S.WA_ADM[a.workspace_id] || { admin_enabled: true, monthly_used: 0, has_token: false };
       const selfTag = a.transfer_accounts?._signup_source === 'self'
-        ? '<span class="tag paid">سجّل من الموقع 🆕</span>'
-        : isNew ? '<span class="tag unpaid">جديد</span>' : '';
+        ? `<span class="tag paid">${tr('سجّل من الموقع 🆕', 'Inscrit web 🆕', 'Web signup 🆕')}</span>`
+        : isNew ? `<span class="tag unpaid">${tr('جديد', 'Nouveau', 'New')}</span>` : '';
       const payReq = a.transfer_accounts?._pro_payment_request;
       return `
       <div class="card item">
         <div class="row">
           <div class="row-start" style="gap:6px;flex-wrap:wrap">
             <strong style="font-size:17px">${esc(a.name)}</strong>
-            ${a.plan === 'pro' ? '<span class="pro-pill">PRO ✦</span>' : '<span class="tag draft">أساسية</span>'}
-            ${a.plan !== 'pro' ? `<span class="tag ${tr.state === 'active' ? 'paid' : tr.state === 'revoked' || tr.state === 'expired' ? 'overdue' : 'unpaid'}">${esc(tr.label)}</span>` : ''}
+            ${a.plan === 'pro' ? '<span class="pro-pill">PRO ✦</span>' : '<span class="tag draft">Basic</span>'}
+            ${a.plan !== 'pro' ? `<span class="tag ${trialInfo.state === 'active' ? 'paid' : trialInfo.state === 'revoked' || trialInfo.state === 'expired' ? 'overdue' : 'unpaid'}">${esc(trialInfo.label)}</span>` : ''}
             ${selfTag}
           </div>
-          <span class="tag ${a.active ? 'paid' : 'overdue'}">${a.active ? 'مفعّل' : 'موقوف'}</span>
+          <span class="tag ${a.active ? 'paid' : 'overdue'}">${a.active ? tr('مفعّل', 'Actif', 'Active') : tr('موقوف', 'Suspendu', 'Suspended')}</span>
         </div>
         <div class="mut mt-1">
           <bdi>${esc(a.email)}</bdi>${phone ? ` · <bdi dir="ltr">${esc(phone)}</bdi>` : ''}<br>
-          العملاء ${a.clients} · الفواتير ${a.invoices} · المحصّل ${f(+a.collected || 0)} · واتساب: ${waInfo.admin_enabled ? `${waInfo.monthly_used}/100` : 'موقوف'}
+          ${t('nav_clients')} ${a.clients} · ${t('nav_invoices')} ${a.invoices} · ${f(+a.collected || 0)} · WA: ${waInfo.admin_enabled ? `${waInfo.monthly_used}/100` : tr('موقوف', 'Off', 'Off')}
         </div>
         ${payReq && a.plan !== 'pro' ? `
           <div class="mro-warn" style="margin-top:8px">
-            طلب تفعيل Pro (${esc(payReq.method || '')} · ${esc(payReq.amount || '')} · رقم العملية: <bdi dir="ltr">${esc(payReq.ref || '')}</bdi>)
+            ${tr('طلب تفعيل Pro', 'Demande Pro', 'Pro request')} (${esc(payReq.method || '')} · ${esc(payReq.amount || '')} · Ref: <bdi dir="ltr">${esc(payReq.ref || '')}</bdi>)
           </div>
         ` : ''}
         <div class="row-start mt-2" style="flex-wrap:wrap">
-          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? 'إرجاع للأساسية' : '✦ تفعيل PRO'}</button>
+          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? tr('إرجاع للأساسية', 'Passer Basic', 'Set Basic') : tr('✦ تفعيل PRO', '✦ Activer PRO', '✦ Enable PRO')}</button>
           ${a.plan !== 'pro' ? `
-            <button class="sm p" onclick="setAccountTrial(${i},'grant',14)">تجربة مجانية (14 يوماً)</button>
-            <button class="sm" onclick="setAccountTrial(${i},'grant',30)">تمديد 30 يوماً</button>
-            ${tr.state !== 'revoked' ? `<button class="sm danger" onclick="setAccountTrial(${i},'revoke')">إيقاف التجربة</button>` : ''}
+            <button class="sm p" onclick="setAccountTrial(${i},'grant',30)">${tr('شهر مجاني (30 يوماً)', '1 mois gratuit', '1-month free')}</button>
+            <button class="sm" onclick="setAccountTrial(${i},'grant',60)">${tr('تمديد شهرين', '+60 jours', '+60 days')}</button>
+            ${trialInfo.state !== 'revoked' ? `<button class="sm danger" onclick="setAccountTrial(${i},'revoke')">${tr('إيقاف التجربة', 'Révoquer', 'Revoke')}</button>` : ''}
           ` : ''}
-          <button class="sm ${waInfo.admin_enabled ? 'danger' : 'p'}" onclick="toggleAdminWa(${i})">${waInfo.admin_enabled ? 'إيقاف الوكيل' : 'تفعيل الوكيل'}</button>
-          <button class="sm" onclick="detail(${i})">إدارة ومعاينة</button>
-          <button class="sm" onclick="resetForm(${i})">كلمة سر</button>
-          <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? 'إيقاف الحساب' : 'تفعيل الحساب'}</button>
+          <button class="sm ${waInfo.admin_enabled ? 'danger' : 'p'}" onclick="toggleAdminWa(${i})">${waInfo.admin_enabled ? tr('إيقاف الوكيل', 'Couper WA', 'Stop WA') : tr('تفعيل الوكيل', 'Activer WA', 'Start WA')}</button>
+          <button class="sm" onclick="detail(${i})">${tr('إدارة ومعاينة', 'Détails', 'Details')}</button>
+          <button class="sm" onclick="resetForm(${i})">${tr('كلمة سر', 'Mot de passe', 'Password')}</button>
+          <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? tr('إيقاف الحساب', 'Suspendre', 'Suspend') : tr('تفعيل الحساب', 'Activer', 'Activate')}</button>
         </div>
       </div>
     `;
-    }).join('') || '<p class="mut">لا توجد حسابات مطابقة. اضغط «+ حساب عميل» أو حدّث الصفحة.</p>'}
+    }).join('') || `<p class="mut">${tr('لا توجد حسابات مطابقة.', 'Aucun compte trouvé.', 'No matching accounts.')}</p>`}
   `;
 }
 
@@ -530,7 +541,9 @@ export async function setPlan(i) {
     }
     await loadAcc();
     if (document.getElementById('dlg')?.open) detail(i);
-    toast(nextPlan === 'pro' ? `تم تفعيل باقة PRO لحساب «${a.name}» بنجاح ✦` : `تم تحويل «${a.name}» إلى الباقة الأساسية`);
+    toast(nextPlan === 'pro'
+      ? tr(`تم تفعيل باقة PRO لحساب «${a.name}» بنجاح ✦`, `PRO activé pour « ${a.name} » ✦`, `PRO activated for "${a.name}" ✦`)
+      : tr(`تم تحويل «${a.name}» إلى الباقة الأساسية`, `« ${a.name} » passé en Basic`, `"${a.name}" switched to Basic`));
   } catch (e) {
     fail(e);
   }
@@ -551,7 +564,9 @@ export async function toggle(i) {
     }
     await loadAcc();
     if (document.getElementById('dlg')?.open) detail(i);
-    toast(nextActive ? `تم تفعيل حساب «${a.name}» ✓` : `تم إيقاف حساب «${a.name}»`);
+    toast(nextActive
+      ? tr(`تم تفعيل حساب «${a.name}» ✓`, `Compte « ${a.name} » activé ✓`, `"${a.name}" activated ✓`)
+      : tr(`تم إيقاف حساب «${a.name}»`, `Compte « ${a.name} » suspendu`, `"${a.name}" suspended`));
   } catch (e) {
     fail(e);
   }
@@ -560,7 +575,7 @@ export async function toggle(i) {
 export async function detail(i) {
   const a = S.A[i];
   if (!a) return;
-  const tr = calcAccTrial(a);
+  const trialInfo = calcAccTrial(a);
   const waInfo = S.WA_ADM[a.workspace_id] || { admin_enabled: true, monthly_used: 0 };
   const phone = a.transfer_accounts?.phone || '';
   try {
@@ -570,53 +585,53 @@ export async function detail(i) {
     } catch (_) {}
 
     open_(`
-      <h2>إدارة حساب: ${esc(a.name)}</h2>
+      <h2>${tr('إدارة حساب', 'Compte', 'Account')}: ${esc(a.name)}</h2>
       <div class="mut" style="margin-bottom:10px">
         <bdi>${esc(a.email)}</bdi>${phone ? ` · <bdi dir="ltr">${esc(phone)}</bdi>` : ''}<br>
-        الباقة: <strong>${a.plan === 'pro' ? 'الاحترافية PRO ✦' : `الأساسية (${esc(tr.label)})`}</strong> · الحالة: <strong>${a.active ? 'مفعّل' : 'موقوف'}</strong>
+        ${tr('الباقة', 'Forfait', 'Plan')}: <strong>${a.plan === 'pro' ? 'PRO ✦' : `Basic (${esc(trialInfo.label)})`}</strong> · ${t('status_lbl')}: <strong>${a.active ? tr('مفعّل', 'Actif', 'Active') : tr('موقوف', 'Suspendu', 'Suspended')}</strong>
       </div>
 
       <div class="card" style="background:var(--surface-2);padding:12px;margin-bottom:12px">
-        <strong style="display:block;margin-bottom:8px">التحكم السريع بالحساب</strong>
+        <strong style="display:block;margin-bottom:8px">${tr('التحكم السريع بالحساب', 'Actions rapides', 'Quick Controls')}</strong>
         <div class="row-start" style="flex-wrap:wrap;gap:6px">
-          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? 'تحويل للأساسية' : '✦ تفعيل باقة PRO'}</button>
+          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? tr('تحويل للأساسية', 'Passer Basic', 'Set Basic') : tr('✦ تفعيل باقة PRO', '✦ Activer PRO', '✦ Activate PRO')}</button>
           ${a.plan !== 'pro' ? `
-            <button class="sm p" onclick="setAccountTrial(${i},'grant',14)">تفعيل تجربة 14 يوماً</button>
-            <button class="sm" onclick="setAccountTrial(${i},'grant',30)">تمديد 30 يوماً</button>
-            <button class="sm danger" onclick="setAccountTrial(${i},'revoke')">إيقاف التجربة</button>
+            <button class="sm p" onclick="setAccountTrial(${i},'grant',30)">${tr('تفعيل شهر مجاني (30 يوماً)', '1 mois gratuit', '1-month free')}</button>
+            <button class="sm" onclick="setAccountTrial(${i},'grant',60)">${tr('تمديد شهرين', '+60 jours', '+60 days')}</button>
+            <button class="sm danger" onclick="setAccountTrial(${i},'revoke')">${tr('إيقاف التجربة', 'Révoquer', 'Revoke')}</button>
           ` : ''}
-          <button class="sm ${waInfo.admin_enabled ? 'danger' : 'p'}" onclick="toggleAdminWa(${i})">${waInfo.admin_enabled ? 'إيقاف وكيل واتساب' : 'تفعيل وكيل واتساب'}</button>
-          <button class="sm" onclick="renameAccountForm(${i})">تعديل الاسم</button>
-          <button class="sm" onclick="linkForm(${i})">إرسال رابط دخول</button>
-          <button class="sm" onclick="resetForm(${i})">تغيير كلمة السر</button>
-          <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? 'إيقاف الحساب' : 'تفعيل الحساب'}</button>
+          <button class="sm ${waInfo.admin_enabled ? 'danger' : 'p'}" onclick="toggleAdminWa(${i})">${waInfo.admin_enabled ? tr('إيقاف وكيل واتساب', 'Couper WA', 'Stop WA') : tr('تفعيل وكيل واتساب', 'Activer WA', 'Start WA')}</button>
+          <button class="sm" onclick="renameAccountForm(${i})">${tr('تعديل الاسم', 'Renommer', 'Rename')}</button>
+          <button class="sm" onclick="linkForm(${i})">${tr('إرسال رابط دخول', 'Lien de connexion', 'Send login link')}</button>
+          <button class="sm" onclick="resetForm(${i})">${t('change_pass')}</button>
+          <button class="sm ${a.active ? 'danger' : 'p'}" onclick="toggle(${i})">${a.active ? tr('إيقاف الحساب', 'Suspendre', 'Suspend') : tr('تفعيل الحساب', 'Activer', 'Activate')}</button>
         </div>
       </div>
 
-      <h3>العملاء (${(d.clients || []).length})</h3>
-      <table>${(d.clients || []).map(c => `<tr><td>${esc(c.name)}</td><td><bdi>${esc(c.whatsapp || '')}</bdi></td></tr>`).join('') || '<tr><td>لا يوجد</td></tr>'}</table>
-      <h3>الفواتير (${(d.invoices || []).length})</h3>
-      <table>${(d.invoices || []).map(v => `<tr><td>${esc(v.number)} · ${esc(v.client)}<div class="mut">${L[v.status] || v.status}</div></td><td>${f(+v.total)}<div class="mut">المتبقي ${f(+v.remaining)}</div></td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
-      <h3>الخدمات (${(d.services || []).length})</h3>
-      <table>${(d.services || []).map(x => `<tr><td>${esc(x.name)}</td><td>${f(+x.price)}</td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
-      <h3>الدفعات (${(d.payments || []).length})</h3>
-      <table>${(d.payments || []).map(x => `<tr><td>${esc(x.number)} · ${x.date}</td><td>${f(+x.amount)}</td></tr>`).join('') || '<tr><td>لا توجد</td></tr>'}</table>
+      <h3>${t('nav_clients')} (${(d.clients || []).length})</h3>
+      <table>${(d.clients || []).map(c => `<tr><td>${esc(c.name)}</td><td><bdi>${esc(c.whatsapp || '')}</bdi></td></tr>`).join('') || `<tr><td>—</td></tr>`}</table>
+      <h3>${t('nav_invoices')} (${(d.invoices || []).length})</h3>
+      <table>${(d.invoices || []).map(v => `<tr><td>${esc(v.number)} · ${esc(v.client)}<div class="mut">${esc(statusLabel(v.status))}</div></td><td>${f(+v.total)}<div class="mut">${t('remaining_lbl')} ${f(+v.remaining)}</div></td></tr>`).join('') || `<tr><td>—</td></tr>`}</table>
+      <h3>${t('nav_products')} (${(d.services || []).length})</h3>
+      <table>${(d.services || []).map(x => `<tr><td>${esc(x.name)}</td><td>${f(+x.price)}</td></tr>`).join('') || `<tr><td>—</td></tr>`}</table>
+      <h3>${tr('الدفعات', 'Paiements', 'Payments')} (${(d.payments || []).length})</h3>
+      <table>${(d.payments || []).map(x => `<tr><td>${esc(x.number)} · ${x.date}</td><td>${f(+x.amount)}</td></tr>`).join('') || `<tr><td>—</td></tr>`}</table>
     `);
   } catch (e) { fail(e); }
 }
 
 function pwBlock() {
-  return `<label>كلمة السر (6 أحرف أو أرقام على الأقل)${pwInput({ name: 'password', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}</label><p id="err" class="overdue"></p>`;
+  return `<label>${tr('كلمة السر (6 أحرف أو أرقام على الأقل)', 'Mot de passe (min. 6 caractères)', 'Password (min. 6 chars)')}${pwInput({ name: 'password', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}</label><p id="err" class="overdue"></p>`;
 }
 
 export function accForm() {
-  open_(`<h2>حساب عميل جديد</h2><form onsubmit="adminCall(event,{action:'create'})"><label>اسم المحل<input name="name" required></label><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required></label><label>البريد الإلكتروني (اختياري)<input name="email" type="email" dir="ltr" placeholder="اختياري"></label>${pwBlock()}<button class="p">إنشاء الحساب</button></form>`);
+  open_(`<h2>${tr('حساب عميل جديد', 'Nouveau compte client', 'New Client Account')}</h2><form onsubmit="adminCall(event,{action:'create'})"><label>${t('shop_name_lbl')}<input name="name" required></label><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required></label><label>${tr('البريد الإلكتروني (اختياري)', 'E-mail (optionnel)', 'Email (optional)')}<input name="email" type="email" dir="ltr" placeholder="${esc(tr('اختياري', 'Optionnel', 'Optional'))}"></label>${pwBlock()}<button class="p">${tr('إنشاء الحساب', 'Créer le compte', 'Create Account')}</button></form>`);
 }
 
 export function resetForm(i) {
   const a = S.A[i];
   const phone = a?.transfer_accounts?.phone || '';
-  open_(`<h2>كلمة سر جديدة: ${esc(a.name)}</h2><form onsubmit="adminCall(event,{action:'password',user_id:'${a.user_id || ''}',email:'${esc(a.email)}'})"><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" value="${esc(phone)}" required></label>${pwBlock()}<button class="p">حفظ وإرسال عبر واتساب</button></form>`);
+  open_(`<h2>${tr('كلمة سر جديدة', 'Nouveau mot de passe', 'New Password')}: ${esc(a.name)}</h2><form onsubmit="adminCall(event,{action:'password',user_id:'${a.user_id || ''}',email:'${esc(a.email)}'})"><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" value="${esc(phone)}" required></label>${pwBlock()}<button class="p">${tr('حفظ وإرسال عبر واتساب', 'Enregistrer & envoyer WhatsApp', 'Save & send via WhatsApp')}</button></form>`);
 }
 
 export async function invite(email, waNumStr, password) {
@@ -625,18 +640,26 @@ export async function invite(email, waNumStr, password) {
   let n = waNumStr.replace(/\D/g, '');
   if (n.length === 8) n = '222' + n;
   if (r.error) {
-    const msg0 = `السلام عليكم، حسابك في رواج جاهز.\nادخل من هنا: ${link}\nرقم الواتساب: +${n}` + (password ? `\nكلمة السر: ${password}\nغيّرها بعد الدخول.` : '');
-    return open_(`<p class="overdue">تعذّر إنشاء الرابط المباشر. ستحوي الرسالة بيانات الدخول فقط.</p><p><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg0)}">إرسال عبر واتساب</a></p>`);
+    const msg0 = tr(
+      `السلام عليكم، حسابك في رواج جاهز.\nادخل من هنا: ${link}\nرقم الواتساب: +${n}` + (password ? `\nكلمة السر: ${password}\nغيّرها بعد الدخول.` : ''),
+      `Bonjour, votre compte Rawaj est prêt.\nConnexion : ${link}\nWhatsApp : +${n}` + (password ? `\nMot de passe : ${password}` : ''),
+      `Hello, your Rawaj account is ready.\nSign in: ${link}\nWhatsApp: +${n}` + (password ? `\nPassword: ${password}` : '')
+    );
+    return open_(`<p class="overdue">${tr('تعذّر إنشاء الرابط المباشر. ستحوي الرسالة بيانات الدخول فقط.', 'Lien direct indisponible. Le message contiendra les identifiants.', 'Direct link unavailable. Message will include credentials.')}</p><p><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg0)}">${tr('إرسال عبر واتساب', 'Envoyer par WhatsApp', 'Send via WhatsApp')}</a></p>`);
   }
-  const t = r.data && r.data.token;
-  const msg = `السلام عليكم، حسابك في رواج جاهز.` + (t ? `\nادخل مباشرة:\n${link}#t=${t}\n` : '') + `\nوفي أي وقت: ${link}\nرقم الواتساب: +${n}` + (password && !t ? `\nكلمة السر: ${password}` : '');
-  open_(`<p class="paid">جاهز للإرسال.</p><p><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg)}">إرسال عبر واتساب</a></p>`);
+  const tok = r.data && r.data.token;
+  const msg = tr(
+    `السلام عليكم، حسابك في رواج جاهز.` + (tok ? `\nادخل مباشرة:\n${link}#t=${tok}\n` : '') + `\nوفي أي وقت: ${link}\nرقم الواتساب: +${n}` + (password && !tok ? `\nكلمة السر: ${password}` : ''),
+    `Bonjour, votre compte Rawaj est prêt.` + (tok ? `\nAccès direct :\n${link}#t=${tok}\n` : '') + `\nLien : ${link}\nWhatsApp : +${n}` + (password && !tok ? `\nMot de passe : ${password}` : ''),
+    `Hello, your Rawaj account is ready.` + (tok ? `\nDirect login:\n${link}#t=${tok}\n` : '') + `\nLink: ${link}\nWhatsApp: +${n}` + (password && !tok ? `\nPassword: ${password}` : '')
+  );
+  open_(`<p class="paid">${tr('جاهز للإرسال.', 'Prêt à envoyer.', 'Ready to send.')}</p><p><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(msg)}">${tr('إرسال عبر واتساب', 'Envoyer par WhatsApp', 'Send via WhatsApp')}</a></p>`);
 }
 
 export function linkForm(i) {
   const a = S.A[i];
   const phone = a?.transfer_accounts?.phone || '';
-  open_(`<h2>إرسال رابط دخول: ${esc(a.name)}</h2><form onsubmit="event.preventDefault();invite(S.A[${i}].email,this.wa.value)"><label>رقم واتساب العميل<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" value="${esc(phone)}" required></label><button class="p">تجهيز الرابط</button></form>`);
+  open_(`<h2>${tr('إرسال رابط دخول', 'Envoyer lien de connexion', 'Send Login Link')}: ${esc(a.name)}</h2><form onsubmit="event.preventDefault();invite(S.A[${i}].email,this.wa.value)"><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" value="${esc(phone)}" required></label><button class="p">${tr('تجهيز الرابط', 'Préparer le lien', 'Generate link')}</button></form>`);
 }
 
 export async function adminCall(e, extra) {
@@ -645,7 +668,7 @@ export async function adminCall(e, extra) {
   S.busy = true;
   const form = e.target;
   const box = form.querySelector('#err');
-  box.textContent = 'جارٍ الحفظ…';
+  box.textContent = tr('جارٍ الحفظ…', 'Enregistrement…', 'Saving…');
   try {
     const x = { ...Object.fromEntries(new FormData(form)), ...extra };
     if (!x.email && x.wa) {
@@ -664,7 +687,7 @@ export async function adminCall(e, extra) {
       await loadAcc();
       await invite(x.email.trim(), x.wa, x.password);
     } catch (err) {
-      box.textContent = 'تم إنشاء الحساب، لكن تعذّر إرسال الرابط: ' + (err.message || err);
+      box.textContent = tr('تم إنشاء الحساب، لكن تعذّر إرسال الرابط: ', 'Compte créé, erreur lien : ', 'Account created, link error: ') + (err.message || err);
     }
   } finally {
     S.busy = false;
@@ -672,17 +695,17 @@ export async function adminCall(e, extra) {
 }
 
 export function passForm() {
-  open_(`<h2>تغيير كلمة السر</h2><form onsubmit="savePass(event)"><label>كلمة السر الجديدة${pwInput({ name: 'a', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}</label><label>أعد كتابتها${pwInput({ name: 'b', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}</label><p id="err" class="overdue"></p><button class="p">حفظ</button></form>`);
+  open_(`<h2>${t('change_pass')}</h2><form onsubmit="savePass(event)"><label>${tr('كلمة السر الجديدة', 'Nouveau mot de passe', 'New password')}${pwInput({ name: 'a', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}</label><label>${tr('أعد كتابتها', 'Confirmer le mot de passe', 'Confirm password')}${pwInput({ name: 'b', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}</label><p id="err" class="overdue"></p><button class="p">${tr('حفظ', 'Enregistrer', 'Save')}</button></form>`);
 }
 
 export async function savePass(e) {
   e.preventDefault();
   const x = Object.fromEntries(new FormData(e.target));
   const box = e.target.querySelector('#err');
-  if (x.a !== x.b) { box.textContent = 'الكلمتان غير متطابقتين.'; return; }
+  if (x.a !== x.b) { box.textContent = tr('الكلمتان غير متطابقتين.', 'Les mots de passe ne correspondent pas.', 'Passwords do not match.'); return; }
   const r = await S.db.auth.updateUser({ password: x.a });
   if (r.error) { box.textContent = r.error.message; return; }
-  open_('<p class="paid">تم تغيير كلمة السر.</p>');
+  open_(`<p class="paid">${tr('تم تغيير كلمة السر ✓', 'Mot de passe mis à jour ✓', 'Password updated ✓')}</p>`);
 }
 
 export async function logout() {

@@ -1,6 +1,6 @@
 import { S, isPro, clientName, clientWa, paid, rem, st, pn, payLines, get, run, deductStockForItems } from '../state.js';
 import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, sum, toast } from '../utils.js';
-import { t, statusLabel, payMethodLabel } from '../i18n.js';
+import { t, tr, statusLabel, payMethodLabel } from '../i18n.js';
 import { ico } from '../icons.js';
 import { LIMITS, monthlyInvoiceCount, canAddInvoice, requirePro, showUpgrade, proTag } from '../plans.js';
 
@@ -10,7 +10,7 @@ export function invHead() {
       <div class="row" style="padding-bottom:10px;border-bottom:2px solid var(--line);margin-bottom:12px">
         <div class="brand">
           <div style="width:40px;height:40px;border-radius:10px;background:#0B3A46;display:flex;align-items:center;justify-content:center;padding:5px">
-            <img src="assets/rawaj-mark.png" alt="رواج" style="height:28px;width:auto;object-fit:contain">
+            <img src="assets/rawaj-mark.png" alt="${esc(t('brand'))}" style="height:28px;width:auto;object-fit:contain">
           </div>
           <div>
             <h1 style="font-size:19px">${esc(S.BIZ)}</h1>
@@ -308,8 +308,8 @@ export function editDraft(n) {
 export function newForm(preClientIdx = 0, preItems = null, preStatus = 'unpaid', editNum = '') {
   if (!editNum && !canAddInvoice()) {
     return showUpgrade(
-      `وصلت للحد الشهري (${LIMITS.invoicesPerMonth} فاتورة)`,
-      `الباقة الأساسية تسمح بـ ${LIMITS.invoicesPerMonth} فاتورة شهريًا. ارتقِ إلى الباقة الاحترافية لإصدار فواتير غير محدودة!`
+      tr(`وصلت للحد الشهري (${LIMITS.invoicesPerMonth} فاتورة)`, `Limite mensuelle atteinte (${LIMITS.invoicesPerMonth} factures)`, `Monthly limit reached (${LIMITS.invoicesPerMonth} invoices)`),
+      tr(`الباقة الأساسية تسمح بـ ${LIMITS.invoicesPerMonth} فاتورة شهريًا. ارتقِ إلى الباقة الاحترافية لإصدار فواتير غير محدودة!`, `Le plan Basic inclut ${LIMITS.invoicesPerMonth} factures/mois. Passez à Pro pour facturer sans limite !`, `Basic includes ${LIMITS.invoicesPerMonth} invoices/month. Upgrade to Pro for unlimited invoices!`)
     );
   }
 
@@ -437,7 +437,7 @@ export function newInvoiceView() {
 
           <div class="grid" style="margin-top:10px">
             <label style="margin:0">${t('discount_lbl')}
-              <input id="invDiscPct" name="disc" type="number" min="0" max="90" step="1" value="0" ${isPro() ? 'oninput="recalcInvTotal()"' : 'readonly onclick="requirePro(\'الخصومات على الفواتير\',\'أضف نسب خصم فورية في الباقة الاحترافية.\')"'}>
+              <input id="invDiscPct" name="disc" type="number" min="0" max="90" step="1" value="0" ${isPro() ? 'oninput="recalcInvTotal()"' : `readonly onclick="requirePro('${esc(tr('الخصومات على الفواتير', 'Remises sur factures', 'Invoice discounts'))}','${esc(tr('أضف نسب خصم فورية في الباقة الاحترافية.', 'Ajoutez des remises instantanées avec Pro.', 'Add instant discounts with Pro.'))}')"`}>
             </label>
             <label style="margin:0">${t('due_date_lbl')}
               <input name="due" type="date" value="${editInv ? editInv.due : day(7)}" required>
@@ -573,7 +573,7 @@ export function addInvLine() {
   const box = document.getElementById('invLines');
   if (!box) return;
   if (!isPro() && box.children.length >= LIMITS.itemsPerInvoice) {
-    return showUpgrade('بنود غير محدودة', 'ارتقِ إلى الباقة الاحترافية لإضافة بنود غير محدودة.');
+    return showUpgrade(tr('بنود غير محدودة', 'Articles illimités', 'Unlimited items'), tr('ارتقِ إلى الباقة الاحترافية لإضافة بنود غير محدودة.', 'Passez à Pro pour des articles illimités.', 'Upgrade to Pro for unlimited items.'));
   }
   const idx = box.children.length + Date.now();
   const svcOptions = buildSvcOptionsHTML();
@@ -586,7 +586,7 @@ export function addInvLine() {
 
 export function removeInvLine(btn) {
   const box = document.getElementById('invLines');
-  if (box.children.length <= 1) return toast('يجب أن تحتوي الفاتورة على بند واحد على الأقل');
+  if (box.children.length <= 1) return toast(tr('يجب أن تحتوي الفاتورة على بند واحد على الأقل', 'La facture doit contenir au moins un article', 'Invoice must contain at least one item'));
   btn.closest('[data-line]').remove();
   recalcInvTotal();
 }
@@ -661,7 +661,10 @@ export function addInv(e) {
   const form = e.target;
   const editNum = form.edit_num?.value || '';
   if (!editNum && !canAddInvoice()) {
-    return showUpgrade(`وصلت للحد الشهري (${LIMITS.invoicesPerMonth} فاتورة)`, 'ارتقِ للاحترافية لإصدار فواتير غير محدودة.');
+    return showUpgrade(
+      tr(`وصلت للحد الشهري (${LIMITS.invoicesPerMonth} فاتورة)`, `Limite atteinte (${LIMITS.invoicesPerMonth} factures)`, `Monthly limit reached (${LIMITS.invoicesPerMonth} invoices)`),
+      tr('ارتقِ للاحترافية لإصدار فواتير غير محدودة.', 'Passez à Pro pour facturer sans limite.', 'Upgrade to Pro for unlimited invoices.')
+    );
   }
 
   const rawClient = form.c.value;
@@ -669,7 +672,7 @@ export function addInv(e) {
   const qcName = (form.qc_name?.value || '').trim();
   let qcPhone = (form.qc_phone?.value || '').replace(/\D/g, '');
   if (qcPhone.length === 8) qcPhone = '222' + qcPhone;
-  if (isQuickClient && !qcName) return toast('اكتب اسم العميل أولًا');
+  if (isQuickClient && !qcName) return toast(tr('اكتب اسم العميل أولًا', 'Entrez le nom du client d’abord', 'Enter the client name first'));
 
   const dueDate = form.due?.value || day(7);
   const mode = editNum ? 'draft' : (form.inv_mode?.value || 'unpaid');
@@ -684,7 +687,7 @@ export function addInv(e) {
     if (dupInvNum && form.dataset.dupConfirmed !== initRef) {
       form.dataset.dupConfirmed = initRef;
       if (warnBox) {
-        warnBox.textContent = `${t('dup_ref_warn')} (${dupInvNum}) — اضغط حفظ مرة أخرى للتأكيد.`;
+        warnBox.textContent = `${t('dup_ref_warn')} (${dupInvNum})`;
         warnBox.hidden = false;
       }
       return toast(`${t('dup_ref_warn')} (${dupInvNum})`);
@@ -696,22 +699,22 @@ export function addInv(e) {
     const selVal = row.querySelector('select').value;
     const isCustom = selVal === '__custom__';
     const svcIdx = isCustom ? -1 : +selVal;
-    const baseDesc = (row.querySelector('input[name^="desc_"]')?.value || (!isCustom ? S.P[svcIdx]?.name : '') || 'منتج').trim();
+    const baseDesc = (row.querySelector('input[name^="desc_"]')?.value || (!isCustom ? S.P[svcIdx]?.name : '') || tr('منتج', 'Produit', 'Product')).trim();
     const qty = Math.max(1, Number(row.querySelector('input[name^="qty_"]')?.value || 1));
     const unit = +row.querySelector('input[name^="price_"]').value;
     const lineFinal = Math.round(qty * unit * (1 - disc / 100) * 100) / 100;
-    const desc = `${baseDesc}${qty > 1 ? ` (×${qty})` : ''}${disc > 0 ? ` — خصم ${disc}%` : ''}`;
+    const desc = `${baseDesc}${qty > 1 ? ` (×${qty})` : ''}${disc > 0 ? ` — ${t('discount_lbl')} ${disc}%` : ''}`;
     return { svcIdx, baseDesc, unit, desc, qty, price: lineFinal };
   }).filter(x => x.price > 0 && x.desc);
 
-  if (!lines.length) return toast('أضف بندًا واحدًا بمبلغ صحيح على الأقل');
+  if (!lines.length) return toast(tr('أضف بندًا واحدًا بمبلغ صحيح على الأقل', 'Ajoutez au moins un article valide', 'Add at least one valid item'));
 
   const total = Math.round(lines.reduce((a, b) => a + b.price, 0) * 100) / 100;
   let initPay = 0;
   if (mode === 'partial') {
     initPay = +form.init_pay.value;
     if (!(initPay > 0) || initPay > total) {
-      return toast(`أدخل مبلغ دفعة جزئية بين 1 و ${total}`);
+      return toast(tr(`أدخل مبلغ دفعة جزئية بين 1 و ${total}`, `Entrez un acompte entre 1 et ${total}`, `Enter a partial amount between 1 and ${total}`));
     }
   } else if (mode === 'paid') {
     initPay = total;
@@ -727,8 +730,8 @@ export function addInv(e) {
     const chosenMethodLbl = payMethodLabel(initMethod);
     const chosenAcc = S.BZ?.[initMethod] ? ` (${S.BZ[initMethod]})` : '';
     const msg = [
-      `السلام عليكم ${waTargetName}،`,
-      `فاتورة ${S.BIZ} رقم ${createdInvNum}`,
+      tr(`السلام عليكم ${waTargetName}،`, `Bonjour ${waTargetName},`, `Hello ${waTargetName},`),
+      tr(`فاتورة ${S.BIZ} رقم ${createdInvNum}`, `Facture ${S.BIZ} n° ${createdInvNum}`, `${S.BIZ} Invoice #${createdInvNum}`),
       ...lines.map(l => `• ${l.desc}: ${f(l.price)}`),
       `${t('total_lbl')}: ${f(total)}`,
       ...(initPay > 0 ? [`${t('paid_lbl')}: ${f(initPay)}`, `${t('remaining_lbl')}: ${f(Math.max(0, total - initPay))}`] : []),
@@ -893,8 +896,8 @@ export function addInv(e) {
 
 export function dupInv(n) {
   if (!requirePro(
-    'تكرار الفواتير بضغطة واحدة',
-    'وفر وقتك وكرّر فواتير عملائك المتكررين بضغطة واحدة مع الباقة الاحترافية.'
+    tr('تكرار الفواتير بضغطة واحدة', 'Dupliquer une facture en 1 clic', 'Duplicate invoices in 1 tap'),
+    tr('وفر وقتك وكرّر فواتير عملائك المتكررين بضغطة واحدة مع الباقة الاحترافية.', 'Dupliquez vos factures récurrentes en un clic avec Pro.', 'Duplicate recurring invoices in one tap with Pro.')
   )) return;
   const v = get(n);
   if (!v) return;
@@ -916,9 +919,9 @@ export function delDraft(n) {
   const v = get(n);
   if (!v || !v.draft) return;
   open_(`
-    <h2>حذف المسودة ${esc(n)}؟</h2>
-    <p class="mut">سيتم حذف هذه المسودة نهائيًا.</p>
-    <button class="danger" style="width:100%" onclick="doDelDraft('${n}')">نعم، احذفها</button>
+    <h2>${tr(`حذف المسودة ${esc(n)}؟`, `Supprimer le brouillon ${esc(n)} ?`, `Delete draft ${esc(n)}?`)}</h2>
+    <p class="mut">${tr('سيتم حذف هذه المسودة نهائيًا.', 'Ce brouillon sera supprimé définitivement.', 'This draft will be permanently deleted.')}</p>
+    <button class="danger" style="width:100%" onclick="doDelDraft('${n}')">${t('confirm_delete')}</button>
   `);
 }
 
@@ -937,7 +940,7 @@ export function doDelDraft(n) {
     try { await S.db.from('payments').delete().eq('invoice_id', v.id); } catch (_) {}
     try { await S.db.from('invoice_items').delete().eq('invoice_id', v.id); } catch (_) {}
     ok(await S.db.from('invoices').delete().eq('id', v.id));
-  }, 'تم حذف المسودة');
+  }, tr('تم حذف المسودة', 'Brouillon supprimé', 'Draft deleted'));
 }
 
 export function delInv(n) {
@@ -946,14 +949,14 @@ export function delInv(n) {
   if (v.draft) return delDraft(n);
   const payCount = (v.pay || []).length;
   open_(`
-    <h2>حذف الفاتورة ${esc(n)}؟</h2>
+    <h2>${tr(`حذف الفاتورة ${esc(n)}؟`, `Supprimer la facture ${esc(n)} ?`, `Delete invoice ${esc(n)}?`)}</h2>
     <div class="card mt-1" style="background:var(--bad-bg);border-color:color-mix(in srgb,var(--bad) 30%,var(--line));padding:12px 14px">
-      <strong class="overdue">العميل: ${esc(clientName(v.c))} · الإجمالي: ${f(v.t)}</strong>
-      <p class="mut" style="margin:6px 0 0;font-size:13px">سيتم حذف هذه الفاتورة${payCount > 0 ? ` وجميع دفعاتها المسجّلة (${payCount})` : ''} نهائيًا ولا يمكن التراجع.</p>
+      <strong class="overdue">${t('client_name_lbl')}: ${esc(clientName(v.c))} · ${t('total_lbl')}: ${f(v.t)}</strong>
+      <p class="mut" style="margin:6px 0 0;font-size:13px">${tr(`سيتم حذف هذه الفاتورة${payCount > 0 ? ` وجميع دفعاتها المسجّلة (${payCount})` : ''} نهائيًا ولا يمكن التراجع.`, `Cette facture${payCount > 0 ? ` et ses ${payCount} paiements` : ''} seront supprimés définitivement.`, `This invoice${payCount > 0 ? ` and its ${payCount} payment(s)` : ''} will be permanently deleted.`)}</p>
     </div>
     <div class="grid mt-2">
-      <button type="button" class="danger" onclick="doDelInv('${esc(n)}')">نعم، احذف الفاتورة</button>
-      <button type="button" onclick="dlg.close()">إلغاء</button>
+      <button type="button" class="danger" onclick="doDelInv('${esc(n)}')">${t('confirm_delete')}</button>
+      <button type="button" onclick="dlg.close()">${t('btn_cancel')}</button>
     </div>
   `);
 }
@@ -982,28 +985,28 @@ export function doDelInv(n) {
     }
     if (delRes.error) {
       if (/foreign key|23503|policy|violates/i.test(String(delRes.error.message || ''))) {
-        throw new Error('تعذر حذف الفاتورة المعتمدة من قاعدة البيانات. شغّل ملف supabase/admin_and_auth.sql مرة واحدة في Supabase SQL Editor لتفعيل حذف الفواتير المعتمدة.');
+        throw new Error(tr('تعذر حذف الفاتورة المعتمدة من قاعدة البيانات.', 'Impossible de supprimer cette facture validée.', 'Cannot delete this issued invoice.'));
       }
       throw delRes.error;
     }
     if (Array.isArray(delRes.data) && delRes.data.length === 0) {
-      throw new Error('قاعدة البيانات منعت حذف الفاتورة المعتمدة. شغّل ملف supabase/admin_and_auth.sql مرة واحدة في Supabase SQL Editor لتفعيل الحذف الفوري.');
+      throw new Error(tr('قاعدة البيانات منعت حذف الفاتورة المعتمدة.', 'La base de données a refusé la suppression.', 'Database permission prevented deletion.'));
     }
-  }, 'تم حذف الفاتورة نهائيًا ✓');
+  }, tr('تم حذف الفاتورة نهائيًا ✓', 'Facture supprimée définitivement ✓', 'Invoice permanently deleted ✓'));
 }
 
 export function issue(n) {
   open_(`
-    <h2>اعتماد الفاتورة ${esc(n)}؟</h2>
-    <p class="mut">ستُحتسب ضمن المستحقات وتصبح جاهزة للدفع الكامل أو الجزئي.</p>
-    <button class="p" style="width:100%" onclick="doIssue('${n}')">نعم، اعتمدها الآن</button>
+    <h2>${tr(`اعتماد الفاتورة ${esc(n)}؟`, `Valider la facture ${esc(n)} ?`, `Issue invoice ${esc(n)}?`)}</h2>
+    <p class="mut">${tr('ستُحتسب ضمن المستحقات وتصبح جاهزة للدفع الكامل أو الجزئي.', 'Elle sera comptabilisée et prête pour paiement complet ou partiel.', 'It will be marked active and ready for full or partial payments.')}</p>
+    <button class="p" style="width:100%" onclick="doIssue('${n}')">${t('btn_issue')}</button>
   `);
 }
 
 export function doIssue(n) {
   const v = get(n);
   if (!v || !(v.t > 0)) {
-    return open_('<p class="overdue">لا يمكن اعتماد فاتورة فارغة.</p>');
+    return open_(`<p class="overdue">${tr('لا يمكن اعتماد فاتورة فارغة.', 'Impossible de valider une facture vide.', 'Cannot issue an empty invoice.')}</p>`);
   }
   run(async () => {
     if (S.DEMO) {
@@ -1013,7 +1016,7 @@ export function doIssue(n) {
     }
     ok(await S.db.from('invoices').update({ is_draft: false }).eq('id', v.id));
     await deductStockForItems(v.items || []);
-  }, 'تم اعتماد الفاتورة');
+  }, tr('تم اعتماد الفاتورة', 'Facture validée ✓', 'Invoice issued ✓'));
 }
 
 export function payForm(n, initialMode = 'partial') {
@@ -1021,8 +1024,8 @@ export function payForm(n, initialMode = 'partial') {
   if (!v) return;
   if (!isPro() && initialMode === 'partial' && (v.pay?.length || 0) >= LIMITS.partialPaysPerInvoice) {
     return showUpgrade(
-      'الأقساط المتعددة بلا حدود',
-      'ارتقِ للاحترافية لفتح الأقساط المتعددة بلا حدود.'
+      tr('الأقساط المتعددة بلا حدود', 'Acomptes multiples illimités', 'Unlimited partial payments'),
+      tr('ارتقِ للاحترافية لفتح الأقساط المتعددة بلا حدود.', 'Passez à Pro pour des acomptes illimités.', 'Upgrade to Pro for unlimited partial payments.')
     );
   }
 
@@ -1055,7 +1058,7 @@ export function payForm(n, initialMode = 'partial') {
 
     <form onsubmit="addPay(event,'${n}')">
       <label style="margin-top:8px">${t('paid_now_lbl')} (${t('currency')})
-        <input id="payAmtInput" name="a" type="number" min="0.01" max="${r}" step="0.01" value="${defaultVal}" placeholder="أدخل المبلغ (حتى ${r})" oninput="updatePayRem(${r},${tot},${alreadyPaid})" required>
+        <input id="payAmtInput" name="a" type="number" min="0.01" max="${r}" step="0.01" value="${defaultVal}" placeholder="${esc(tr(`أدخل المبلغ (حتى ${r})`, `Montant (max ${r})`, `Amount (up to ${r})`))}" oninput="updatePayRem(${r},${tot},${alreadyPaid})" required>
       </label>
       <span id="payMroHint" class="mro-hint" style="margin-bottom:6px">${mroLine(defaultVal || 0)}</span>
 
@@ -1082,7 +1085,7 @@ export function payForm(n, initialMode = 'partial') {
         <summary>${t('pay_ref_placeholder')} · ${t('due_date_lbl')}</summary>
         <div class="grid" style="margin-top:8px">
           <label style="margin:0">${t('pay_ref_placeholder')}
-            <input name="r" placeholder="مثال: رقم إشعار بنكيلي">
+            <input name="r" placeholder="${esc(tr('مثال: رقم إشعار Bankily', 'Ex : Référence Bankily', 'e.g. Bankily reference'))}">
           </label>
           <label style="margin:0">${t('due_date_lbl')}
             <input name="d" type="date" value="${day(0)}" max="${day(0)}" required>
@@ -1092,7 +1095,7 @@ export function payForm(n, initialMode = 'partial') {
 
       <div id="payDupWarn" class="mro-warn" hidden></div>
 
-      <button type="submit" id="paySubmitBtn" class="p mt-2" style="width:100%">تأكيد تسجيل الدفعة</button>
+      <button type="submit" id="paySubmitBtn" class="p mt-2" style="width:100%">${tr('تأكيد تسجيل الدفعة', 'Confirmer le paiement', 'Confirm payment')}</button>
     </form>
   `);
   updatePayRem(r, tot, alreadyPaid);
@@ -1115,7 +1118,7 @@ export function setPayMode(mode, r, tot, alreadyPaid, btn) {
     inp.value = r;
   } else {
     inp.value = '';
-    inp.placeholder = `أدخل جزءًا من ${r}`;
+    inp.placeholder = tr(`أدخل جزءًا من ${r}`, `Montant partiel (max ${r})`, `Partial amount (max ${r})`);
     inp.focus();
   }
   updatePayRem(r, tot, alreadyPaid);
@@ -1154,7 +1157,7 @@ export function addPay(e, n) {
   x.d = x.d || day(0);
   x.r = (x.r || '').trim();
   const v = get(n);
-  if (!v || !(x.a > 0) || x.a > rem(v)) return toast('أدخل مبلغًا صحيحًا');
+  if (!v || !(x.a > 0) || x.a > rem(v)) return toast(tr('أدخل مبلغًا صحيحًا', 'Entrez un montant valide', 'Enter a valid amount'));
 
   if (x.r) {
     const dupInvNum = findDuplicateRef(x.r);
@@ -1162,7 +1165,7 @@ export function addPay(e, n) {
     if (dupInvNum && form.dataset.dupConfirmed !== x.r) {
       form.dataset.dupConfirmed = x.r;
       if (warnEl) {
-        warnEl.textContent = `${t('dup_ref_warn')} (${dupInvNum}) — اضغط مرة أخرى للتأكيد.`;
+        warnEl.textContent = `${t('dup_ref_warn')} (${dupInvNum})`;
         warnEl.hidden = false;
       }
       return toast(`${t('dup_ref_warn')} (${dupInvNum})`);
@@ -1191,13 +1194,15 @@ export function doPay(n) {
         paid_at: x.d
       }));
     }
-  }, left > 0 ? 'تم تسجيل الدفعة الجزئية بنجاح ✓' : 'تم سداد الفاتورة بالكامل ✓');
+  }, left > 0
+    ? tr('تم تسجيل الدفعة الجزئية بنجاح ✓', 'Acompte enregistré ✓', 'Partial payment recorded ✓')
+    : tr('تم سداد الفاتورة بالكامل ✓', 'Facture réglée entièrement ✓', 'Invoice fully paid ✓'));
 }
 
 export function delPay(n, payIdx, btn) {
   if (!btn.dataset.ok) {
     btn.dataset.ok = '1';
-    btn.textContent = 'تأكيد؟';
+    btn.textContent = tr('تأكيد؟', 'Confirmer ?', 'Confirm?');
     return;
   }
   const v = get(n);
@@ -1209,41 +1214,41 @@ export function delPay(n, payIdx, btn) {
     } else if (p.id) {
       ok(await S.db.from('payments').delete().eq('id', p.id));
     }
-  }, 'تم حذف الدفعة').then(() => {
+  }, tr('تم حذف الدفعة', 'Paiement supprimé', 'Payment deleted')).then(() => {
     setTimeout(() => show(n), 150);
   });
 }
 
 export function sendReceiptWa(n) {
   if (!requirePro(
-    'إرسال إيصال استلام رسمي عبر واتساب',
-    'أرسل إيصالات استلام احترافية لعملائك فور كل دفعة لزيادة الثقة — متاحة في الباقة الاحترافية.'
+    tr('إرسال إيصال استلام رسمي عبر واتساب', 'Envoyer un reçu officiel WhatsApp', 'Send official WhatsApp receipt'),
+    tr('أرسل إيصالات استلام احترافية لعملائك فور كل دفعة لزيادة الثقة — متاحة في الباقة الاحترافية.', 'Envoyez des reçus professionnels sur WhatsApp avec Pro.', 'Send professional payment receipts via WhatsApp with Pro.')
   )) return;
   const v = get(n);
   const receiptMsg = [
-    `السلام عليكم ${clientName(v.c)}،`,
-    `✅ إيصال استلام رسمي من ${S.BIZ}`,
-    `رقم الفاتورة: ${n}`,
-    `إجمالي المدفوع: ${f(paid(v))}`,
-    `المتبقي: ${f(rem(v))}`,
-    'شكرًا لثقتكم وتعاملُكم معنا!'
+    tr(`السلام عليكم ${clientName(v.c)}،`, `Bonjour ${clientName(v.c)},`, `Hello ${clientName(v.c)},`),
+    tr(`✅ إيصال استلام رسمي من ${S.BIZ}`, `✅ Reçu officiel — ${S.BIZ}`, `✅ Official Receipt — ${S.BIZ}`),
+    `${tr('رقم الفاتورة', 'Facture n°', 'Invoice #')}: ${n}`,
+    `${t('paid_lbl')}: ${f(paid(v))}`,
+    `${t('remaining_lbl')}: ${f(rem(v))}`,
+    tr('شكرًا لثقتكم وتعاملُكم معنا!', 'Merci pour votre confiance !', 'Thank you for your business!')
   ].join('\n');
   window.open(wa(clientWa(v.c), receiptMsg), '_blank', 'noopener');
 }
 
 export function sendQuoteWa(n) {
   if (!requirePro(
-    'إرسال عرض سعر عبر واتساب',
-    'حوّل مسوداتك إلى عروض أسعار أنيقة جاهزة للإرسال لعملائك عبر واتساب في الباقة الاحترافية.'
+    tr('إرسال عرض سعر عبر واتساب', 'Envoyer un devis via WhatsApp', 'Send quote via WhatsApp'),
+    tr('حوّل مسوداتك إلى عروض أسعار أنيقة جاهزة للإرسال لعملائك عبر واتساب في الباقة الاحترافية.', 'Envoyez vos brouillons en devis WhatsApp avec Pro.', 'Turn drafts into quotes ready for WhatsApp with Pro.')
   )) return;
   const v = get(n);
   const items = (v.items && v.items.length) ? v.items : [{ description: pn(v), unit_price: v.t }];
   const quoteMsg = [
-    `السلام عليكم ${clientName(v.c)}،`,
-    `📋 عرض سعر من ${S.BIZ} (${n}):`,
+    tr(`السلام عليكم ${clientName(v.c)}،`, `Bonjour ${clientName(v.c)},`, `Hello ${clientName(v.c)},`),
+    tr(`📋 عرض سعر من ${S.BIZ} (${n}):`, `📋 Devis ${S.BIZ} (${n}) :`, `📋 Quote from ${S.BIZ} (${n}):`),
     ...items.map(it => `• ${it.description}: ${f(it.unit_price)}`),
-    `الإجمالي المقترح: ${f(v.t)}`,
-    'نحن جاهزون للبدء فور تأكيدكم!'
+    `${t('total_lbl')}: ${f(v.t)}`,
+    tr('نحن جاهزون للبدء فور تأكيدكم!', 'Prêt dès votre confirmation !', 'Ready as soon as you confirm!')
   ].join('\n');
   window.open(wa(clientWa(v.c), quoteMsg), '_blank', 'noopener');
 }
@@ -1254,27 +1259,27 @@ export function show(n) {
   const s = st(v);
   const items = (v.items && v.items.length)
     ? v.items
-    : [{ description: (S.ADM ? 'إدارة ' : '') + pn(v), unit_price: v.t }];
+    : [{ description: pn(v), unit_price: v.t }];
 
   const msg = [
-    `السلام عليكم ${clientName(v.c)}،`,
-    `فاتورة ${S.BIZ} رقم ${n}`,
+    tr(`السلام عليكم ${clientName(v.c)}،`, `Bonjour ${clientName(v.c)},`, `Hello ${clientName(v.c)},`),
+    tr(`فاتورة ${S.BIZ} رقم ${n}`, `Facture ${S.BIZ} n° ${n}`, `${S.BIZ} Invoice #${n}`),
     ...items.map(it => `• ${it.description}: ${f(it.unit_price)}`),
-    `الإجمالي: ${f(v.t)}`,
-    `المدفوع: ${f(paid(v))}`,
-    `المتبقي: ${f(rem(v))}`,
-    `الاستحقاق: ${v.due}`,
+    `${t('total_lbl')}: ${f(v.t)}`,
+    `${t('paid_lbl')}: ${f(paid(v))}`,
+    `${t('remaining_lbl')}: ${f(rem(v))}`,
+    `${t('due_lbl')}: ${v.due}`,
     ...payLines(),
-    ...(!isPro() ? ['', '— أُصدرت عبر منصة رَواج للفواتير'] : [])
+    ...(!isPro() ? ['', tr('— أُصدرت عبر منصة رواج', '— Émis via Rawaj', '— Issued via Rawaj')] : [])
   ].join('\n');
 
   open_(`
     ${invHead()}
     <div class="row">
       <div>
-        <strong style="font-size:18px">فاتورة ${esc(n)}</strong>
+        <strong style="font-size:18px">${tr('فاتورة', 'Facture', 'Invoice')} ${esc(n)}</strong>
         <div class="mut">${esc(clientName(v.c))} · <bdi>${esc(clientWa(v.c))}</bdi></div>
-        <div class="mut">الاستحقاق: ${v.due}</div>
+        <div class="mut">${t('due_lbl')}: ${v.due}</div>
       </div>
       <span class="tag ${s}">${statusLabel(s)}</span>
     </div>
@@ -1301,57 +1306,57 @@ export function show(n) {
       </tbody>
     </table>
 
-    ${payLines().length ? `<div class="card mt-2" style="background:var(--surface-2);font-size:13px;padding:10px 12px"><strong>بيانات الدفع:</strong> ${payLines().map(esc).join(' · ')}</div>` : ''}
+    ${payLines().length ? `<div class="card mt-2" style="background:var(--surface-2);font-size:13px;padding:10px 12px"><strong>${t('payment_method_lbl')}:</strong> ${payLines().map(esc).join(' · ')}</div>` : ''}
 
-    ${!isPro() ? `<p class="mut noprint" style="text-align:center;font-size:12px;margin:10px 0 0">أُصدرت عبر منصة رَواج · <a href="#" onclick="event.preventDefault();showUpgrade('إزالة علامة رَواج','اجعل فواتيرك باسم متجرك وشعارك فقط في الباقة الاحترافية.')">أزل العلامة في PRO</a></p>` : ''}
+    ${!isPro() ? `<p class="mut noprint" style="text-align:center;font-size:12px;margin:10px 0 0">${tr('أُصدرت عبر رواج', 'Émis via Rawaj', 'Issued via Rawaj')} · <a href="#" onclick="event.preventDefault();showUpgrade('${esc(tr('إزالة علامة رواج', 'Retirer la marque Rawaj', 'Remove Rawaj branding'))}','${esc(tr('اجعل فواتيرك باسم متجرك وشعارك فقط في الباقة الاحترافية.', 'Affichez uniquement votre boutique avec Pro.', 'Show only your shop branding with Pro.'))}')">${tr('أزل العلامة في PRO', 'Retirer en PRO', 'Remove in PRO')}</a></p>` : ''}
 
     <div class="mt-2 noprint">
       ${v.draft ? `
         <div class="grid" style="margin-top:0">
-          <button class="p" onclick="issue('${n}')">اعتماد الفاتورة</button>
-          <button class="acc" onclick="sendQuoteWa('${n}')">عرض سعر واتساب ${proTag()}</button>
+          <button class="p" onclick="issue('${n}')">${t('btn_issue')}</button>
+          <button class="acc" onclick="sendQuoteWa('${n}')">${tr('عرض سعر واتساب', 'Devis WhatsApp', 'WhatsApp Quote')} ${proTag()}</button>
         </div>
       ` : rem(v) > 0 ? `
         <div class="grid" style="margin-top:0">
-          <button class="acc" onclick="payForm('${n}','partial')">+ دفع جزئي</button>
-          <button class="p" onclick="payForm('${n}','full')">دفع كامل المتبقي</button>
+          <button class="acc" onclick="payForm('${n}','partial')">+ ${t('btn_partial_pay')}</button>
+          <button class="p" onclick="payForm('${n}','full')">${t('btn_full_pay')}</button>
         </div>
       ` : `
-        <button class="p" style="width:100%" onclick="sendReceiptWa('${n}')">إرسال إيصال استلام واتساب ${proTag()}</button>
+        <button class="p" style="width:100%" onclick="sendReceiptWa('${n}')">${t('btn_wa_receipt')} ${proTag()}</button>
       `}
 
       <div class="inv-tools-grid mt-2">
-        ${!v.draft ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), msg))}">واتساب</a>` : `<button class="sm" onclick="editDraft('${n}')">تعديل</button>`}
-        ${!v.draft ? `<button class="sm" onclick="shareInvoice('${n}')">صورة ${proTag()}</button>` : `<button class="sm danger" onclick="delDraft('${n}')">حذف</button>`}
+        ${!v.draft ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), msg))}">${t('btn_wa_msgs')}</a>` : `<button class="sm" onclick="editDraft('${n}')">${t('btn_edit')}</button>`}
+        ${!v.draft ? `<button class="sm" onclick="shareInvoice('${n}')">${tr('صورة', 'Image', 'Image')} ${proTag()}</button>` : `<button class="sm danger" onclick="delDraft('${n}')">${t('btn_delete')}</button>`}
         <button class="sm" onclick="print()">PDF</button>
-        <button class="sm" onclick="dupInv('${n}')">تكرار ${proTag()}</button>
+        <button class="sm" onclick="dupInv('${n}')">${tr('تكرار', 'Dupliquer', 'Duplicate')} ${proTag()}</button>
       </div>
       ${(S.WA.qr_connected || S.DEMO) ? `
         <div class="grid mt-1" style="margin-top:8px">
-          <button type="button" class="sm p" onclick="sendInvViaAgent('${n}','image')">إرسال صورة عبر الوكيل</button>
-          <button type="button" class="sm acc" onclick="sendInvViaAgent('${n}','pdf')">إرسال PDF عبر الوكيل</button>
+          <button type="button" class="sm p" onclick="sendInvViaAgent('${n}','image')">${tr('إرسال صورة عبر الوكيل', 'Envoyer image (Agent)', 'Send image (Agent)')}</button>
+          <button type="button" class="sm acc" onclick="sendInvViaAgent('${n}','pdf')">${tr('إرسال PDF عبر الوكيل', 'Envoyer PDF (Agent)', 'Send PDF (Agent)')}</button>
         </div>
       ` : ''}
-      ${!v.draft ? `<button type="button" class="sm danger mt-1" style="width:100%;margin-top:8px" onclick="delInv('${n}')">حذف الفاتورة نهائيًا</button>` : ''}
+      ${!v.draft ? `<button type="button" class="sm danger mt-1" style="width:100%;margin-top:8px" onclick="delInv('${n}')">${t('btn_delete_inv')}</button>` : ''}
     </div>
   `);
 }
 
 export async function shareInvoice(n) {
   if (!requirePro(
-    'مشاركة الفاتورة كصورة PNG فاخرة',
-    'حوّل فواتيرك إلى صور احترافية جاهزة للمشاركة الفورية على واتساب بشعار متجرك وألوانك — حصريًا في الباقة الاحترافية.'
+    tr('مشاركة الفاتورة كصورة PNG فاخرة', 'Partager la facture en image PNG', 'Share Invoice as PNG'),
+    tr('حوّل فواتيرك إلى صور احترافية جاهزة للمشاركة الفورية على واتساب بشعار متجرك وألوانك — حصريًا في الباقة الاحترافية.', 'Transformez vos factures en images PNG prêtes pour WhatsApp avec Pro.', 'Turn invoices into crisp PNG images ready for WhatsApp with Pro.')
   )) return;
 
   const v = get(n);
   const p = (S.BR && isPro()) ? pal(S.BR) : { dk: '#0b3a46', lt: '#f7f4ee', ac: '#f5a623' };
   const items = (v.items && v.items.length) ? v.items : [{ description: pn(v), unit_price: v.t }];
   const rows = [
-    ['العميل', clientName(v.c)],
+    [t('client_name_lbl'), clientName(v.c)],
     ...items.map(it => [it.description, f(it.unit_price)]),
-    ...v.pay.map(x => ['دفعة ' + x.d, '- ' + f(x.a)]),
-    ['المتبقي', f(rem(v))],
-    ['الاستحقاق', v.due]
+    ...v.pay.map(x => [tr('دفعة ', 'Paiement ', 'Payment ') + x.d, '- ' + f(x.a)]),
+    [t('remaining_lbl'), f(rem(v))],
+    [t('due_lbl'), v.due]
   ];
   const pl = payLines();
   const c = document.createElement('canvas');
@@ -1359,7 +1364,8 @@ export async function shareInvoice(n) {
   c.height = 540 + rows.length * 88 + pl.length * 54;
   const g = c.getContext('2d');
   const ft = (S.BR && isPro()) ? font(S.BR.heading_font) : 'Tajawal';
-  await document.fonts.load(`700 60px "${ft}"`, 'فاتورة');
+  const invWord = tr('فاتورة', 'Facture', 'Invoice');
+  await document.fonts.load(`700 60px "${ft}"`, invWord);
   g.direction = 'rtl';
 
   g.fillStyle = '#fff';
@@ -1393,7 +1399,7 @@ export async function shareInvoice(n) {
 
   g.fillStyle = '#13232a';
   g.font = '700 50px Tajawal';
-  g.fillText('فاتورة ' + n, 1020, 365);
+  g.fillText(`${invWord} ${n}`, 1020, 365);
 
   let y = 465;
   for (const [k, val] of rows) {

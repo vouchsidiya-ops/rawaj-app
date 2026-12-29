@@ -14,7 +14,7 @@ import { renderInvoicePng, renderInvoicePdf } from './lib/invoice-render.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TRAIN_DIR = process.env.WA_TRAIN_DIR || '/tmp/rawaj-wa-training';
 export const MONTHLY_WA_LIMIT = 100;
-export const TRIAL_DAYS = 14;
+export const TRIAL_DAYS = 30;
 export const TRIAL_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
 export const BASIC_TRIAL_LIMIT = TRIAL_DAYS;
 const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v22.0';
@@ -30,8 +30,8 @@ export function getPlanQuotaLimit(plan, isAdmin = false) {
 }
 
 /**
- * Evaluate the 14-day free PRO trial for Basic accounts.
- * Once 14 days pass (or if revoked), expired=true and PRO access ends automatically with zero charges.
+ * Evaluate the 1-month (30-day) free PRO trial for Basic accounts.
+ * Once 30 days pass (or if revoked), expired=true and PRO access ends automatically with zero charges.
  */
 export function evaluateTrial(ws, isAdmin = false, nowMs = Date.now()) {
   if (isAdmin || ws?.plan === 'pro') {
@@ -39,7 +39,7 @@ export function evaluateTrial(ws, isAdmin = false, nowMs = Date.now()) {
   }
   const ta = ws?.transfer_accounts || {};
   const customDays = Number(ta._trial_days || 0);
-  const days = customDays >= 1 && customDays <= 60 ? customDays : TRIAL_DAYS;
+  const days = customDays >= 1 && customDays <= 90 ? customDays : TRIAL_DAYS;
   const durMs = days * 24 * 60 * 60 * 1000;
   if (ta._trial_revoked) {
     return { isTrial: true, active: false, started: true, expired: true, remainingMs: 0, days };
@@ -454,7 +454,7 @@ export function createApp(opts = {}) {
     }
     if (!ws || ws.active === false) return null;
 
-    // Enforce 14-day free trial automatically even without service_role!
+    // Enforce 1-month (30-day) free trial automatically even without service_role!
     const trialCheck = evaluateTrial(ws, false);
     if (trialCheck.isTrial && trialCheck.expired) {
       qrManager.disconnect(ws.id).catch(() => {});
@@ -785,6 +785,7 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
+      version: 'v40',
       cors: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(process.env.AI_API_KEY),
@@ -1034,7 +1035,7 @@ export function createApp(opts = {}) {
     }
   });
 
-  // Invoice Assistant agent endpoint (Pro 100/mo, Basic 14-day free trial)
+  // Invoice Assistant agent endpoint (Pro 100/mo, Basic 1-month (30-day) free trial)
   app.post('/api/invoice-agent', async (req, res) => {
     try {
       const { workspace_id, messages, context } = req.body || {};
@@ -1046,7 +1047,7 @@ export function createApp(opts = {}) {
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial) {
         if (trial.expired) {
-          return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.' });
+          return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.' });
         }
         await ensureTrialStarted(ws, db);
       }
@@ -1074,7 +1075,7 @@ export function createApp(opts = {}) {
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial) {
         if (trial.expired) {
-          return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.' });
+          return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.' });
         }
         await ensureTrialStarted(ws, db);
       }
@@ -1094,7 +1095,7 @@ export function createApp(opts = {}) {
     }
   });
 
-  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 100/mo, Basic 14-day free trial)
+  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 100/mo, Basic 1-month (30-day) free trial)
   app.post('/api/whatsapp/qr/start', async (req, res) => {
     try {
       const { workspace_id, pairing_phone, force } = req.body || {};
@@ -1109,7 +1110,7 @@ export function createApp(opts = {}) {
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.expired
-            ? 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
+            ? 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
             : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
@@ -1394,7 +1395,7 @@ export function createApp(opts = {}) {
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.expired || allowance.isTrial
-            ? 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
+            ? 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
             : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
@@ -1436,7 +1437,7 @@ export function createApp(opts = {}) {
     }
   });
 
-  // 4. Authenticated Merchant: Test/Simulate WhatsApp Agent against real catalog (Pro or Basic 14-day trial)
+  // 4. Authenticated Merchant: Test/Simulate WhatsApp Agent against real catalog (Pro or Basic 1-month trial)
   app.post('/api/whatsapp/simulate', async (req, res) => {
     try {
       const { workspace_id, message, customer_name, customer_phone, create_order } = req.body || {};
@@ -1453,7 +1454,7 @@ export function createApp(opts = {}) {
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.expired || allowance.isTrial
-            ? 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
+            ? 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
             : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
@@ -1661,7 +1662,7 @@ export function createApp(opts = {}) {
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
-        return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم.' });
+        return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.' });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 
@@ -1731,7 +1732,7 @@ export function createApp(opts = {}) {
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
-        return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم.' });
+        return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.' });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 
@@ -1818,7 +1819,7 @@ export function createApp(opts = {}) {
       if (!allowance.allowed) {
         return res.status(403).json({
           error: allowance.expired
-            ? 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم.'
+            ? 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.'
             : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
@@ -1898,7 +1899,7 @@ export function createApp(opts = {}) {
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
-        return res.status(403).json({ error: 'انتهت التجربة المجانية (14 يوماً) تلقائيًا بدون أي خصم.' });
+        return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.' });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 

@@ -1,6 +1,6 @@
 import { S, isPro, clientName, clientWa, rem, st, due, payLines } from '../state.js';
 import { esc, f, day, ym, wa, sum, open_ } from '../utils.js';
-import { t, getLang, payMethodLabel } from '../i18n.js';
+import { t, tr, getLang, payMethodLabel } from '../i18n.js';
 import { ico } from '../icons.js';
 import { invCard } from './invoices.js';
 import { pendingWaAlertHTML } from './whatsapp.js';
@@ -208,9 +208,13 @@ export function lateList() {
             <span class="overdue" style="font-weight:800"><bdi>${f(rem(v))}</bdi></span>
             <button class="sm acc" onclick="payForm('${esc(v.n)}','partial')">${t('btn_collect')}</button>
             <a class="btn sm" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), [
-              `السلام عليكم ${clientName(v.c)}، إشعار آلي لطيف من نظام ${S.BIZ}: المتبقي من الفاتورة ${v.n} هو ${f(rem(v))} وقد حل موعده في ${v.due}.`,
+              tr(
+                `السلام عليكم ${clientName(v.c)}، إشعار لطيف من ${S.BIZ}: المتبقي من الفاتورة ${v.n} هو ${f(rem(v))} وقد حل موعده في ${v.due}.`,
+                `Bonjour ${clientName(v.c)}, rappel aimable de ${S.BIZ} : le reste dû sur la facture ${v.n} est de ${f(rem(v))} (échéance : ${v.due}).`,
+                `Hello ${clientName(v.c)}, friendly reminder from ${S.BIZ}: the remaining balance on invoice ${v.n} is ${f(rem(v))} (due: ${v.due}).`
+              ),
               ...payLines()
-            ].join('\n')))}">${t('btn_wa_msgs')}</a>
+            ].join('\n')))}">${tr('تذكير واتساب', 'Rappel WhatsApp', 'WhatsApp Reminder')}</a>
           </div>
         </div>
       `).join('')}

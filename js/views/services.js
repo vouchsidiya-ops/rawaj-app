@@ -1,13 +1,16 @@
 import { S, isPro, clientName, pst, run, persistInventoryMeta } from '../state.js';
-import { esc, f, PS, CY, day, open_, ok, opts, kv, toast, apiUrl, getApiBase, formatChatHTML } from '../utils.js';
+import { esc, f, PS, CY, psLabel, cyLabel, day, open_, ok, opts, kv, toast, apiUrl, getApiBase, formatChatHTML } from '../utils.js';
 import { LIMITS, canAddService, showUpgrade, hasProTrial, consumeProTrial } from '../plans.js';
+import { t, tr } from '../i18n.js';
 
-const INV_AI_CHIPS = [
-  'كم إجمالي قيمة بضاعتي وصافي الربح المتوقع؟',
-  'ما أكثر منتج مربح في مخزوني؟',
-  'ما المنتجات التي نفدت أو قاربت على النفاد؟',
-  'عندي 15 قطعة عطر ملكي، السعر الصافي 4000 وسعر البيع 6500'
-];
+function getInvAiChips() {
+  return [
+    tr('كم إجمالي قيمة بضاعتي وصافي الربح المتوقع؟', 'Quelle est la valeur totale de mon stock et le bénéfice prévu ?', 'What is my total stock value and expected profit?'),
+    tr('ما أكثر منتج مربح في مخزوني؟', 'Quel est le produit le plus rentable de mon stock ?', 'Which product in my stock is most profitable?'),
+    tr('ما المنتجات التي نفدت أو قاربت على النفاد؟', 'Quels produits sont en rupture ou bientôt épuisés ?', 'Which products are out of stock or running low?'),
+    tr('عندي 15 قطعة عطر ملكي، السعر الصافي 4000 وسعر البيع 6500', 'J’ai 15 parfums Royal, coût 4000 et vente 6500', 'I have 15 Royal perfumes, cost 4000 and sell 6500')
+  ];
+}
 
 let FORM_PHOTO_DRAFT = '';
 
@@ -19,10 +22,10 @@ function hasConfiguredBackend() {
 function compressImageFile(file, maxDim = 320, quality = 0.74) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('تعذر قراءة الصورة'));
+    reader.onerror = () => reject(new Error(tr('تعذر قراءة الصورة', 'Impossible de lire l’image', 'Failed to read image')));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('ملف الصورة غير صالح'));
+      img.onerror = () => reject(new Error(tr('ملف الصورة غير صالح', 'Fichier image invalide', 'Invalid image file')));
       img.onload = () => {
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
         const w = Math.max(1, Math.round(img.width * scale));
@@ -89,17 +92,17 @@ export function pages() {
       <div class="row-start">
         <div class="tile-3d"><img src="assets/ico-services.jpg" alt=""></div>
         <div>
-          <h2 style="margin:0">المنتجات والمخزون (${S.P.length})</h2>
-          <div class="mut">${stats.totalUnits} قطعة بالمخزون · ربح متوقع <strong class="paid">${f(stats.expectedProfit)}</strong></div>
+          <h2 style="margin:0">${tr('المنتجات والمخزون', 'Produits & Stock', 'Products & Stock')} (${S.P.length})</h2>
+          <div class="mut">${stats.totalUnits} ${tr('قطعة بالمخزون · ربح متوقع', 'unités en stock · bénéfice prévu', 'units in stock · expected profit')} <strong class="paid">${f(stats.expectedProfit)}</strong></div>
         </div>
       </div>
-      <button class="p" onclick="itemForm()">+ منتج جديد</button>
+      <button class="p" onclick="itemForm()">+ ${tr('منتج جديد', 'Nouveau produit', 'New product')}</button>
     </div>
 
     <div class="seg-tabs mt-1" id="invMainTabs">
-      <button type="button" class="${tab === 'products' ? 'on' : ''}" onclick="setSvcTab('products')">المنتجات (${S.P.length})</button>
-      <button type="button" class="${tab === 'stock' ? 'on' : ''}" onclick="setSvcTab('stock')">المخزون والأرباح</button>
-      <button type="button" class="${tab === 'ai' ? 'on' : ''}" onclick="setSvcTab('ai')">وكيل المنتجات 📸</button>
+      <button type="button" class="${tab === 'products' ? 'on' : ''}" onclick="setSvcTab('products')">${tr('المنتجات', 'Produits', 'Products')} (${S.P.length})</button>
+      <button type="button" class="${tab === 'stock' ? 'on' : ''}" onclick="setSvcTab('stock')">${tr('المخزون والأرباح', 'Stock & Bénéfices', 'Stock & Profit')}</button>
+      <button type="button" class="${tab === 'ai' ? 'on' : ''}" onclick="setSvcTab('ai')">${tr('وكيل المنتجات 📸', 'Agent Produits 📸', 'Product AI 📸')}</button>
     </div>
 
     ${tab === 'stock' ? stockProfitView(stats) : tab === 'ai' ? inventoryAiView() : productsListView(stats)}
@@ -124,15 +127,15 @@ function productsListView(stats) {
 
   return `
     <div class="filter-bar">
-      <button class="filter-pill ${flt === 'all' ? 'on' : ''}" onclick="S.prodFilter='all';render()">الكل (${S.P.length})</button>
-      <button class="filter-pill ${flt === 'ok' ? 'on' : ''}" onclick="S.prodFilter='ok';render()">متوفر</button>
-      <button class="filter-pill ${flt === 'low' ? 'on' : ''}" onclick="S.prodFilter='low';render()">قارب النفاد (${stats.lowCount})</button>
-      <button class="filter-pill ${flt === 'out' ? 'on' : ''}" onclick="S.prodFilter='out';render()">نفد (${stats.outCount})</button>
+      <button class="filter-pill ${flt === 'all' ? 'on' : ''}" onclick="S.prodFilter='all';render()">${t('filter_all')} (${S.P.length})</button>
+      <button class="filter-pill ${flt === 'ok' ? 'on' : ''}" onclick="S.prodFilter='ok';render()">${tr('متوفر', 'En stock', 'In stock')}</button>
+      <button class="filter-pill ${flt === 'low' ? 'on' : ''}" onclick="S.prodFilter='low';render()">${tr('قارب النفاد', 'Stock faible', 'Low stock')} (${stats.lowCount})</button>
+      <button class="filter-pill ${flt === 'out' ? 'on' : ''}" onclick="S.prodFilter='out';render()">${tr('نفد', 'Épuisé', 'Out')} (${stats.outCount})</button>
     </div>
 
     <div class="search-box">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input type="search" value="${esc(S.prodSearch)}" placeholder="ابحث باسم المنتج أو التصنيف..." oninput="S.prodSearch=this.value;render()">
+      <input type="search" value="${esc(S.prodSearch)}" placeholder="${esc(tr('ابحث باسم المنتج أو التصنيف...', 'Rechercher par nom ou catégorie...', 'Search by product or category...'))}" oninput="S.prodSearch=this.value;render()">
     </div>
 
     ${filtered.length
@@ -145,7 +148,11 @@ function productsListView(stats) {
           const margin = price > 0 ? Math.round((unitProfit / price) * 100) : 0;
           const stockProfit = qty * unitProfit;
           const stockCls = qty <= 0 ? 'overdue' : qty <= minQ ? 'unpaid' : 'paid';
-          const stockLbl = qty <= 0 ? 'نفد المخزون' : qty <= minQ ? `قارب النفاد (${qty})` : `بالمخزون: ${qty}`;
+          const stockLbl = qty <= 0
+            ? tr('نفد المخزون', 'Rupture', 'Out of stock')
+            : qty <= minQ
+              ? tr(`قارب النفاد (${qty})`, `Faible (${qty})`, `Low (${qty})`)
+              : tr(`بالمخزون: ${qty}`, `Stock : ${qty}`, `In stock: ${qty}`);
           const imgSrc = p.photo || 'assets/ico-services.jpg';
 
           return `
@@ -154,7 +161,7 @@ function productsListView(stats) {
                 <div class="prod-thumb"><img src="${esc(imgSrc)}" alt="${esc(p.name)}"></div>
                 <div class="fin-body">
                   <strong class="fin-title">${esc(p.name)}</strong>
-                  <div class="fin-sub">${p.cat ? esc(p.cat) + ' · ' : ''}مُباع: ${Number(p.soldQty || 0)}</div>
+                  <div class="fin-sub">${p.cat ? esc(p.cat) + ' · ' : ''}${tr('مُباع', 'Vendu', 'Sold')}: ${Number(p.soldQty || 0)}</div>
                 </div>
                 <div class="fin-end">
                   <strong class="fin-amt"><bdi>${f(price)}</bdi></strong>
@@ -164,26 +171,26 @@ function productsListView(stats) {
 
               <div class="prod-metrics mt-1">
                 <div class="prod-metric">
-                  <span>الصافي (التكلفة)</span>
+                  <span>${tr('الصافي (التكلفة)', 'Prix d’achat', 'Cost price')}</span>
                   <strong><bdi>${cost > 0 ? f(cost) : '—'}</bdi></strong>
                 </div>
                 <div class="prod-metric">
-                  <span>الربح / قطعة</span>
+                  <span>${tr('الربح / قطعة', 'Bénéfice / unité', 'Profit / unit')}</span>
                   <strong class="${unitProfit >= 0 ? 'paid' : 'overdue'}"><bdi>${unitProfit >= 0 ? '+' : ''}${f(unitProfit)}</bdi>${cost > 0 ? ` (${margin}%)` : ''}</strong>
                 </div>
                 <div class="prod-metric">
-                  <span>ربح الكمية</span>
+                  <span>${tr('ربح الكمية', 'Bénéfice stock', 'Stock profit')}</span>
                   <strong class="${stockProfit >= 0 ? 'paid' : 'overdue'}"><bdi>${f(stockProfit)}</bdi></strong>
                 </div>
               </div>
 
               <div class="fin-foot">
-                <span class="fin-foot-meta">المخزون الحالي</span>
+                <span class="fin-foot-meta">${tr('المخزون الحالي', 'Stock actuel', 'Current stock')}</span>
                 <div class="fin-foot-btns">
-                  <button type="button" class="sm" aria-label="إنقاص الكمية" onclick="stepProdQty(${i},-1)">−</button>
+                  <button type="button" class="sm" aria-label="${esc(tr('إنقاص الكمية', 'Diminuer la quantité', 'Decrease quantity'))}" onclick="stepProdQty(${i},-1)">−</button>
                   <strong style="min-width:24px;text-align:center">${qty}</strong>
-                  <button type="button" class="sm p" aria-label="زيادة الكمية" onclick="stepProdQty(${i},1)">+</button>
-                  <button type="button" class="icon-pill-btn" onclick="itemForm(${i})" aria-label="تعديل" title="تعديل وحذف">⋯</button>
+                  <button type="button" class="sm p" aria-label="${esc(tr('زيادة الكمية', 'Augmenter la quantité', 'Increase quantity'))}" onclick="stepProdQty(${i},1)">+</button>
+                  <button type="button" class="icon-pill-btn" onclick="itemForm(${i})" aria-label="${esc(t('btn_edit'))}" title="${esc(tr('تعديل وحذف', 'Modifier / Supprimer', 'Edit / Delete'))}">⋯</button>
                 </div>
               </div>
             </div>
@@ -191,11 +198,11 @@ function productsListView(stats) {
         }).join('')
       : `<div class="card empty">
            <img src="assets/empty.jpg" alt="">
-           <b>لا توجد منتجات مطابقة</b>
-           أضف أول منتج بالتصوير المباشر أو دع وكيل المنتجات الذكي يرتبها لك.
+           <b>${tr('لا توجد منتجات مطابقة', 'Aucun produit trouvé', 'No matching products')}</b>
+           ${tr('أضف أول منتج بالتصوير المباشر أو دع وكيل المنتجات الذكي يرتبها لك.', 'Ajoutez votre premier produit en photo ou laissez l’Agent Produits l’organiser.', 'Add your first product with a photo or let Product AI organize it for you.')}
            <div class="row-start mt-2" style="justify-content:center">
-             <button class="p sm" onclick="itemForm()">+ إضافة منتج</button>
-             <button class="acc sm" onclick="setSvcTab('ai')">جرّب وكيل المنتجات 📸</button>
+             <button class="p sm" onclick="itemForm()">+ ${tr('إضافة منتج', 'Ajouter un produit', 'Add product')}</button>
+             <button class="acc sm" onclick="setSvcTab('ai')">${tr('جرّب وكيل المنتجات 📸', 'Essayer l’Agent Produits 📸', 'Try Product AI 📸')}</button>
            </div>
          </div>`
     }
@@ -209,57 +216,57 @@ function stockProfitView(stats) {
   return `
     <section class="app-hero mt-1">
       <div>
-        <span class="pro-pill lg">مستقل عن فواتير الزبائن</span>
-        <p style="margin:8px 0 2px">صافي الربح المتوقع من بضاعتك الحالية</p>
+        <span class="pro-pill lg">${tr('مستقل عن فواتير الزبائن', 'Séparé des factures clients', 'Separate from client invoices')}</span>
+        <p style="margin:8px 0 2px">${tr('صافي الربح المتوقع من بضاعتك الحالية', 'Bénéfice net prévu sur votre stock actuel', 'Expected net profit from current stock')}</p>
         <h2 style="margin:0"><bdi style="color:#ffca63">${f(stats.expectedProfit)}</bdi></h2>
-        <p style="margin:6px 0 12px">رأس المال (الصافي): <strong>${f(stats.totalCost)}</strong> · قيمة البيع: <strong>${f(stats.totalRetail)}</strong></p>
+        <p style="margin:6px 0 12px">${tr('رأس المال (الصافي)', 'Capital (coût)', 'Capital (cost)')}: <strong>${f(stats.totalCost)}</strong> · ${tr('قيمة البيع', 'Valeur de vente', 'Retail value')}: <strong>${f(stats.totalRetail)}</strong></p>
         <div class="row-start" style="flex-wrap:wrap">
-          <button type="button" class="acc" onclick="stockSummaryInvoice()">🧾 فاتورة البضاعة الكاملة</button>
-          <button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.24);box-shadow:none" onclick="stockIntakeForm()">+ توريد بضاعة جديدة</button>
+          <button type="button" class="acc" onclick="stockSummaryInvoice()">🧾 ${tr('فاتورة البضاعة الكاملة', 'Facture globale du stock', 'Full Stock Invoice')}</button>
+          <button type="button" class="sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.24);box-shadow:none" onclick="stockIntakeForm()">+ ${tr('توريد بضاعة جديدة', 'Nouvel arrivage', 'New stock intake')}</button>
         </div>
       </div>
       <div class="hero-art-stage">
-        <img class="app-hero-img" src="assets/reports-art.jpg" alt="المخزون والأرباح">
+        <img class="app-hero-img" src="assets/reports-art.jpg" alt="${esc(tr('المخزون والأرباح', 'Stock & Bénéfices', 'Stock & Profit'))}">
       </div>
     </section>
 
     <div class="grid">
       <div class="card kpi">
         <div class="tile-3d sm"><img src="assets/ico-services.jpg" alt=""></div>
-        <span class="mut">إجمالي القطع بالمخزن</span>
-        <b>${stats.totalUnits} قطعة</b>
-        <span class="mut">عبر ${S.P.length} منتجات</span>
+        <span class="mut">${tr('إجمالي القطع بالمخزن', 'Unités en stock', 'Total stock units')}</span>
+        <b>${stats.totalUnits} ${tr('قطعة', 'unités', 'units')}</b>
+        <span class="mut">${tr(`عبر ${S.P.length} منتجات`, `Sur ${S.P.length} produits`, `Across ${S.P.length} products`)}</span>
       </div>
       <div class="card kpi">
         <div class="tile-3d sm"><img src="assets/ico-wallet.jpg" alt=""></div>
-        <span class="mut">الربح المحقق (من المبيعات)</span>
+        <span class="mut">${tr('الربح المحقق (من المبيعات)', 'Bénéfice réalisé', 'Realized profit')}</span>
         <b class="paid">${f(stats.realizedProfit)}</b>
-        <span class="mut">يُحسب تلقائيًا عند كل بيع</span>
+        <span class="mut">${tr('يُحسب تلقائيًا عند كل بيع', 'Calculé à chaque vente', 'Calculated automatically on sales')}</span>
       </div>
       <div class="card kpi">
         <div class="tile-3d sm"><img src="assets/ico-partial.jpg" alt=""></div>
-        <span class="mut">رأس مال البضاعة (الصافي)</span>
+        <span class="mut">${tr('رأس مال البضاعة (الصافي)', 'Capital stock (coût)', 'Stock capital (cost)')}</span>
         <b>${f(stats.totalCost)}</b>
-        <span class="mut">تكلفة الشراء المخزّنة</span>
+        <span class="mut">${tr('تكلفة الشراء المخزّنة', 'Coût d’achat stocké', 'Stored purchase cost')}</span>
       </div>
       <div class="card kpi">
         <div class="tile-3d sm"><img src="assets/ico-clock.jpg" alt=""></div>
-        <span class="mut">تنبيهات المخزون</span>
-        <b class="${(stats.outCount + stats.lowCount) > 0 ? 'overdue' : 'paid'}">${stats.outCount + stats.lowCount} منتج</b>
-        <span class="mut">${stats.outCount} نفد · ${stats.lowCount} قارب النفاد</span>
+        <span class="mut">${tr('تنبيهات المخزون', 'Alertes de stock', 'Stock alerts')}</span>
+        <b class="${(stats.outCount + stats.lowCount) > 0 ? 'overdue' : 'paid'}">${stats.outCount + stats.lowCount} ${tr('منتج', 'produits', 'items')}</b>
+        <span class="mut">${stats.outCount} ${tr('نفد', 'épuisés', 'out')} · ${stats.lowCount} ${tr('قارب النفاد', 'faibles', 'low')}</span>
       </div>
     </div>
 
     ${alerts.length ? `
       <div class="card mt-2" style="border-color:color-mix(in srgb,var(--bad) 30%,var(--line))">
-        <strong class="overdue">⚠️ بضاعة نفدت أو قاربت على النفاد (${alerts.length})</strong>
+        <strong class="overdue">⚠️ ${tr(`بضاعة نفدت أو قاربت على النفاد (${alerts.length})`, `Produits épuisés ou stock faible (${alerts.length})`, `Low or out-of-stock items (${alerts.length})`)}</strong>
         ${alerts.map(({ p, i }) => `
           <div class="row" style="padding:8px 0;border-top:1px solid var(--line);margin-top:6px">
             <div>
               <strong>${esc(p.name)}</strong>
-              <div class="mut">المتبقي: <strong class="${p.qty <= 0 ? 'overdue' : ''}">${p.qty}</strong> · الصافي: ${f(p.cost || 0)}</div>
+              <div class="mut">${tr('المتبقي', 'Restant', 'Left')}: <strong class="${p.qty <= 0 ? 'overdue' : ''}">${p.qty}</strong> · ${tr('الصافي', 'Coût', 'Cost')}: ${f(p.cost || 0)}</div>
             </div>
-            <button type="button" class="sm p" onclick="quickRestockPrompt(${i})">+ توريد</button>
+            <button type="button" class="sm p" onclick="quickRestockPrompt(${i})">+ ${tr('توريد', 'Réappro', 'Restock')}</button>
           </div>
         `).join('')}
       </div>
@@ -268,10 +275,10 @@ function stockProfitView(stats) {
     <div class="card mt-2">
       <div class="row" style="margin-bottom:6px">
         <div>
-          <strong>🧾 فواتير البضاعة والتوريد (${stockInvs.length})</strong>
-          <div class="mut">خاصة بمخزونك وأسعار التكلفة — منفصلة تمامًا عن فواتير الزبائن</div>
+          <strong>🧾 ${tr('فواتير البضاعة والتوريد', 'Factures d’achat & stock', 'Stock Purchase Invoices')} (${stockInvs.length})</strong>
+          <div class="mut">${tr('خاصة بمخزونك وأسعار التكلفة — منفصلة تمامًا عن فواتير الزبائن', 'Dédiées à votre stock et coûts — séparées des factures clients', 'For your inventory & purchase costs — separate from customer invoices')}</div>
         </div>
-        <button type="button" class="sm acc" onclick="stockIntakeForm()">+ فاتورة بضاعة</button>
+        <button type="button" class="sm acc" onclick="stockIntakeForm()">+ ${tr('فاتورة بضاعة', 'Facture stock', 'Stock invoice')}</button>
       </div>
       ${stockInvs.length
         ? stockInvs.slice().reverse().map((inv, revIdx) => {
@@ -280,17 +287,17 @@ function stockProfitView(stats) {
             return `
               <div class="row" style="padding:10px 0;border-top:1px solid var(--line)">
                 <div>
-                  <strong>${esc(inv.number)} · ${esc(inv.supplier || 'توريد مخزون')}</strong>
-                  <div class="mut">${esc(inv.date)} · ${(inv.items || []).length} أصناف · التكلفة ${f(inv.totalCost || 0)} · الربح المتوقع <span class="paid">${f(expProf)}</span></div>
+                  <strong>${esc(inv.number)} · ${esc(inv.supplier || tr('توريد مخزون', 'Arrivage stock', 'Stock intake'))}</strong>
+                  <div class="mut">${esc(inv.date)} · ${(inv.items || []).length} ${tr('أصناف', 'articles', 'items')} · ${tr('التكلفة', 'Coût', 'Cost')} ${f(inv.totalCost || 0)} · ${tr('الربح المتوقع', 'Bénéfice prévu', 'Expected profit')} <span class="paid">${f(expProf)}</span></div>
                 </div>
                 <div class="row-start" style="gap:6px">
-                  <button type="button" class="sm" onclick="showStockInvoice(${realIdx})">فتح الفاتورة</button>
-                  <button type="button" class="sm danger" onclick="delStockInvoice(${realIdx},this)">حذف</button>
+                  <button type="button" class="sm" onclick="showStockInvoice(${realIdx})">${tr('فتح الفاتورة', 'Ouvrir', 'Open')}</button>
+                  <button type="button" class="sm danger" onclick="delStockInvoice(${realIdx},this)">${t('btn_delete')}</button>
                 </div>
               </div>
             `;
           }).join('')
-        : '<p class="mut" style="margin:6px 0 0">لم تسجّل فاتورة توريد بعد. اضغط «+ فاتورة بضاعة» لتسجيل بضاعة جديدة أو «فاتورة البضاعة الكاملة» لجرد مخزونك الحالي.</p>'
+        : `<p class="mut" style="margin:6px 0 0">${tr('لم تسجّل فاتورة توريد بعد. اضغط «+ فاتورة بضاعة» لتسجيل بضاعة جديدة أو «فاتورة البضاعة الكاملة» لجرد مخزونك الحالي.', 'Aucune facture d’arrivage enregistrée. Cliquez sur « + Facture stock » pour ajouter un arrivage.', 'No stock purchase invoices yet. Click "+ Stock invoice" to log new goods.')}</p>`
       }
     </div>
   `;
@@ -299,18 +306,19 @@ function stockProfitView(stats) {
 function inventoryAiView() {
   const ai = S.INV_AI || { chat: [], wait: false, pendingImg: null };
   const chat = Array.isArray(ai.chat) ? ai.chat : [];
+  const chips = getInvAiChips();
 
   return `
     <div class="card mt-1">
-      <strong>🤖📸 وكيل المنتجات والمخزون الذكي</strong>
-      <p class="mut" style="margin:4px 0 10px">صوّر أي منتج بالكاميرا واكتب له الكمية والسعر الصافي وسعر البيع — وهو يتعرّف عليه ويحسب أرباحك ويرتّبه لك في المخزون بضغطة زر!</p>
+      <strong>🤖📸 ${tr('وكيل المنتجات والمخزون الذكي', 'Agent IA Produits & Stock', 'Smart Product & Stock AI')}</strong>
+      <p class="mut" style="margin:4px 0 10px">${tr('صوّر أي منتج بالكاميرا واكتب له الكمية والسعر الصافي وسعر البيع — وهو يتعرّف عليه ويحسب أرباحك ويرتّبه لك في المخزون بضغطة زر!', 'Photographiez un produit avec quantité, coût et prix de vente — l’IA calcule vos marges et l’ajoute au stock en un clic !', 'Snap a photo of any product with quantity, cost, and selling price — AI computes profits and adds it to stock in one tap!')}</p>
 
       <div id="invAiLog">
         ${chat.length
           ? chat.map((m, mi) => `
               <div class="msg ${m.role === 'user' ? 'me' : ''}">
-                <div style="font-size:11px;opacity:0.75;margin-bottom:3px">${m.role === 'user' ? 'أنت' : 'وكيل المنتجات 🤖'}</div>
-                ${m.photo ? `<img class="inv-ai-thumb" src="${esc(m.photo)}" alt="صورة المنتج">` : ''}
+                <div style="font-size:11px;opacity:0.75;margin-bottom:3px">${m.role === 'user' ? tr('أنت', 'Vous', 'You') : tr('وكيل المنتجات 🤖', 'Agent Produits 🤖', 'Product AI 🤖')}</div>
+                ${m.photo ? `<img class="inv-ai-thumb" src="${esc(m.photo)}" alt="${esc(tr('صورة المنتج', 'Photo du produit', 'Product photo'))}">` : ''}
                 ${m.role === 'user' ? `<div class="msg-txt">${esc(m.content)}</div>` : formatChatHTML(m.content)}
                 ${Array.isArray(m.actions) && m.actions.length ? `
                   <div class="ag-actions">
@@ -318,16 +326,16 @@ function inventoryAiView() {
                       const prof = (Number(a.price || 0) - Number(a.cost || 0));
                       const totProf = prof * Number(a.qty || 0);
                       const desc = a.type === 'add_product'
-                        ? `<strong>${esc(a.name)}</strong> (${esc(a.cat || 'منتجات')}) · الكمية: <strong>${a.qty}</strong> · الصافي: ${f(a.cost)} · البيع: ${f(a.price)} · الربح المتوقع: <strong class="paid">${f(totProf)}</strong>`
+                        ? `<strong>${esc(a.name)}</strong> (${esc(a.cat || tr('منتجات', 'Produits', 'Products'))}) · ${t('qty_lbl')}: <strong>${a.qty}</strong> · ${tr('الصافي', 'Coût', 'Cost')}: ${f(a.cost)} · ${tr('البيع', 'Vente', 'Sell')}: ${f(a.price)} · ${tr('الربح المتوقع', 'Bénéfice prévu', 'Expected profit')}: <strong class="paid">${f(totProf)}</strong>`
                         : a.type === 'restock_product'
-                          ? `توريد <strong>+${a.add_qty}</strong> لـ <strong>${esc(a.name)}</strong>${a.cost !== undefined ? ` (الصافي ${f(a.cost)})` : ''}`
-                          : `تحديث <strong>${esc(a.name)}</strong>${a.qty !== undefined ? ` · الكمية ${a.qty}` : ''}${a.cost !== undefined ? ` · الصافي ${f(a.cost)}` : ''}${a.price !== undefined ? ` · البيع ${f(a.price)}` : ''}`;
+                          ? `${tr('توريد', 'Réappro', 'Restock')} <strong>+${a.add_qty}</strong> — <strong>${esc(a.name)}</strong>${a.cost !== undefined ? ` (${tr('الصافي', 'Coût', 'Cost')} ${f(a.cost)})` : ''}`
+                          : `${tr('تحديث', 'Mise à jour', 'Update')} <strong>${esc(a.name)}</strong>${a.qty !== undefined ? ` · ${t('qty_lbl')} ${a.qty}` : ''}${a.cost !== undefined ? ` · ${tr('الصافي', 'Coût', 'Cost')} ${f(a.cost)}` : ''}${a.price !== undefined ? ` · ${tr('البيع', 'Vente', 'Sell')} ${f(a.price)}` : ''}`;
                       return `
                         <div class="ag-action ${a.done ? 'done' : ''}">
                           <span>${desc}</span>
                           ${a.done
-                            ? '<span class="tag paid">تم الحفظ ✓</span>'
-                            : `<button type="button" class="sm acc" onclick="runInvAiAction(${mi},${aiIdx})">حفظ في المخزون ✓</button>`
+                            ? `<span class="tag paid">${tr('تم الحفظ ✓', 'Enregistré ✓', 'Saved ✓')}</span>`
+                            : `<button type="button" class="sm acc" onclick="runInvAiAction(${mi},${aiIdx})">${tr('حفظ في المخزون ✓', 'Ajouter au stock ✓', 'Save to Stock ✓')}</button>`
                           }
                         </div>
                       `;
@@ -336,33 +344,33 @@ function inventoryAiView() {
                 ` : ''}
               </div>
             `).join('')
-          : '<div class="msg">أهلًا بك! 👋 صوّر أي منتج عندك أو اكتب لي مثلًا: «عندي 20 عطر عود، شريته بـ 3500 وأبيعه بـ 5500» — وسأرتب لك اسمه وكميته وسعره الصافي وربحك تلقائيًا!</div>'
+          : `<div class="msg">${tr('أهلًا بك! 👋 صوّر أي منتج عندك أو اكتب لي مثلًا: «عندي 20 عطر عود، شريته بـ 3500 وأبيعه بـ 5500» — وسأرتب لك اسمه وكميته وسعره الصافي وربحك تلقائيًا!', 'Bienvenue ! 👋 Prenez un produit en photo ou écrivez : « J’ai 20 parfums Oud, coût 3500, vente 5500 » — je calcule et j’organise tout automatiquement !', 'Welcome! 👋 Snap a product photo or type: "I have 20 Oud perfumes, cost 3500, sell 5500" — I’ll organize name, stock, cost & profit automatically!')}</div>`
         }
-        ${ai.wait ? '<div class="msg msg-wait">جارٍ تحليل الصورة وحساب الأسعار والأرباح…</div>' : ''}
+        ${ai.wait ? `<div class="msg msg-wait">${tr('جارٍ تحليل الصورة وحساب الأسعار والأرباح…', 'Analyse de l’image et calcul des marges…', 'Analyzing photo and calculating profits…')}</div>` : ''}
       </div>
 
-      <div class="chips">${INV_AI_CHIPS.map((c, i) => `<button type="button" onclick="pickInvAiChip(${i})">${esc(c)}</button>`).join('')}</div>
+      <div class="chips">${chips.map((c, i) => `<button type="button" onclick="pickInvAiChip(${i})">${esc(c)}</button>`).join('')}</div>
 
       ${ai.pendingImg ? `
         <div class="inv-pending-photo mt-1">
-          <img src="${esc(ai.pendingImg)}" alt="معاينة المنتج">
+          <img src="${esc(ai.pendingImg)}" alt="${esc(tr('معاينة المنتج', 'Aperçu', 'Preview'))}">
           <div style="flex:1">
-            <strong>صورة المنتج جاهزة للإرسال ✓</strong>
-            <div class="mut">اكتب الكمية والسعر الصافي وسعر البيع ثم اضغط إرسال</div>
+            <strong>${tr('صورة المنتج جاهزة للإرسال ✓', 'Photo prête à envoyer ✓', 'Product photo ready ✓')}</strong>
+            <div class="mut">${tr('اكتب الكمية والسعر الصافي وسعر البيع ثم اضغط إرسال', 'Saisissez quantité, coût et prix de vente puis envoyez', 'Enter quantity, cost, and selling price then send')}</div>
           </div>
-          <button type="button" class="sm danger" onclick="clearInvAiPhoto()">إزالة</button>
+          <button type="button" class="sm danger" onclick="clearInvAiPhoto()">${tr('إزالة', 'Retirer', 'Remove')}</button>
         </div>
       ` : ''}
 
       <form onsubmit="sendInvAi(event)" class="mt-1">
         <input type="file" id="invAiCamInp" accept="image/*" capture="environment" hidden onchange="pickProdPhoto(this,'ai')">
         <input type="file" id="invAiGalInp" accept="image/*" hidden onchange="pickProdPhoto(this,'ai')">
-        <textarea id="invAiInput" name="msg" rows="2" maxlength="900" placeholder="اكتب مثلًا: عندي 20 قطعة، السعر الصافي 1500 وسعر البيع 2200 (أو اسأل عن مخزونك وأرباحك)…"></textarea>
+        <textarea id="invAiInput" name="msg" rows="2" maxlength="900" placeholder="${esc(tr('اكتب مثلًا: عندي 20 قطعة، السعر الصافي 1500 وسعر البيع 2200 (أو اسأل عن مخزونك وأرباحك)…', 'Ex : J’ai 20 pièces, coût 1500, vente 2200 (ou posez une question sur votre stock)…', 'e.g. I have 20 pcs, cost 1500, sell 2200 (or ask about your stock & profit)…'))}"></textarea>
         <div class="row-start mt-1" style="flex-wrap:wrap">
-          <button type="button" class="mic-btn" onclick="document.getElementById('invAiCamInp').click()" ${ai.wait ? 'disabled' : ''}>📸 صوّر منتج</button>
-          <button type="button" class="sm" onclick="document.getElementById('invAiGalInp').click()" ${ai.wait ? 'disabled' : ''}>🖼️ صورة</button>
-          <button class="p" ${ai.wait ? 'disabled' : ''}>إرسال للوكيل</button>
-          ${chat.length ? '<button type="button" class="sm" onclick="clearInvAiChat()">مسح</button>' : ''}
+          <button type="button" class="mic-btn" onclick="document.getElementById('invAiCamInp').click()" ${ai.wait ? 'disabled' : ''}>📸 ${tr('صوّر منتج', 'Photo caméra', 'Take photo')}</button>
+          <button type="button" class="sm" onclick="document.getElementById('invAiGalInp').click()" ${ai.wait ? 'disabled' : ''}>🖼️ ${tr('صورة', 'Galerie', 'Gallery')}</button>
+          <button class="p" ${ai.wait ? 'disabled' : ''}>${tr('إرسال للوكيل', 'Envoyer', 'Send')}</button>
+          ${chat.length ? `<button type="button" class="sm" onclick="clearInvAiChat()">${tr('مسح', 'Effacer', 'Clear')}</button>` : ''}
         </div>
       </form>
     </div>
@@ -373,13 +381,13 @@ export async function pickProdPhoto(input, target = 'form') {
   const file = input?.files?.[0];
   if (!file) return;
   try {
-    toast('جارٍ تجهيز الصورة…');
+    toast(tr('جارٍ تجهيز الصورة…', 'Préparation de l’image…', 'Preparing image…'));
     const dataUrl = await compressImageFile(file, target === 'ai' ? 512 : 300, 0.76);
     if (target === 'ai') {
       S.INV_AI.pendingImg = dataUrl;
       S.INV_AI.pendingMime = 'image/jpeg';
       window.render();
-      toast('الصورة جاهزة — اكتب السعر والكمية وأرسل للوكيل ✓');
+      toast(tr('الصورة جاهزة — اكتب السعر والكمية وأرسل للوكيل ✓', 'Image prête — saisissez prix & quantité puis envoyez ✓', 'Photo ready — enter price & qty and send ✓'));
     } else {
       FORM_PHOTO_DRAFT = dataUrl;
       const prev = document.getElementById('prodFormImgPreview');
@@ -389,10 +397,10 @@ export async function pickProdPhoto(input, target = 'form') {
       }
       const clr = document.getElementById('prodFormImgClear');
       if (clr) clr.hidden = false;
-      toast('تم التقاط صورة المنتج ✓');
+      toast(tr('تم التقاط صورة المنتج ✓', 'Photo du produit ajoutée ✓', 'Product photo captured ✓'));
     }
   } catch (err) {
-    toast(err.message || 'تعذر تجهيز الصورة');
+    toast(err.message || tr('تعذر تجهيز الصورة', 'Impossible de préparer l’image', 'Failed to process image'));
   } finally {
     input.value = '';
   }
@@ -411,8 +419,9 @@ export function clearInvAiChat() {
 
 export function pickInvAiChip(i) {
   const inp = document.getElementById('invAiInput');
-  if (inp && INV_AI_CHIPS[i]) {
-    inp.value = INV_AI_CHIPS[i];
+  const chips = getInvAiChips();
+  if (inp && chips[i]) {
+    inp.value = chips[i];
     inp.focus();
   }
 }
@@ -422,52 +431,59 @@ function localInventoryAiFallback(msg, hasPhoto) {
   const norm = String(msg || '').trim();
   const nums = (norm.match(/\d+(?:[.,]\d+)?/g) || []).map(x => Number(x.replace(',', '.'))).filter(Number.isFinite);
 
-  // Try to parse "عندي X قطعة ... الصافي Y ... البيع Z"
-  const qtyM = norm.match(/(?:عندي|كميه|كمية|عدد)\s*(\d+)/);
-  const costM = norm.match(/(?:صافي|الصافي|تكلفه|تكلفة|شريت|شريته|شراء|جمله|جملة)[^\d]{0,16}(\d+(?:[.,]\d+)?)/);
-  const sellM = norm.match(/(?:بيع|البيع|ابيع|أبيع|ابيعة|أبيعه|للزبون)[^\d]{0,16}(\d+(?:[.,]\d+)?)/);
+  const qtyM = norm.match(/(?:عندي|كميه|كمية|عدد|have|ai|qty|pièces?|pcs?)\s*(\d+)/i);
+  const costM = norm.match(/(?:صافي|الصافي|تكلفه|تكلفة|شريت|شريته|شراء|جمله|جملة|coût|cout|achat|cost)[^\d]{0,16}(\d+(?:[.,]\d+)?)/i);
+  const sellM = norm.match(/(?:بيع|البيع|ابيع|أبيع|ابيعة|أبيعه|للزبون|vente|sell|prix)[^\d]{0,16}(\d+(?:[.,]\d+)?)/i);
 
   if (costM || sellM || (hasPhoto && nums.length >= 2)) {
     const qty = qtyM ? Number(qtyM[1]) : (nums.length >= 3 ? nums[0] : 10);
     const cost = costM ? Number(costM[1].replace(',', '.')) : (nums.length >= 2 ? nums[nums.length - 2] : 0);
     const price = sellM ? Number(sellM[1].replace(',', '.')) : (nums.length >= 1 ? nums[nums.length - 1] : cost);
     let guessName = norm
-      .replace(/(?:عندي|كمية|كميه|قطعة|قطع|حبة|حبات|السعر|الصافي|التكلفة|تكلفة|سعر|البيع|أبيعه|ابيعه|شريته|شريت|بـ|هو|و|في|من|أوقية|\d+)/g, ' ')
+      .replace(/(?:عندي|كمية|كميه|قطعة|قطع|حبة|حبات|السعر|الصافي|التكلفة|تكلفة|سعر|البيع|أبيعه|ابيعه|شريته|شريت|بـ|هو|و|في|من|أوقية|j’ai|j'ai|coût|cout|vente|prix|pièces?|have|cost|sell|pcs?|\d+)/gi, ' ')
       .replace(/[،,.:؛\-]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 45);
-    if (guessName.length < 2) guessName = hasPhoto ? 'منتج جديد (مصوّر)' : 'منتج جديد';
+    if (guessName.length < 2) guessName = hasPhoto ? tr('منتج جديد (مصوّر)', 'Nouveau produit (photo)', 'New product (photo)') : tr('منتج جديد', 'Nouveau produit', 'New product');
     const unitProfit = price - cost;
     return {
-      text: `جهّزت لك بيانات **${guessName}** ✓\n• الكمية: **${qty} قطعة**\n• السعر الصافي: **${f(cost)}** · سعر البيع: **${f(price)}**\n• الربح للقطعة: **${f(unitProfit)}** · إجمالي الربح المتوقع: **${f(unitProfit * qty)}**\nاضغط «حفظ في المخزون ✓» لإضافته فورًا.`,
-      actions: [{ type: 'add_product', name: guessName, cat: 'منتجات', qty, cost, price, min_qty: 3 }]
+      text: tr(
+        `جهّزت لك بيانات **${guessName}** ✓\n• الكمية: **${qty} قطعة**\n• السعر الصافي: **${f(cost)}** · سعر البيع: **${f(price)}**\n• الربح للقطعة: **${f(unitProfit)}** · إجمالي الربح المتوقع: **${f(unitProfit * qty)}**\nاضغط «حفظ في المخزون ✓» لإضافته فورًا.`,
+        `Fiche prête pour **${guessName}** ✓\n• Quantité : **${qty}**\n• Coût : **${f(cost)}** · Vente : **${f(price)}**\n• Bénéfice/unité : **${f(unitProfit)}** · Bénéfice total prévu : **${f(unitProfit * qty)}**\nCliquez sur « Ajouter au stock ✓ » ci-dessous.`,
+        `Prepared **${guessName}** ✓\n• Quantity: **${qty}**\n• Cost: **${f(cost)}** · Sell: **${f(price)}**\n• Profit/unit: **${f(unitProfit)}** · Expected total profit: **${f(unitProfit * qty)}**\nTap "Save to Stock ✓" below.`
+      ),
+      actions: [{ type: 'add_product', name: guessName, cat: tr('منتجات', 'Produits', 'Products'), qty, cost, price, min_qty: 3 }]
     };
   }
 
-  if (/(نفد|قارب|نقص|قليل)/.test(norm)) {
+  if (/(نفد|قارب|نقص|قليل|rupture|épuisé|faible|low|out)/i.test(norm)) {
     const low = S.P.filter(p => Number(p.qty || 0) <= Number(p.minQty ?? 3));
     return {
       text: low.length
-        ? `المنتجات التي نفدت أو قاربت على النفاد (${low.length}):\n` + low.map(p => `• **${p.name}**: متبقي **${p.qty}**`).join('\n')
-        : 'ممتاز! جميع منتجاتك متوفرة بكميات جيدة في المخزون حاليًا ✓',
+        ? `${tr(`المنتجات التي نفدت أو قاربت على النفاد (${low.length})`, `Produits épuisés ou stock faible (${low.length})`, `Low or out-of-stock products (${low.length})`)}:\n` + low.map(p => `• **${p.name}**: ${tr('متبقي', 'restant', 'left')} **${p.qty}**`).join('\n')
+        : tr('ممتاز! جميع منتجاتك متوفرة بكميات جيدة في المخزون حاليًا ✓', 'Parfait ! Tous vos produits sont bien en stock actuellement ✓', 'Great! All your products are well stocked right now ✓'),
       actions: []
     };
   }
 
-  if (/(اكثر|أكثر|مربح|ربح|قيمة|بضاع|مخزون|راس المال|رأس المال)/.test(norm)) {
+  if (/(اكثر|أكثر|مربح|ربح|قيمة|بضاع|مخزون|راس المال|رأس المال|valeur|bénéfice|rentable|stock|profit|value)/i.test(norm)) {
     const sorted = [...S.P].sort((a, b) => (b.price - b.cost) - (a.price - a.cost));
     const top = sorted[0];
     return {
-      text: `ملخص مخزون **${S.BIZ}**:\n• إجمالي القطع: **${stats.totalUnits} قطعة** (${S.P.length} منتجات)\n• رأس المال (الصافي): **${f(stats.totalCost)}**\n• قيمة البيع المتوقعة: **${f(stats.totalRetail)}**\n• **صافي الربح المتوقع:** **${f(stats.expectedProfit)}**\n${top ? `• أعلى منتج ربحًا للقطعة: **${top.name}** (+${f(top.price - top.cost)})` : ''}`,
+      text: tr(
+        `ملخص مخزون **${S.BIZ}**:\n• إجمالي القطع: **${stats.totalUnits} قطعة** (${S.P.length} منتجات)\n• رأس المال (الصافي): **${f(stats.totalCost)}**\n• قيمة البيع المتوقعة: **${f(stats.totalRetail)}**\n• **صافي الربح المتوقع:** **${f(stats.expectedProfit)}**\n${top ? `• أعلى منتج ربحًا للقطعة: **${top.name}** (+${f(top.price - top.cost)})` : ''}`,
+        `Résumé du stock — **${S.BIZ}** :\n• Unités totales : **${stats.totalUnits}** (${S.P.length} produits)\n• Capital (coût) : **${f(stats.totalCost)}**\n• Valeur de vente prévue : **${f(stats.totalRetail)}**\n• **Bénéfice net prévu :** **${f(stats.expectedProfit)}**\n${top ? `• Produit le plus rentable : **${top.name}** (+${f(top.price - top.cost)})` : ''}`,
+        `Stock summary — **${S.BIZ}**:\n• Total units: **${stats.totalUnits}** (${S.P.length} products)\n• Capital (cost): **${f(stats.totalCost)}**\n• Expected retail value: **${f(stats.totalRetail)}**\n• **Expected net profit:** **${f(stats.expectedProfit)}**\n${top ? `• Top profit product: **${top.name}** (+${f(top.price - top.cost)})` : ''}`
+      ),
       actions: []
     };
   }
 
   return {
     text: hasPhoto
-      ? 'رأيت صورة المنتج ✓ اكتب لي الكمية والسعر الصافي وسعر البيع (مثال: «عندي 15 قطعة، الصافي 2000 والبيع 3200») وسأحفظه لك مع صورته فورًا!'
-      : 'أهلًا بك! يمكنك تصوير أي منتج بالكاميرا 📸 وكتابة الكمية والسعر الصافي وسعر البيع وسأرتب لك كل شيء، أو اسألني عن قيمة بضاعتك وأرباحك.',
+      ? tr('رأيت صورة المنتج ✓ اكتب لي الكمية والسعر الصافي وسعر البيع (مثال: «عندي 15 قطعة، الصافي 2000 والبيع 3200») وسأحفظه لك مع صورته فورًا!', 'Photo bien reçue ✓ Indiquez la quantité, le coût et le prix de vente (ex : 15 pièces, coût 2000, vente 3200) !', 'Photo received ✓ Type the quantity, cost, and selling price (e.g. 15 pcs, cost 2000, sell 3200) to save it!')
+      : tr('أهلًا بك! يمكنك تصوير أي منتج بالكاميرا 📸 وكتابة الكمية والسعر الصافي وسعر البيع وسأرتب لك كل شيء، أو اسألني عن قيمة بضاعتك وأرباحك.', 'Bienvenue ! Prenez un produit en photo 📸 avec quantité, coût et prix de vente, ou demandez la valeur de votre stock.', 'Welcome! Snap a product photo 📸 with quantity, cost & selling price, or ask about your stock value and profit.'),
     actions: []
   };
 }
@@ -476,16 +492,19 @@ export async function sendInvAi(e) {
   e.preventDefault();
   if (S.INV_AI.wait) return;
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة التجربة المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
+    return showUpgrade(
+      tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+      tr('انتهت مدة التجربة المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!')
+    );
   }
 
   const msg = (e.target.msg?.value || '').trim();
   const photoDataUrl = S.INV_AI.pendingImg || '';
-  if (!msg && !photoDataUrl) return toast('اكتب رسالة أو التقط صورة للمنتج أولًا');
+  if (!msg && !photoDataUrl) return toast(tr('اكتب رسالة أو التقط صورة للمنتج أولًا', 'Écrivez un message ou prenez une photo d’abord', 'Type a message or take a product photo first'));
 
   e.target.msg.value = '';
   S.INV_AI.pendingImg = null;
-  const userContent = msg || 'تعرّف على هذا المنتج من الصورة وجهّز بياناته للمخزون';
+  const userContent = msg || tr('تعرّف على هذا المنتج من الصورة وجهّز بياناته للمخزون', 'Identifie ce produit sur la photo et prépare sa fiche stock', 'Identify this product from the photo and prepare stock details');
   const prevHistory = S.INV_AI.chat.slice(-8).map(m => ({ role: m.role, content: m.content }));
   S.INV_AI.chat.push({ role: 'user', content: userContent, photo: photoDataUrl });
   S.INV_AI.wait = true;
@@ -514,26 +533,26 @@ export async function sendInvAi(e) {
         resp = await attempt();
       }
       const data = await resp.json().catch(() => ({}));
-      if (resp.status === 403) throw new Error(data.error || 'انتهت التجربة المجانية (14 يوماً)');
-      if (!resp.ok) throw new Error(data.error || 'تعذر الاتصال بوكيل المنتجات');
-      if (!isPro()) consumeProTrial('وكيل المنتجات الذكي');
+      if (resp.status === 403) throw new Error(data.error || tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'));
+      if (!resp.ok) throw new Error(data.error || tr('تعذر الاتصال بوكيل المنتجات', 'Impossible de joindre l’Agent Produits', 'Could not reach Product AI'));
+      if (!isPro()) consumeProTrial(tr('وكيل المنتجات الذكي', 'Agent Produits', 'Product AI'));
       S.INV_AI.chat.push({
         role: 'assistant',
-        content: data.text || 'تم.',
+        content: data.text || tr('تم.', 'Fait.', 'Done.'),
         actions: Array.isArray(data.actions) ? data.actions.map(a => ({ ...a, photo: photoDataUrl })) : []
       });
       return;
     }
 
     const local = localInventoryAiFallback(userContent, Boolean(photoDataUrl));
-    if (!isPro()) consumeProTrial('وكيل المنتجات الذكي');
+    if (!isPro()) consumeProTrial(tr('وكيل المنتجات الذكي', 'Agent Produits', 'Product AI'));
     S.INV_AI.chat.push({
       role: 'assistant',
       content: local.text,
       actions: local.actions.map(a => ({ ...a, photo: photoDataUrl }))
     });
   } catch (err) {
-    S.INV_AI.chat.push({ role: 'assistant', content: `تنبيه: ${err.message || 'تعذر الاتصال بالوكيل، أعد المحاولة.'}`, actions: [] });
+    S.INV_AI.chat.push({ role: 'assistant', content: `${tr('تنبيه', 'Note', 'Notice')}: ${err.message || tr('تعذر الاتصال بالوكيل، أعد المحاولة.', 'Connexion impossible, réessayez.', 'Connection failed, please retry.')}`, actions: [] });
   } finally {
     S.INV_AI.wait = false;
     window.render();
@@ -547,9 +566,12 @@ export async function runInvAiAction(msgIdx, actIdx) {
 
   if (a.type === 'add_product') {
     if (!canAddService()) {
-      return showUpgrade(`وصلت للحد الأقصى (${LIMITS.services} منتجات)`, 'ارتقِ للاحترافية لإضافة منتجات ومخزون بلا حدود.');
+      return showUpgrade(
+        tr(`وصلت للحد الأقصى (${LIMITS.services} منتجات)`, `Limite atteinte (${LIMITS.services} produits)`, `Limit reached (${LIMITS.services} products)`),
+        tr('ارتقِ للاحترافية لإضافة منتجات ومخزون بلا حدود.', 'Passez à Pro pour des produits et un stock illimités.', 'Upgrade to Pro for unlimited products and stock.')
+      );
     }
-    const row = { workspace_id: S.WS, name: a.name, default_price: +a.price || 0, category: a.cat || 'منتجات' };
+    const row = { workspace_id: S.WS, name: a.name, default_price: +a.price || 0, category: a.cat || tr('منتجات', 'Produits', 'Products') };
     try {
       let newId = 'p-' + Date.now();
       if (!S.DEMO && S.db && S.WS) {
@@ -575,13 +597,13 @@ export async function runInvAiAction(msgIdx, actIdx) {
       await persistInventoryMeta();
       a.done = true;
       window.render();
-      toast(`تم حفظ «${a.name}» في المخزون ✓`);
+      toast(tr(`تم حفظ «${a.name}» في المخزون ✓`, `« ${a.name} » ajouté au stock ✓`, `"${a.name}" saved to stock ✓`));
     } catch (err) {
-      toast(err.message || 'تعذر حفظ المنتج');
+      toast(err.message || tr('تعذر حفظ المنتج', 'Échec de l’enregistrement', 'Failed to save product'));
     }
   } else if (a.type === 'update_product' || a.type === 'restock_product') {
     const idx = S.P.findIndex(p => p.name.trim().toLowerCase() === String(a.name || '').trim().toLowerCase() || p.name.includes(a.name));
-    if (idx < 0) return toast(`لم أجد منتجًا باسم «${a.name}»`);
+    if (idx < 0) return toast(tr(`لم أجد منتجًا باسم «${a.name}»`, `Produit « ${a.name} » introuvable`, `Product "${a.name}" not found`));
     const p = S.P[idx];
     if (a.type === 'restock_product') {
       p.qty = Math.max(0, Number(p.qty || 0) + Math.max(1, Math.round(+a.add_qty || 1)));
@@ -600,9 +622,9 @@ export async function runInvAiAction(msgIdx, actIdx) {
       await persistInventoryMeta();
       a.done = true;
       window.render();
-      toast(`تم تحديث «${p.name}» في المخزون ✓`);
+      toast(tr(`تم تحديث «${p.name}» في المخزون ✓`, `« ${p.name} » mis à jour ✓`, `"${p.name}" updated ✓`));
     } catch (err) {
-      toast(err.message || 'تعذر التحديث');
+      toast(err.message || tr('تعذر التحديث', 'Échec de mise à jour', 'Update failed'));
     }
   }
 }
@@ -619,19 +641,19 @@ export function quickRestockPrompt(i) {
   const p = S.P[i];
   if (!p) return;
   open_(`
-    <h2>توريد سريع: ${esc(p.name)}</h2>
-    <p class="mut">الكمية الحالية: <strong>${p.qty}</strong> · السعر الصافي الحالي: <strong>${f(p.cost || 0)}</strong></p>
+    <h2>${tr('توريد سريع', 'Réappro rapide', 'Quick Restock')}: ${esc(p.name)}</h2>
+    <p class="mut">${tr('الكمية الحالية', 'Stock actuel', 'Current qty')}: <strong>${p.qty}</strong> · ${tr('السعر الصافي الحالي', 'Coût actuel', 'Current cost')}: <strong>${f(p.cost || 0)}</strong></p>
     <form onsubmit="saveQuickRestock(event,${i})">
-      <label>الكمية المضافة للمخزون
+      <label>${tr('الكمية المضافة للمخزون', 'Quantité ajoutée', 'Quantity added')}
         <input name="add_qty" type="number" min="1" step="1" required value="10">
       </label>
-      <label>السعر الصافي للقطعة (التكلفة)
+      <label>${tr('السعر الصافي للقطعة (التكلفة)', 'Prix d’achat unitaire', 'Unit cost price')}
         <input name="cost" type="number" min="0" step="0.01" required value="${p.cost || 0}">
       </label>
-      <label>المورد / المصدر (اختياري)
-        <input name="supplier" placeholder="مثال: سوق الجملة">
+      <label>${tr('المورد / المصدر (اختياري)', 'Fournisseur (optionnel)', 'Supplier (optional)')}
+        <input name="supplier" placeholder="${esc(tr('مثال: سوق الجملة', 'Ex : Grossiste central', 'e.g. Wholesale market'))}">
       </label>
-      <button class="p mt-1" style="width:100%">إضافة للمخزون وتسجيل فاتورة توريد</button>
+      <button class="p mt-1" style="width:100%">${tr('إضافة للمخزون وتسجيل فاتورة توريد', 'Ajouter au stock & créer facture', 'Add to stock & log purchase')}</button>
     </form>
   `);
 }
@@ -650,7 +672,7 @@ export async function saveQuickRestock(e, i) {
   S.STOCK_INVS.push({
     number: nextNum,
     date: day(0),
-    supplier: (x.supplier || 'توريد مخزون').trim(),
+    supplier: (x.supplier || tr('توريد مخزون', 'Arrivage stock', 'Stock intake')).trim(),
     notes: '',
     items: [{ name: p.name, qty: addQty, cost, price: p.price }],
     totalCost: Math.round(addQty * cost),
@@ -659,42 +681,42 @@ export async function saveQuickRestock(e, i) {
   document.getElementById('dlg')?.close();
   await persistInventoryMeta();
   window.render();
-  toast(`تم توريد +${addQty} لـ «${p.name}» وتسجيل فاتورة ${nextNum} ✓`);
+  toast(tr(`تم توريد +${addQty} لـ «${p.name}» وتسجيل فاتورة ${nextNum} ✓`, `+${addQty} ajouté pour « ${p.name} » (${nextNum}) ✓`, `Restocked +${addQty} for "${p.name}" (${nextNum}) ✓`));
 }
 
 /* ---------- Stock / Goods Invoices (Separate from Customer Invoices!) ---------- */
 export function stockIntakeForm() {
   if (!S.P.length) {
     return open_(`
-      <h2>أضف منتجاتك أولًا</h2>
-      <p class="mut">أضف منتجًا واحدًا على الأقل لتسجيل فاتورة توريد بضاعة.</p>
-      <button class="p mt-1" onclick="dlg.close();itemForm()">+ إضافة منتج</button>
+      <h2>${tr('أضف منتجاتك أولًا', 'Ajoutez d’abord vos produits', 'Add your products first')}</h2>
+      <p class="mut">${tr('أضف منتجًا واحدًا على الأقل لتسجيل فاتورة توريد بضاعة.', 'Ajoutez au moins un produit pour enregistrer une facture d’arrivage.', 'Add at least one product to record a stock purchase invoice.')}</p>
+      <button class="p mt-1" onclick="dlg.close();itemForm()">+ ${tr('إضافة منتج', 'Ajouter un produit', 'Add product')}</button>
     `);
   }
   open_(`
-    <h2>🧾 فاتورة توريد بضاعة جديدة</h2>
-    <p class="mut">سجّل بضاعة اشتريتها لمتجرك؛ تُضاف الكمية تلقائيًا للمخزون وتحفظ في سجل فواتير البضاعة بعيدًا عن فواتير الزبائن.</p>
+    <h2>🧾 ${tr('فاتورة توريد بضاعة جديدة', 'Nouvelle facture d’arrivage', 'New Stock Purchase Invoice')}</h2>
+    <p class="mut">${tr('سجّل بضاعة اشتريتها لمتجرك؛ تُضاف الكمية تلقائيًا للمخزون وتحفظ في سجل فواتير البضاعة بعيدًا عن فواتير الزبائن.', 'Enregistrez un achat de stock ; les quantités sont ajoutées automatiquement et séparées des factures clients.', 'Log goods purchased for your shop; stock updates automatically, separate from customer invoices.')}</p>
     <form onsubmit="saveStockIntake(event)">
-      <label>اسم المورد أو التاجر (الجملة)
-        <input name="supplier" required maxlength="80" placeholder="مثال: مؤسسة النور للجملة">
+      <label>${tr('اسم المورد أو التاجر (الجملة)', 'Nom du fournisseur', 'Supplier name')}
+        <input name="supplier" required maxlength="80" placeholder="${esc(tr('مثال: مؤسسة النور للجملة', 'Ex : Grossiste El Nour', 'e.g. Al-Noor Wholesale'))}">
       </label>
-      <label>المنتج
+      <label>${t('product_lbl')}
         <select name="prod_idx">
-          ${S.P.map((p, idx) => `<option value="${idx}">${esc(p.name)} (المتوفر: ${p.qty})</option>`).join('')}
+          ${S.P.map((p, idx) => `<option value="${idx}">${esc(p.name)} (${tr('المتوفر', 'Stock', 'In stock')}: ${p.qty})</option>`).join('')}
         </select>
       </label>
       <div class="grid" style="margin-top:0">
-        <label>الكمية المشتراة
+        <label>${tr('الكمية المشتراة', 'Quantité achetée', 'Purchased qty')}
           <input name="qty" type="number" min="1" step="1" required value="10">
         </label>
-        <label>السعر الصافي للقطعة
+        <label>${tr('السعر الصافي للقطعة', 'Coût unitaire', 'Unit cost')}
           <input name="cost" type="number" min="0" step="0.01" required value="${S.P[0]?.cost || 0}">
         </label>
       </div>
-      <label>ملاحظة (اختياري)
-        <input name="notes" maxlength="140" placeholder="مثال: دفعة بداية الشهر">
+      <label>${tr('ملاحظة (اختياري)', 'Note (optionnel)', 'Note (optional)')}
+        <input name="notes" maxlength="140" placeholder="${esc(tr('مثال: دفعة بداية الشهر', 'Ex : Arrivage début du mois', 'e.g. Start of month batch'))}">
       </label>
-      <button class="p mt-1" style="width:100%">حفظ فاتورة البضاعة وتحديث المخزون ✓</button>
+      <button class="p mt-1" style="width:100%">${tr('حفظ فاتورة البضاعة وتحديث المخزون ✓', 'Enregistrer et mettre à jour le stock ✓', 'Save & update stock ✓')}</button>
     </form>
   `);
 }
@@ -714,7 +736,7 @@ export async function saveStockIntake(e) {
   S.STOCK_INVS.push({
     number: nextNum,
     date: day(0),
-    supplier: (x.supplier || 'مورد بضاعة').trim(),
+    supplier: (x.supplier || tr('مورد بضاعة', 'Fournisseur', 'Supplier')).trim(),
     notes: (x.notes || '').trim(),
     items: [{ name: p.name, qty, cost, price: p.price }],
     totalCost: Math.round(qty * cost),
@@ -723,7 +745,7 @@ export async function saveStockIntake(e) {
   document.getElementById('dlg')?.close();
   await persistInventoryMeta();
   window.render();
-  toast(`تم حفظ فاتورة البضاعة ${nextNum} وتحديث المخزون ✓`);
+  toast(tr(`تم حفظ فاتورة البضاعة ${nextNum} وتحديث المخزون ✓`, `Facture stock ${nextNum} enregistrée ✓`, `Stock invoice ${nextNum} saved ✓`));
 }
 
 export function showStockInvoice(idx) {
@@ -731,29 +753,29 @@ export function showStockInvoice(idx) {
   if (!inv) return;
   const expProf = Number(inv.totalRetail || 0) - Number(inv.totalCost || 0);
   const waTxt = [
-    `🧾 فاتورة بضاعة وتوريد رقم ${inv.number} — ${S.BIZ}`,
-    `التاريخ: ${inv.date} | المورد: ${inv.supplier}`,
-    ...(inv.items || []).map(it => `• ${it.name} (×${it.qty}) — الصافي: ${f(it.cost)} | البيع: ${f(it.price)}`),
-    `إجمالي التكلفة (رأس المال): ${f(inv.totalCost)}`,
-    `قيمة البيع المتوقعة: ${f(inv.totalRetail)}`,
-    `صافي الربح المتوقع: ${f(expProf)}`
+    `🧾 ${tr('فاتورة بضاعة وتوريد رقم', 'Facture d’arrivage n°', 'Stock purchase invoice')} ${inv.number} — ${S.BIZ}`,
+    `${tr('التاريخ', 'Date', 'Date')}: ${inv.date} | ${tr('المورد', 'Fournisseur', 'Supplier')}: ${inv.supplier}`,
+    ...(inv.items || []).map(it => `• ${it.name} (×${it.qty}) — ${tr('الصافي', 'Coût', 'Cost')}: ${f(it.cost)} | ${tr('البيع', 'Vente', 'Sell')}: ${f(it.price)}`),
+    `${tr('إجمالي التكلفة (رأس المال)', 'Coût total', 'Total cost')}: ${f(inv.totalCost)}`,
+    `${tr('قيمة البيع المتوقعة', 'Valeur de vente prévue', 'Expected retail')}: ${f(inv.totalRetail)}`,
+    `${tr('صافي الربح المتوقع', 'Bénéfice net prévu', 'Expected profit')}: ${f(expProf)}`
   ].join('\n');
 
   open_(`
     <div class="row" style="margin-bottom:8px">
       <div>
-        <span class="tag unpaid">فاتورة بضاعة (خاصة بالمتجر)</span>
+        <span class="tag unpaid">${tr('فاتورة بضاعة (خاصة بالمتجر)', 'Facture stock (interne)', 'Stock invoice (internal)')}</span>
         <h2 style="margin:6px 0 0">${esc(inv.number)}</h2>
       </div>
       <span class="mut">${esc(inv.date)}</span>
     </div>
-    <p class="mut" style="margin:0 0 10px">المورد: <strong>${esc(inv.supplier || '—')}</strong>${inv.notes ? ` · ${esc(inv.notes)}` : ''}</p>
+    <p class="mut" style="margin:0 0 10px">${tr('المورد', 'Fournisseur', 'Supplier')}: <strong>${esc(inv.supplier || '—')}</strong>${inv.notes ? ` · ${esc(inv.notes)}` : ''}</p>
     <table>
-      <thead><tr><th>المنتج</th><th>الكمية</th><th>الصافي</th><th style="text-align:end">الإجمالي</th></tr></thead>
+      <thead><tr><th>${t('product_lbl')}</th><th>${t('qty_lbl')}</th><th>${tr('الصافي', 'Coût', 'Cost')}</th><th style="text-align:end">${t('total_lbl')}</th></tr></thead>
       <tbody>
         ${(inv.items || []).map(it => `
           <tr>
-            <td><strong>${esc(it.name)}</strong><div class="mut">البيع: ${f(it.price)}</div></td>
+            <td><strong>${esc(it.name)}</strong><div class="mut">${tr('البيع', 'Vente', 'Sell')}: ${f(it.price)}</div></td>
             <td>×${it.qty}</td>
             <td>${f(it.cost)}</td>
             <td style="text-align:end">${f(it.qty * it.cost)}</td>
@@ -762,13 +784,13 @@ export function showStockInvoice(idx) {
       </tbody>
     </table>
     <div class="card mt-2" style="background:var(--surface-2)">
-      <div class="row"><span>إجمالي التكلفة (الصافي)</span><strong>${f(inv.totalCost)}</strong></div>
-      <div class="row"><span>قيمة البيع المتوقعة</span><strong>${f(inv.totalRetail)}</strong></div>
-      <div class="row"><span>صافي الربح المتوقع</span><strong class="paid">${f(expProf)}</strong></div>
+      <div class="row"><span>${tr('إجمالي التكلفة (الصافي)', 'Coût total', 'Total cost')}</span><strong>${f(inv.totalCost)}</strong></div>
+      <div class="row"><span>${tr('قيمة البيع المتوقعة', 'Valeur de vente prévue', 'Expected retail')}</span><strong>${f(inv.totalRetail)}</strong></div>
+      <div class="row"><span>${tr('صافي الربح المتوقع', 'Bénéfice net prévu', 'Expected profit')}</span><strong class="paid">${f(expProf)}</strong></div>
     </div>
     <div class="row-start mt-2 noprint">
-      <button class="p" onclick="print()">طباعة / PDF</button>
-      <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waTxt)}">مشاركة واتساب</a>
+      <button class="p" onclick="print()">${t('btn_print_pdf')}</button>
+      <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waTxt)}">${tr('مشاركة واتساب', 'Partager WhatsApp', 'Share WhatsApp')}</a>
     </div>
   `);
 }
@@ -776,26 +798,26 @@ export function showStockInvoice(idx) {
 export function stockSummaryInvoice() {
   const stats = calcInventoryTotals();
   const waTxt = [
-    `📦 فاتورة وجرد البضاعة الكامل — ${S.BIZ} (${day(0)})`,
-    ...S.P.map(p => `• ${p.name}: ${p.qty} قطعة | الصافي ${f(p.cost || 0)} | البيع ${f(p.price)} | ربح/قطعة ${f((p.price || 0) - (p.cost || 0))}`),
-    `— إجمالي القطع: ${stats.totalUnits}`,
-    `— رأس المال (الصافي): ${f(stats.totalCost)}`,
-    `— قيمة البيع المتوقعة: ${f(stats.totalRetail)}`,
-    `— صافي الربح المتوقع: ${f(stats.expectedProfit)}`
+    `📦 ${tr('فاتورة وجرد البضاعة الكامل', 'Inventaire complet du stock', 'Full Stock Summary')} — ${S.BIZ} (${day(0)})`,
+    ...S.P.map(p => `• ${p.name}: ${p.qty} | ${tr('الصافي', 'Coût', 'Cost')} ${f(p.cost || 0)} | ${tr('البيع', 'Vente', 'Sell')} ${f(p.price)} | ${tr('ربح/قطعة', 'Bénéf./u', 'Profit/u')} ${f((p.price || 0) - (p.cost || 0))}`),
+    `— ${tr('إجمالي القطع', 'Unités totales', 'Total units')}: ${stats.totalUnits}`,
+    `— ${tr('رأس المال (الصافي)', 'Capital (coût)', 'Capital (cost)')}: ${f(stats.totalCost)}`,
+    `— ${tr('قيمة البيع المتوقعة', 'Valeur de vente', 'Retail value')}: ${f(stats.totalRetail)}`,
+    `— ${tr('صافي الربح المتوقع', 'Bénéfice prévu', 'Expected profit')}: ${f(stats.expectedProfit)}`
   ].join('\n');
 
   open_(`
     <div class="row" style="margin-bottom:8px">
       <div>
-        <span class="pro-pill">فاتورة البضاعة وجرد المخزون</span>
+        <span class="pro-pill">${tr('فاتورة البضاعة وجرد المخزون', 'Inventaire global du stock', 'Full Stock Valuation')}</span>
         <h2 style="margin:6px 0 0">${esc(S.BIZ)}</h2>
       </div>
       <span class="mut">${day(0)}</span>
     </div>
-    <p class="mut" style="margin:0 0 10px">تقرير خاص بصاحب المتجر (مستقل عن فواتير الزبائن):</p>
+    <p class="mut" style="margin:0 0 10px">${tr('تقرير خاص بصاحب المتجر (مستقل عن فواتير الزبائن):', 'Rapport interne du commerçant (séparé des factures clients) :', 'Merchant internal report (separate from client invoices):')}</p>
     <div style="overflow-x:auto">
       <table>
-        <thead><tr><th>المنتج</th><th>العدد</th><th>الصافي</th><th>البيع</th><th style="text-align:end">ربح الكمية</th></tr></thead>
+        <thead><tr><th>${t('product_lbl')}</th><th>${t('qty_lbl')}</th><th>${tr('الصافي', 'Coût', 'Cost')}</th><th>${tr('البيع', 'Vente', 'Sell')}</th><th style="text-align:end">${tr('ربح الكمية', 'Bénéfice', 'Profit')}</th></tr></thead>
         <tbody>
           ${S.P.map(p => {
             const prof = (Number(p.price || 0) - Number(p.cost || 0)) * Number(p.qty || 0);
@@ -808,20 +830,20 @@ export function stockSummaryInvoice() {
                 <td style="text-align:end" class="${prof >= 0 ? 'paid' : 'overdue'}">${f(prof)}</td>
               </tr>
             `;
-          }).join('') || '<tr><td colspan="5">لا توجد منتجات بعد</td></tr>'}
+          }).join('') || `<tr><td colspan="5">${tr('لا توجد منتجات بعد', 'Aucun produit', 'No products yet')}</td></tr>`}
         </tbody>
       </table>
     </div>
     <div class="card mt-2" style="background:var(--surface-2)">
-      <div class="row"><span>إجمالي القطع في المخزن</span><strong>${stats.totalUnits} قطعة</strong></div>
-      <div class="row"><span>رأس المال (إجمالي الصافي)</span><strong>${f(stats.totalCost)}</strong></div>
-      <div class="row"><span>قيمة البيع المتوقعة</span><strong>${f(stats.totalRetail)}</strong></div>
-      <div class="row"><span>صافي الربح المتوقع</span><strong class="paid">${f(stats.expectedProfit)}</strong></div>
-      <div class="row"><span>الربح المحقق من المبيعات</span><strong class="paid">${f(stats.realizedProfit)}</strong></div>
+      <div class="row"><span>${tr('إجمالي القطع في المخزن', 'Unités en stock', 'Total stock units')}</span><strong>${stats.totalUnits}</strong></div>
+      <div class="row"><span>${tr('رأس المال (إجمالي الصافي)', 'Capital (coût total)', 'Capital (total cost)')}</span><strong>${f(stats.totalCost)}</strong></div>
+      <div class="row"><span>${tr('قيمة البيع المتوقعة', 'Valeur de vente prévue', 'Expected retail value')}</span><strong>${f(stats.totalRetail)}</strong></div>
+      <div class="row"><span>${tr('صافي الربح المتوقع', 'Bénéfice net prévu', 'Expected net profit')}</span><strong class="paid">${f(stats.expectedProfit)}</strong></div>
+      <div class="row"><span>${tr('الربح المحقق من المبيعات', 'Bénéfice réalisé', 'Realized profit')}</span><strong class="paid">${f(stats.realizedProfit)}</strong></div>
     </div>
     <div class="row-start mt-2 noprint">
-      <button class="p" onclick="print()">طباعة / PDF</button>
-      <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waTxt)}">إرسال لنفسي واتساب</a>
+      <button class="p" onclick="print()">${t('btn_print_pdf')}</button>
+      <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waTxt)}">${tr('إرسال لنفسي واتساب', 'M’envoyer sur WhatsApp', 'Send to my WhatsApp')}</a>
     </div>
   `);
 }
@@ -838,9 +860,9 @@ export function updateProdProfitPreview() {
   const margin = price > 0 ? Math.round((unitP / price) * 100) : 0;
   const totP = unitP * qty;
   box.innerHTML = `
-    <div class="row"><span>الربح الصافي للقطعة:</span><strong class="${unitP >= 0 ? 'paid' : 'overdue'}">${unitP >= 0 ? '+' : ''}${f(unitP)}${price > 0 ? ` (${margin}%)` : ''}</strong></div>
-    <div class="row"><span>إجمالي رأس المال (الصافي × الكمية):</span><strong>${f(cost * qty)}</strong></div>
-    <div class="row"><span>إجمالي الربح المتوقع للكمية:</span><strong class="${totP >= 0 ? 'paid' : 'overdue'}">${totP >= 0 ? '+' : ''}${f(totP)}</strong></div>
+    <div class="row"><span>${tr('الربح الصافي للقطعة:', 'Bénéfice net / unité :', 'Net profit / unit:')}</span><strong class="${unitP >= 0 ? 'paid' : 'overdue'}">${unitP >= 0 ? '+' : ''}${f(unitP)}${price > 0 ? ` (${margin}%)` : ''}</strong></div>
+    <div class="row"><span>${tr('إجمالي رأس المال (الصافي × الكمية):', 'Capital total (coût × qté) :', 'Total capital (cost × qty):')}</span><strong>${f(cost * qty)}</strong></div>
+    <div class="row"><span>${tr('إجمالي الربح المتوقع للكمية:', 'Bénéfice total prévu :', 'Total expected profit:')}</span><strong class="${totP >= 0 ? 'paid' : 'overdue'}">${totP >= 0 ? '+' : ''}${f(totP)}</strong></div>
   `;
 }
 
@@ -856,42 +878,42 @@ export function itemForm(i) {
   const isNew = i === undefined || i === null || i < 0;
   if (isNew && !canAddService()) {
     return showUpgrade(
-      `وصلت للحد الأقصى للمنتجات (${LIMITS.services} منتج)`,
-      `الباقة الأساسية تسمح بحفظ ${LIMITS.services} منتج. ارتقِ إلى الباقة الاحترافية لمخزون غير محدود مع الكاشير ووكيل المنتجات الذكي!`
+      tr(`وصلت للحد الأقصى للمنتجات (${LIMITS.services} منتج)`, `Limite de produits atteinte (${LIMITS.services})`, `Product limit reached (${LIMITS.services})`),
+      tr(`الباقة الأساسية تسمح بحفظ ${LIMITS.services} منتج. ارتقِ إلى الباقة الاحترافية لمخزون غير محدود مع الكاشير ووكيل المنتجات الذكي!`, `Le forfait Basic inclut ${LIMITS.services} produits. Passez à Pro pour un stock illimité !`, `Basic plan allows ${LIMITS.services} products. Upgrade to Pro for unlimited stock!`)
     );
   }
   const p = S.P[i] || { name: '', price: '', cost: '', qty: 1, minQty: 3, cat: '', photo: '' };
   FORM_PHOTO_DRAFT = p.photo || '';
   open_(`
-    <h2>${S.P[i] ? 'تعديل المنتج والمخزون' : 'إضافة منتج جديد للمخزون'}</h2>
+    <h2>${S.P[i] ? tr('تعديل المنتج والمخزون', 'Modifier produit & stock', 'Edit Product & Stock') : tr('إضافة منتج جديد للمخزون', 'Ajouter un nouveau produit', 'Add New Product')}</h2>
     <form id="prodEditForm" onsubmit="saveItem(event,${i ?? -1})">
       <div class="prod-photo-picker">
         <img id="prodFormImgPreview" src="${esc(FORM_PHOTO_DRAFT)}" alt="" ${FORM_PHOTO_DRAFT ? '' : 'hidden'}>
         <div class="row-start" style="flex-wrap:wrap">
           <input type="file" id="prodCamInp" accept="image/*" capture="environment" hidden onchange="pickProdPhoto(this,'form')">
           <input type="file" id="prodGalInp" accept="image/*" hidden onchange="pickProdPhoto(this,'form')">
-          <button type="button" class="sm acc" onclick="document.getElementById('prodCamInp').click()">📸 صوّر المنتج بالكاميرا</button>
-          <button type="button" class="sm" onclick="document.getElementById('prodGalInp').click()">🖼️ اختر صورة</button>
-          <button type="button" id="prodFormImgClear" class="sm danger" onclick="clearFormPhoto()" ${FORM_PHOTO_DRAFT ? '' : 'hidden'}>حذف الصورة</button>
+          <button type="button" class="sm acc" onclick="document.getElementById('prodCamInp').click()">📸 ${tr('صوّر المنتج بالكاميرا', 'Prendre une photo', 'Take photo')}</button>
+          <button type="button" class="sm" onclick="document.getElementById('prodGalInp').click()">🖼️ ${tr('اختر صورة', 'Choisir image', 'Pick photo')}</button>
+          <button type="button" id="prodFormImgClear" class="sm danger" onclick="clearFormPhoto()" ${FORM_PHOTO_DRAFT ? '' : 'hidden'}>${tr('حذف الصورة', 'Supprimer', 'Remove')}</button>
         </div>
       </div>
 
-      <label>اسم المنتج <input name="name" required maxlength="80" placeholder="مثال: عطر عود فاخر" value="${esc(p.name)}"></label>
+      <label>${tr('اسم المنتج', 'Nom du produit', 'Product name')} <input name="name" required maxlength="80" placeholder="${esc(tr('مثال: عطر عود فاخر', 'Ex : Parfum Oud Royal', 'e.g. Royal Oud Perfume'))}" value="${esc(p.name)}"></label>
       <div class="grid" style="margin-top:0">
-        <label>التصنيف (اختياري) <input name="cat" maxlength="40" placeholder="عطور، ملابس، إلكترونيات..." value="${esc(p.cat || '')}"></label>
-        <label>الكمية المتوفرة بالمخزون <input name="qty" type="number" min="0" step="1" required value="${p.qty ?? 1}" oninput="updateProdProfitPreview()"></label>
+        <label>${tr('التصنيف (اختياري)', 'Catégorie (optionnel)', 'Category (optional)')} <input name="cat" maxlength="40" placeholder="${esc(tr('عطور، ملابس، إلكترونيات...', 'Parfums, mode, tech...', 'Perfumes, fashion, tech...'))}" value="${esc(p.cat || '')}"></label>
+        <label>${tr('الكمية المتوفرة بالمخزون', 'Quantité en stock', 'Quantity in stock')} <input name="qty" type="number" min="0" step="1" required value="${p.qty ?? 1}" oninput="updateProdProfitPreview()"></label>
       </div>
       <div class="grid" style="margin-top:0">
-        <label>السعر الصافي (التكلفة) <input name="cost" type="number" min="0" step="0.01" required value="${p.cost ?? 0}" oninput="updateProdProfitPreview()"></label>
-        <label>سعر البيع للعميل <input name="price" type="number" min="0" step="0.01" required value="${p.price}" oninput="updateProdProfitPreview()"></label>
+        <label>${tr('السعر الصافي (التكلفة)', 'Prix d’achat (coût)', 'Cost price')} <input name="cost" type="number" min="0" step="0.01" required value="${p.cost ?? 0}" oninput="updateProdProfitPreview()"></label>
+        <label>${tr('سعر البيع للعميل', 'Prix de vente', 'Selling price')} <input name="price" type="number" min="0" step="0.01" required value="${p.price}" oninput="updateProdProfitPreview()"></label>
       </div>
-      <label>تنبيه نفاد المخزون عند أقل من <input name="minQty" type="number" min="0" step="1" value="${p.minQty ?? 3}"></label>
+      <label>${tr('تنبيه نفاد المخزون عند أقل من', 'Alerte stock faible sous', 'Low stock alert below')} <input name="minQty" type="number" min="0" step="1" value="${p.minQty ?? 3}"></label>
 
       <div id="prodProfitBox" class="card mt-1" style="background:var(--surface-2);padding:10px 12px;font-size:13px"></div>
 
-      <button class="p mt-2" style="width:100%">حفظ المنتج في المخزون ✓</button>
+      <button class="p mt-2" style="width:100%">${tr('حفظ المنتج في المخزون ✓', 'Enregistrer le produit ✓', 'Save Product ✓')}</button>
     </form>
-    ${!isNew ? `<button type="button" class="danger sm mt-2" style="width:100%" onclick="delService(${i},this)">حذف المنتج</button>` : ''}
+    ${!isNew ? `<button type="button" class="danger sm mt-2" style="width:100%" onclick="delService(${i},this)">${tr('حذف المنتج', 'Supprimer le produit', 'Delete product')}</button>` : ''}
   `);
   updateProdProfitPreview();
 }
@@ -899,7 +921,7 @@ export function itemForm(i) {
 export function delService(i, btn) {
   if (!btn.dataset.ok) {
     btn.dataset.ok = '1';
-    btn.textContent = 'تأكيد الحذف؟';
+    btn.textContent = tr('تأكيد الحذف؟', 'Confirmer la suppression ?', 'Confirm delete?');
     return;
   }
   const id = S.P[i]?.id;
@@ -917,26 +939,29 @@ export function delService(i, btn) {
     }
     S.P.splice(i, 1);
     await persistInventoryMeta();
-  }, 'تم حذف المنتج ✓');
+  }, tr('تم حذف المنتج ✓', 'Produit supprimé ✓', 'Product deleted ✓'));
 }
 
 export function delStockInvoice(idx, btn) {
   if (!Array.isArray(S.STOCK_INVS) || !S.STOCK_INVS[idx]) return;
   if (btn && !btn.dataset.ok) {
     btn.dataset.ok = '1';
-    btn.textContent = 'تأكيد الحذف؟';
+    btn.textContent = tr('تأكيد الحذف؟', 'Confirmer ?', 'Confirm?');
     return;
   }
   run(async () => {
     S.STOCK_INVS.splice(idx, 1);
     await persistInventoryMeta();
-  }, 'تم حذف فاتورة البضاعة ✓');
+  }, tr('تم حذف فاتورة البضاعة ✓', 'Facture stock supprimée ✓', 'Stock invoice deleted ✓'));
 }
 
 export function saveItem(e, i) {
   e.preventDefault();
   if (i < 0 && !canAddService()) {
-    return showUpgrade(`وصلت للحد الأقصى (${LIMITS.services} منتجات)`, 'ارتقِ للاحترافية لإضافة منتجات ومخزون بلا حدود.');
+    return showUpgrade(
+      tr(`وصلت للحد الأقصى (${LIMITS.services} منتجات)`, `Limite atteinte (${LIMITS.services} produits)`, `Limit reached (${LIMITS.services} products)`),
+      tr('ارتقِ للاحترافية لإضافة منتجات ومخزون بلا حدود.', 'Passez à Pro pour des produits illimités.', 'Upgrade to Pro for unlimited products.')
+    );
   }
   const x = Object.fromEntries(new FormData(e.target));
   const row = { workspace_id: S.WS, name: x.name.trim(), default_price: +x.price, category: (x.cat || '').trim() };
@@ -976,7 +1001,7 @@ export function saveItem(e, i) {
       Object.assign(S.P[i], { name: row.name, price: row.default_price, cat: row.category, ...extra });
     }
     await persistInventoryMeta();
-  }, 'تم حفظ المنتج في المخزون ✓');
+  }, tr('تم حفظ المنتج في المخزون ✓', 'Produit enregistré dans le stock ✓', 'Product saved to stock ✓'));
 }
 
 /* ---------- Admin Pages Mode (Preserved for Admin) ---------- */
@@ -987,16 +1012,16 @@ function adminPagesView() {
       <div class="row-start">
         <div class="tile-3d"><img src="assets/ico-services.jpg" alt=""></div>
         <div>
-          <h2 style="margin:0">الصفحات (${S.P.length})</h2>
-          <div class="mut">متابعة حالة التأجير والتجديد</div>
+          <h2 style="margin:0">${tr('الصفحات', 'Pages', 'Pages')} (${S.P.length})</h2>
+          <div class="mut">${tr('متابعة حالة التأجير والتجديد', 'Suivi des locations et renouvellements', 'Track rentals and renewals')}</div>
         </div>
       </div>
-      <button class="p" onclick="pageForm()">+ صفحة جديدة</button>
+      <button class="p" onclick="pageForm()">+ ${tr('صفحة جديدة', 'Nouvelle page', 'New page')}</button>
     </div>
     <div class="filter-bar">
-      <button class="filter-pill ${S.svcFilter === 'all' ? 'on' : ''}" onclick="S.svcFilter='all';render()">الكل (${S.P.length})</button>
-      ${Object.entries(PS).map(([k, label]) => `
-        <button class="filter-pill ${S.svcFilter === k ? 'on' : ''}" onclick="S.svcFilter='${k}';render()">${label}</button>
+      <button class="filter-pill ${S.svcFilter === 'all' ? 'on' : ''}" onclick="S.svcFilter='all';render()">${t('filter_all')} (${S.P.length})</button>
+      ${Object.keys(PS).map(k => `
+        <button class="filter-pill ${S.svcFilter === k ? 'on' : ''}" onclick="S.svcFilter='${k}';render()">${psLabel(k)}</button>
       `).join('')}
     </div>
     ${filtered.length
@@ -1004,36 +1029,89 @@ function adminPagesView() {
           <div class="card item">
             <div class="row">
               <strong style="font-size:17px">${esc(p.name)}</strong>
-              <span class="tag ${pst(p) === 'renewal' ? 'overdue' : pst(p) === 'rented' ? 'paid' : ''}">${PS[pst(p)]}</span>
+              <span class="tag ${pst(p) === 'renewal' ? 'overdue' : pst(p) === 'rented' ? 'paid' : ''}">${psLabel(pst(p))}</span>
             </div>
-            <div class="mut">${esc(p.cat)} · ${f(p.price)} · ${CY[p.cycle] || ''}${p.client !== '' ? ' · ' + esc(clientName(p.client)) : ''}${p.end ? ' · تنتهي ' + p.end : ''}</div>
+            <div class="mut">${esc(p.cat)} · ${f(p.price)} · ${cyLabel(p.cycle) || ''}${p.client !== '' ? ' · ' + esc(clientName(p.client)) : ''}${p.end ? ' · ' + tr('تنتهي ', 'Fin ', 'Ends ') + p.end : ''}</div>
             <div class="row mt-2">
-              <span>${/^https:\/\//.test(p.url) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(p.url)}">فتح الصفحة</a>` : ''}</span>
-              <button class="sm" onclick="pageForm(${i})">تعديل</button>
+              <span>${/^https:\/\//.test(p.url) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(p.url)}">${tr('فتح الصفحة', 'Ouvrir', 'Open')}</a>` : ''}</span>
+              <div class="row-start" style="gap:6px">
+                <button class="sm" onclick="pageForm(${i})">${t('btn_edit')}</button>
+                <button class="sm danger" onclick="confirmDelPage(${i})">${t('btn_delete')}</button>
+              </div>
             </div>
           </div>
         `).join('')
-      : '<div class="card empty"><img src="assets/empty.jpg" alt=""><b>لا توجد صفحات مطابقة</b></div>'
+      : `<div class="card empty"><img src="assets/empty.jpg" alt=""><b>${tr('لا توجد صفحات مطابقة', 'Aucune page', 'No matching pages')}</b></div>`
     }
   `;
+}
+
+export function confirmDelPage(i) {
+  const p = S.P[i];
+  if (!p) return;
+  const linkedInvs = (S.V || []).filter(v =>
+    (v.items || []).some(it => it.service_id && p.id && it.service_id === p.id) ||
+    (v.p === i && !v.items?.length)
+  );
+  const linkedClient = p.client !== '' ? clientName(p.client) : '';
+  const hasLinks = linkedInvs.length > 0 || Boolean(linkedClient);
+
+  open_(`
+    <h2>${tr('هل أنت متأكد من الحذف؟', 'Êtes-vous sûr de vouloir supprimer ?', 'Are you sure you want to delete?')}</h2>
+    <p style="margin:8px 0">
+      <strong>${esc(p.name)}</strong> — ${f(p.price)} · ${cyLabel(p.cycle) || ''} · <span class="tag">${psLabel(pst(p))}</span>
+    </p>
+    ${hasLinks ? `
+      <div class="mro-warn" style="margin:10px 0">
+        <strong>⚠️ ${tr('تنبيه: هذا السجل مرتبط ببيانات موجودة', 'Attention : lié à des données existantes', 'Warning: linked to existing data')}</strong><br>
+        ${linkedInvs.length ? `${tr(`مرتبط بـ ${linkedInvs.length} فاتورة (${linkedInvs.slice(0, 3).map(v => v.n).join('، ')}).`, `Lié à ${linkedInvs.length} facture(s) (${linkedInvs.slice(0, 3).map(v => v.n).join(', ')}).`, `Linked to ${linkedInvs.length} invoice(s) (${linkedInvs.slice(0, 3).map(v => v.n).join(', ')}).`)} ` : ''}
+        ${linkedClient ? `${tr(`مرتبط بالعميل: ${esc(linkedClient)}.`, `Lié au client : ${esc(linkedClient)}.`, `Linked to client: ${esc(linkedClient)}.`)} ` : ''}
+        ${tr('عند الحذف ستبقى الفواتير السابقة محفوظة دون مسح، وسيُزال السجل من قائمة الصفحات فقط.', 'Les factures existantes seront conservées ; seule la page sera retirée.', 'Existing invoices will remain intact; only this page entry will be removed.')}
+      </div>
+    ` : `<p class="mut" style="margin:6px 0">${tr('هذا السجل غير مرتبط بأي فاتورة أو عميل، ويمكن حذفه بأمان.', 'Cette page n’est liée à aucune facture ni client et peut être supprimée en toute sécurité.', 'This page is not linked to any invoice or client and can be safely deleted.')}</p>`}
+    <div class="row-start mt-2" style="gap:8px">
+      <button type="button" class="danger" style="flex:1" onclick="doDelPage(${i})">${tr('تأكيد الحذف', 'Confirmer la suppression', 'Confirm Delete')}</button>
+      <button type="button" style="flex:1" onclick="dlg.close()">${t('btn_cancel')}</button>
+    </div>
+  `);
+}
+
+export function doDelPage(i) {
+  const p = S.P[i];
+  if (!p) return;
+  const id = p.id;
+  run(async () => {
+    if (S.DEMO) {
+      S.P.splice(i, 1);
+      return;
+    }
+    if (id) {
+      try {
+        await S.db.from('invoice_items').update({ service_id: null }).eq('service_id', id);
+      } catch (_) {}
+      ok(await S.db.from('services_or_pages').delete().eq('id', id));
+    }
+    S.P.splice(i, 1);
+  }, tr('تم حذف الصفحة بنجاح ✓', 'Page supprimée avec succès ✓', 'Page deleted ✓'));
 }
 
 export function pageForm(i) {
   const p = S.P[i] || { name: '', url: '', cat: '', price: '', cycle: 'monthly', status: 'available', client: '', end: '' };
   open_(`
-    <h2>${S.P[i] ? 'تعديل الصفحة' : 'صفحة جديدة'}</h2>
+    <h2>${S.P[i] ? tr('تعديل الصفحة', 'Modifier la page', 'Edit Page') : tr('صفحة جديدة', 'Nouvelle page', 'New Page')}</h2>
     <form onsubmit="savePage(event,${i ?? -1})">
-      <label>الاسم <input name="name" required value="${esc(p.name)}"></label>
-      <label>الرابط <input name="url" type="url" dir="ltr" value="${esc(p.url)}"></label>
-      <label>التصنيف <input name="cat" value="${esc(p.cat)}"></label>
-      <label>السعر الافتراضي <input name="price" type="number" min="0" required value="${p.price}"></label>
-      <label>دورة الفوترة <select name="cycle">${kv(CY, p.cycle)}</select></label>
-      <label>الحالة <select name="status">${kv(PS, p.status)}</select></label>
-      <label>العميل <select name="client"><option value="">بلا عميل</option>${opts(S.C.map(c => c[0]), p.client)}</select></label>
-      <label>نهاية الفترة <input name="end" type="date" value="${p.end}"></label>
+      <label>${t('name_lbl')} <input name="name" required value="${esc(p.name)}"></label>
+      <label>${tr('الرابط', 'Lien', 'URL')} <input name="url" type="url" dir="ltr" value="${esc(p.url)}"></label>
+      <label>${tr('التصنيف', 'Catégorie', 'Category')} <input name="cat" value="${esc(p.cat)}"></label>
+      <label>${tr('السعر الافتراضي', 'Prix par défaut', 'Default price')} <input name="price" type="number" min="0" required value="${p.price}"></label>
+      <label>${tr('دورة الفوترة', 'Cycle', 'Billing cycle')} <select name="cycle">${Object.keys(CY).map(k => `<option value="${k}"${k === p.cycle ? ' selected' : ''}>${cyLabel(k)}</option>`).join('')}</select></label>
+      <label>${t('status_lbl')} <select name="status">${Object.keys(PS).map(k => `<option value="${k}"${k === p.status ? ' selected' : ''}>${psLabel(k)}</option>`).join('')}</select></label>
+      <label>${t('client_name_lbl')} <select name="client"><option value="">${tr('بلا عميل', 'Aucun client', 'No client')}</option>${opts(S.C.map(c => c[0]), p.client)}</select></label>
+      <label>${tr('نهاية الفترة', 'Fin de période', 'Period end')} <input name="end" type="date" value="${p.end}"></label>
       <p id="err" class="overdue"></p>
-      <button class="p mt-1" style="width:100%">حفظ الصفحة</button>
+      <button class="p mt-1" style="width:100%">${t('btn_save')}</button>
     </form>
+    ${S.P[i] ? `<button type="button" class="danger sm mt-2" style="width:100%" onclick="confirmDelPage(${i})">${tr('حذف الصفحة', 'Supprimer la page', 'Delete page')}</button>` : ''}
   `);
 }
 
@@ -1042,7 +1120,7 @@ export function savePage(e, i) {
   const x = Object.fromEntries(new FormData(e.target));
   x.price = +x.price;
   if ((x.status === 'rented' || x.status === 'renewal') && x.client === '') {
-    e.target.querySelector('#err').textContent = 'اختر العميل لصفحة مؤجرة.';
+    e.target.querySelector('#err').textContent = tr('اختر العميل لصفحة مؤجرة.', 'Choisissez un client pour une page louée.', 'Choose a client for a rented page.');
     return;
   }
   if (x.status === 'available') {

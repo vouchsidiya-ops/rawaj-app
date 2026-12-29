@@ -71,7 +71,7 @@ Deno.serve(async req => {
     const isClaude = apiKey.startsWith('sk-ant-');
     const models = isClaude
       ? ['claude-haiku-4-5', 'claude-3-5-haiku-latest']
-      : ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+      : ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
 
     let lastStatus = 500;
     let lastMsg = 'الخدمة مزدحمة مؤقتًا';
@@ -111,7 +111,9 @@ Deno.serve(async req => {
         });
         const data = await resp.json().catch(() => ({}));
         if (resp.ok) {
-          const out = parseJsonReply(data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const txt = parts.filter((p: { thought?: boolean; text?: string }) => p && !p.thought && typeof p.text === 'string').map((p: { text: string }) => p.text).join('');
+          const out = parseJsonReply(txt);
           return new Response(JSON.stringify({ ...out, model }), { status: 200, headers: CORS });
         }
         lastStatus = resp.status;

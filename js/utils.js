@@ -1,4 +1,6 @@
-import { t, fmtMoney } from './i18n.js';
+import { t, tr, fmtMoney, payMethodLabel, statusLabel } from './i18n.js';
+
+export const APP_VERSION = 'v40';
 
 export const FONTS = [
   'Cairo', 'Tajawal', 'Almarai', 'El Messiri',
@@ -41,6 +43,30 @@ export const PAYK = {
   masrvi: 'Masrvi'
 };
 
+export function payKeyLabel(k) {
+  if (k === 'phone') return tr('هاتف المحل', 'Téléphone boutique', 'Shop phone');
+  if (k === 'address') return tr('العنوان', 'Adresse', 'Address');
+  if (k === 'bankily') return 'Bankily';
+  if (k === 'sedad') return 'Sedad';
+  if (k === 'masrvi') return 'Masrvi';
+  return k;
+}
+
+export function psLabel(k) {
+  if (k === 'available') return tr('متاحة', 'Disponible', 'Available');
+  if (k === 'rented') return tr('مؤجرة', 'Louée', 'Rented');
+  if (k === 'stopped') return tr('متوقفة', 'Arrêtée', 'Stopped');
+  if (k === 'renewal') return tr('بانتظار التجديد', 'À renouveler', 'Pending renewal');
+  return k;
+}
+
+export function cyLabel(k) {
+  if (k === 'monthly') return tr('شهري', 'Mensuel', 'Monthly');
+  if (k === 'weekly') return tr('أسبوعي', 'Hebdomadaire', 'Weekly');
+  if (k === 'campaign') return tr('حملة', 'Campagne', 'Campaign');
+  return k;
+}
+
 export const IMG_OK = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -62,7 +88,7 @@ export const waNum = n => {
   return d.length === 8 ? '222' + d : d;
 };
 
-export const wa = (n, t) => `https://wa.me/${waNum(n)}?text=${encodeURIComponent(t)}`;
+export const wa = (n, txt) => `https://wa.me/${waNum(n)}?text=${encodeURIComponent(txt)}`;
 
 export const font = x => FONTS.includes(x) ? x : 'Tajawal';
 
@@ -104,12 +130,12 @@ export function pal(d) {
   return { dk, lt, ac };
 }
 
-export function toast(t) {
+export function toast(msg) {
   document.querySelectorAll('.toast').forEach(el => el.remove());
   const d = document.createElement('div');
   d.className = 'toast';
   d.setAttribute('role', 'status');
-  d.textContent = t;
+  d.textContent = msg;
   document.body.appendChild(d);
   setTimeout(() => d.remove(), 2500);
 }
@@ -121,7 +147,7 @@ export function open_(h) {
 }
 
 export function fail(e) {
-  open_(`<h2>لم تكتمل العملية</h2><p dir="auto" class="overdue">${esc(e?.message || e)}</p>`);
+  open_(`<h2>${tr('لم تكتمل العملية', 'Opération échouée', 'Operation failed')}</h2><p dir="auto" class="overdue">${esc(e?.message || e)}</p>`);
 }
 
 export function ok(r) {
@@ -135,19 +161,21 @@ export function cycleTheme() {
   if (next === 'auto') {
     localStorage.removeItem('rawaj_theme');
     document.documentElement.removeAttribute('data-theme');
-    toast('المظهر: تلقائي حسب النظام');
+    toast(tr('المظهر: تلقائي حسب النظام', 'Thème : Automatique', 'Theme: Automatic'));
   } else {
     localStorage.setItem('rawaj_theme', next);
     document.documentElement.setAttribute('data-theme', next);
-    toast(next === 'dark' ? 'تم تفعيل الوضع الداكن' : 'تم تفعيل الوضع الفاتح');
+    toast(next === 'dark'
+      ? tr('تم تفعيل الوضع الداكن', 'Mode sombre activé', 'Dark mode enabled')
+      : tr('تم تفعيل الوضع الفاتح', 'Mode clair activé', 'Light mode enabled'));
   }
 }
 
 export const opts = (a, sel) =>
-  a.map((t, i) => `<option value="${i}" ${String(i) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  a.map((txt, i) => `<option value="${i}" ${String(i) === String(sel) ? 'selected' : ''}>${esc(txt)}</option>`).join('');
 
 export const kv = (o, sel) =>
-  Object.entries(o).map(([k, t]) => `<option value="${k}" ${k == sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  Object.entries(o).map(([k, txt]) => `<option value="${k}" ${k == sel ? 'selected' : ''}>${esc(txt)}</option>`).join('');
 
 export const SITE_URL = 'https://rawaj-app.onrender.com';
 export const DEFAULT_LIVE_API = 'https://rawaj-app.onrender.com';
@@ -178,13 +206,12 @@ export function formatChatHTML(raw) {
   let inQuote = false;
 
   const fmtInline = s => {
-    let t = esc(s);
-    t = t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-    t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
-    t = t.replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
-    // Clean up any stray unbalanced * markers emitted by AI
-    t = t.replace(/\*\*/g, '');
-    return t;
+    let txt = esc(s);
+    txt = txt.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    txt = txt.replace(/`([^`]+)`/g, '<code>$1</code>');
+    txt = txt.replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
+    txt = txt.replace(/\*\*/g, '');
+    return txt;
   };
 
   for (const line of lines) {
@@ -216,8 +243,8 @@ export function formatChatHTML(raw) {
   return out.join('');
 }
 
-export function head(t, fn, l) {
-  return `<div class="row" style="margin:6px 0 14px"><h2 style="margin:0">${t}</h2>${fn ? `<button class="p" onclick="${fn}">${l}</button>` : ''}</div>`;
+export function head(titleText, fn, l) {
+  return `<div class="row" style="margin:6px 0 14px"><h2 style="margin:0">${titleText}</h2>${fn ? `<button class="p" onclick="${fn}">${l}</button>` : ''}</div>`;
 }
 
 const EYE_SVG = '<svg class="ri" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -228,7 +255,8 @@ export function pwInput({ name = 'password', id = '', minlength = 6, required = 
   const minAttr = minlength ? ` minlength="${minlength}"` : '';
   const reqAttr = required ? ' required' : '';
   const valAttr = value ? ` value="${esc(value)}"` : '';
-  return `<div class="pw-wrap"><input name="${esc(name)}"${idAttr} type="password" dir="ltr"${minAttr} autocomplete="${esc(autocomplete)}" placeholder="${esc(placeholder)}"${valAttr}${reqAttr}><button type="button" class="pw-toggle" onclick="togglePw(this)" aria-label="إظهار كلمة السر" aria-pressed="false">${EYE_SVG}</button></div>`;
+  const showLbl = tr('إظهار كلمة السر', 'Afficher le mot de passe', 'Show password');
+  return `<div class="pw-wrap"><input name="${esc(name)}"${idAttr} type="password" dir="ltr"${minAttr} autocomplete="${esc(autocomplete)}" placeholder="${esc(placeholder)}"${valAttr}${reqAttr}><button type="button" class="pw-toggle" onclick="togglePw(this)" aria-label="${esc(showLbl)}" title="${esc(showLbl)}" aria-pressed="false">${EYE_SVG}</button></div>`;
 }
 
 export function togglePw(btn) {
@@ -238,6 +266,12 @@ export function togglePw(btn) {
   inp.type = showing ? 'password' : 'text';
   btn.innerHTML = showing ? EYE_SVG : EYE_OFF_SVG;
   btn.setAttribute('aria-pressed', showing ? 'false' : 'true');
-  btn.setAttribute('aria-label', showing ? 'إظهار كلمة السر' : 'إخفاء كلمة السر');
+  const lbl = showing
+    ? tr('إظهار كلمة السر', 'Afficher le mot de passe', 'Show password')
+    : tr('إخفاء كلمة السر', 'Masquer le mot de passe', 'Hide password');
+  btn.setAttribute('aria-label', lbl);
+  btn.setAttribute('title', lbl);
 }
+
+export { payMethodLabel, statusLabel };
 

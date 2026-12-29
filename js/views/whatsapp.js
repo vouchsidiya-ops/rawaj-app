@@ -1,20 +1,25 @@
 import { S, isPro, clientName, clientWa, get as getInv, load } from '../state.js';
-import { esc, f, day, toast, apiUrl, getApiBase, setApiBase, formatChatHTML, waNum } from '../utils.js';
+import { esc, f, day, toast, apiUrl, getApiBase, setApiBase, formatChatHTML, waNum, pwInput } from '../utils.js';
 import { LIMITS, TRIAL_MS, showUpgrade, getTrialStatus, proTrialLabel, hasProTrial, consumeProTrial, upgradeWaLink } from '../plans.js';
+import { t, tr } from '../i18n.js';
 
-const SIM_CHIPS = [
-  'السلام عليكم، ما هي خدماتكم وأسعاركم؟',
-  'أريد طلب تصوير منتجات احترافي',
-  'أرسل لي الفاتورة صورة وPDF',
-  'كيف الجو اليوم في نواكشوط؟'
-];
+function getBaseSimChips() {
+  return [
+    tr('السلام عليكم، ما هي خدماتكم وأسعاركم؟', 'Bonjour, quels sont vos produits et vos prix ?', 'Hello, what are your products and prices?'),
+    tr('أريد طلب تصوير منتجات احترافي', 'Je veux commander un pack produit', 'I want to order a product'),
+    tr('أرسل لي الفاتورة صورة وPDF', 'Envoyez-moi la facture en image et PDF', 'Send me the invoice as image and PDF'),
+    tr('كيف الجو اليوم في نواكشوط؟', 'Quel temps fait-il aujourd’hui à Nouakchott ?', 'How is the weather in Nouakchott today?')
+  ];
+}
 
-const TRAIN_CHIPS = [
-  'التوصيل متوفر داخل نواكشوط خلال ساعتين ومجاني فوق 10 آلاف أوقية',
-  'أوقات العمل يوميًا من 9 صباحًا حتى 10 مساءً',
-  'إذا سألك الزبون عن شيء خارج الموضوع أجب بلطف وذكاء ثم عرّفه بخدماتنا',
-  'نقبل الدفع عبر بنكيلي وسداد، وعند أي طلب أرسل الفاتورة فورًا'
-];
+function getTrainChips() {
+  return [
+    tr('التوصيل متوفر داخل نواكشوط خلال ساعتين ومجاني فوق 10 آلاف أوقية', 'Livraison disponible à Nouakchott en 2h, gratuite dès 10 000 MRU', 'Delivery in Nouakchott within 2 hours, free above 10,000 MRU'),
+    tr('أوقات العمل يوميًا من 9 صباحًا حتى 10 مساءً', 'Horaires d’ouverture : tous les jours de 9h à 22h', 'Open daily from 9 AM to 10 PM'),
+    tr('إذا سألك الزبون عن شيء خارج الموضوع أجب بلطف وذكاء ثم عرّفه بخدماتنا', 'Si un client pose une question hors sujet, réponds poliment puis présente nos services', 'If a customer asks something off-topic, reply politely then introduce our services'),
+    tr('نقبل الدفع عبر بنكيلي وسداد، وعند أي طلب أرسل الفاتورة فورًا', 'Nous acceptons Bankily et Sedad, envoie la facture dès qu’une commande est passée', 'We accept Bankily & Sedad, send the invoice immediately on any order')
+  ];
+}
 
 let QR_POLL = null;
 const WA_REC = { active: false, mode: null, recorder: null, stream: null, chunks: [] };
@@ -38,17 +43,17 @@ export function getWaTraining() {
   return S.WA.training;
 }
 
-function cacheTrainingLocal(tr) {
+function cacheTrainingLocal(trData) {
   S.WA.training = {
-    instructions: String(tr?.instructions || ''),
-    rules: Array.isArray(tr?.rules) ? tr.rules : [],
-    invoice_media: ['image', 'pdf', 'both', 'none'].includes(tr?.invoice_media) ? tr.invoice_media : 'image'
+    instructions: String(trData?.instructions || ''),
+    rules: Array.isArray(trData?.rules) ? trData.rules : [],
+    invoice_media: ['image', 'pdf', 'both', 'none'].includes(trData?.invoice_media) ? trData.invoice_media : 'image'
   };
   try { localStorage.setItem(trainStorageKey(), JSON.stringify(S.WA.training)); } catch (_) {}
 }
 
-async function persistWaTraining(tr) {
-  cacheTrainingLocal(tr);
+async function persistWaTraining(trData) {
+  cacheTrainingLocal(trData);
   if (S.DEMO || !S.WS) return;
   try {
     const { data: { session } } = await S.db.auth.getSession();
@@ -135,17 +140,17 @@ export async function saveApiServer(e) {
   e.preventDefault();
   const raw = (e.target.api_url?.value || '').trim();
   if (raw && !/^https?:\/\/.+/i.test(raw)) {
-    return toast('أدخل رابط خادم صالحًا يبدأ بـ https://');
+    return toast(tr('أدخل رابط خادم صالحًا يبدأ بـ https://', 'Entrez une URL serveur valide commençant par https://', 'Enter a valid server URL starting with https://'));
   }
   setApiBase(raw);
   const okLive = await checkServerHealth();
   if (okLive) {
     S.WA.qr_error = '';
-    toast('تم ربط خادم رَواج الحي بنجاح ✓ رمز QR جاهز الآن!');
+    toast(tr('تم ربط خادم رَواج الحي بنجاح ✓ رمز QR جاهز الآن!', 'Serveur Rawaj connecté ✓ Le QR code est prêt !', 'Rawaj live server connected ✓ QR code ready!'));
     if (document.getElementById('dlg')?.open) document.getElementById('dlg').close();
     await loadWhatsApp();
   } else {
-    toast(raw ? 'تعذر الوصول للخادم — تأكد من الرابط' : 'تمت العودة للخادم الافتراضي');
+    toast(raw ? tr('تعذر الوصول للخادم — تأكد من الرابط', 'Serveur inaccessible — vérifiez le lien', 'Server unreachable — check the URL') : tr('تمت العودة للخادم الافتراضي', 'Retour au serveur par défaut', 'Reverted to default server'));
   }
   window.render();
 }
@@ -158,14 +163,14 @@ export function previewQrFlow() {
   S.WA.qr_error = '';
   S.WA.qr_data_url = demoQrSvgDataUrl();
   window.render();
-  toast('معاينة تفاعلية لرمز QR');
+  toast(tr('معاينة تفاعلية لرمز QR', 'Aperçu interactif du QR code', 'Interactive QR preview'));
 }
 
 export function pendingWaDrafts() {
   return S.V.filter(v =>
     v.draft && (
-      String(v.desc || '').includes('[واتساب]') ||
-      (v.items || []).some(it => String(it.description || '').includes('[واتساب]'))
+      String(v.desc || '').includes('[واتساب]') || String(v.desc || '').includes('[WhatsApp]') ||
+      (v.items || []).some(it => String(it.description || '').includes('[واتساب]') || String(it.description || '').includes('[WhatsApp]'))
     )
   );
 }
@@ -179,8 +184,8 @@ export function pendingWaAlertHTML() {
         <div class="row-start">
           <div class="tile-3d sm"><img src="assets/ico-whatsapp.jpg" alt=""></div>
           <div>
-            <strong style="font-size:15.5px">طلبات واتساب بانتظار موافقتك (${list.length})</strong>
-            <div class="mut">راجع الطلب واعتمد الفاتورة بضغطة واحدة</div>
+            <strong style="font-size:15.5px">${tr(`طلبات واتساب بانتظار موافقتك (${list.length})`, `Commandes WhatsApp en attente (${list.length})`, `WhatsApp orders awaiting approval (${list.length})`)}</strong>
+            <div class="mut">${tr('راجع الطلب واعتمد الفاتورة بضغطة واحدة', 'Vérifiez et validez la facture en un clic', 'Review and issue the invoice in one tap')}</div>
           </div>
         </div>
       </div>
@@ -191,9 +196,9 @@ export function pendingWaAlertHTML() {
             <div class="mut">${esc(v.desc)} · <strong>${f(v.t)}</strong></div>
           </div>
           <div class="row-start">
-            <button class="sm p" onclick="issue('${v.n}')">موافقة واعتماد</button>
-            <button class="sm" onclick="show('${v.n}')">معاينة</button>
-            <button class="sm danger" onclick="delDraft('${v.n}')">رفض</button>
+            <button class="sm p" onclick="issue('${v.n}')">${tr('موافقة واعتماد', 'Valider', 'Approve')}</button>
+            <button class="sm" onclick="show('${v.n}')">${tr('معاينة', 'Voir', 'Preview')}</button>
+            <button class="sm danger" onclick="delDraft('${v.n}')">${tr('رفض', 'Refuser', 'Reject')}</button>
           </div>
         </div>
       `).join('')}
@@ -235,8 +240,8 @@ export async function loadWhatsApp() {
         if (['qr', 'connecting', 'linking'].includes(q.status)) beginQrPoll();
       }
       if (tResp && tResp.ok) {
-        const t = await tResp.json();
-        if (t?.training) cacheTrainingLocal(t.training);
+        const tRes = await tResp.json();
+        if (tRes?.training) cacheTrainingLocal(tRes.training);
       }
     } catch (_) {}
   }
@@ -267,18 +272,20 @@ async function fetchQrStart(bodyPayload) {
   try {
     return await attempt();
   } catch (_) {
-    // Render free tier cold-start retry once after short pause
     await new Promise(r => setTimeout(r, 2500));
     return await attempt();
   }
 }
 
 export async function startWaQr(force = false) {
-  if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من الإدارة');
+  if (!S.WA.admin_enabled) return toast(tr('تم إيقاف الوكيل لهذا الحساب من الإدارة', 'Agent désactivé pour ce compte par l’administration', 'Agent disabled for this account by admin'));
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
+    return showUpgrade(
+      tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+      tr('انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Votre essai gratuit est terminé sans frais. Passez à Pro pour continuer !', 'Your free trial ended with zero charges. Upgrade to Pro to continue!')
+    );
   }
-  if (!isPro()) consumeProTrial('وكيل واتساب');
+  if (!isPro()) consumeProTrial(t('nav_whatsapp'));
 
   if (S.DEMO) {
     S.WA.connection_mode = 'qr';
@@ -288,7 +295,7 @@ export async function startWaQr(force = false) {
     S.WA.qr_error = '';
     S.WA.qr_data_url = demoQrSvgDataUrl();
     window.render();
-    toast('جاهز للمسح — امسح الرمز أو اضغط «محاكاة المسح»');
+    toast(tr('جاهز للمسح — امسح الرمز أو اضغط «محاكاة المسح»', 'Prêt à scanner — scannez ou cliquez « Simuler le scan »', 'Ready to scan — scan QR or tap "Simulate scan"'));
     return;
   }
 
@@ -305,7 +312,7 @@ export async function startWaQr(force = false) {
   try {
     const resp = await fetchQrStart({ workspace_id: S.WS, force: Boolean(force) });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'تعذر إنشاء رمز QR من الخادم.');
+    if (!resp.ok) throw new Error(data.error || tr('تعذر إنشاء رمز QR من الخادم.', 'Impossible de générer le QR code.', 'Could not generate QR code.'));
     S.WA.server_online = true;
     S.WA.qr_status = data.status;
     S.WA.qr_data_url = data.qrDataUrl || null;
@@ -317,18 +324,21 @@ export async function startWaQr(force = false) {
     window.render();
   } catch (err) {
     S.WA.qr_status = 'error';
-    S.WA.qr_error = err.message || 'الخادم يستيقظ الآن، اضغط «إنشاء رمز QR» مجددًا بعد لحظات.';
+    S.WA.qr_error = err.message || tr('الخادم يستيقظ الآن، اضغط «إنشاء رمز QR» مجددًا بعد لحظات.', 'Le serveur démarre, réessayez dans quelques instants.', 'Server is waking up, try again shortly.');
     window.render();
   }
 }
 
 export async function startWaPairing(e) {
   e.preventDefault();
-  if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من الإدارة');
+  if (!S.WA.admin_enabled) return toast(tr('تم إيقاف الوكيل لهذا الحساب من الإدارة', 'Agent désactivé par l’administration', 'Agent disabled by admin'));
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
+    return showUpgrade(
+      tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+      tr('انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!')
+    );
   }
-  if (!isPro()) consumeProTrial('وكيل واتساب');
+  if (!isPro()) consumeProTrial(t('nav_whatsapp'));
   const phone = e.target.pair_phone.value.trim();
   if (!phone) return;
 
@@ -340,7 +350,7 @@ export async function startWaPairing(e) {
     S.WA.qr_pairing_code = 'RWJ4-92K8';
     S.WA.display_phone = phone;
     window.render();
-    toast(S.DEMO ? 'تم توليد كود الربط (معاينة)' : 'معاينة كود الربط');
+    toast(tr('تم توليد كود الربط (معاينة)', 'Code d’association généré (aperçu)', 'Pairing code generated (preview)'));
     return;
   }
 
@@ -352,7 +362,7 @@ export async function startWaPairing(e) {
   try {
     const resp = await fetchQrStart({ workspace_id: S.WS, pairing_phone: phone, force: true });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'تعذر توليد كود الربط من الخادم.');
+    if (!resp.ok) throw new Error(data.error || tr('تعذر توليد كود الربط من الخادم.', 'Impossible de générer le code.', 'Could not generate pairing code.'));
     S.WA.server_online = true;
     S.WA.qr_status = data.status;
     S.WA.qr_data_url = data.qrDataUrl || null;
@@ -362,7 +372,7 @@ export async function startWaPairing(e) {
     window.render();
   } catch (err) {
     S.WA.qr_status = 'error';
-    S.WA.qr_error = err.message || 'تعذر توليد كود الربط، أعد المحاولة بعد لحظات.';
+    S.WA.qr_error = err.message || tr('تعذر توليد كود الربط، أعد المحاولة بعد لحظات.', 'Échec de génération du code, réessayez.', 'Could not generate code, retry shortly.');
     window.render();
   }
 }
@@ -392,7 +402,7 @@ function beginQrPoll() {
         S.WA.shop_enabled = true;
         if (data.phone) S.WA.display_phone = data.phone;
         stopQrPoll();
-        toast('تم ربط واتساب كجهاز مصاحب بنجاح ✓');
+        toast(tr('تم ربط واتساب كجهاز مصاحب بنجاح ✓', 'WhatsApp connecté avec succès ✓', 'WhatsApp linked successfully ✓'));
       } else if (data.status === 'error' || data.status === 'idle') {
         stopQrPoll();
       }
@@ -404,9 +414,12 @@ function beginQrPoll() {
 export function demoCompleteQr() {
   if (!S.DEMO && S.WA.server_online) return;
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
+    return showUpgrade(
+      tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+      tr('انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!')
+    );
   }
-  if (!isPro()) consumeProTrial('وكيل واتساب');
+  if (!isPro()) consumeProTrial(t('nav_whatsapp'));
   S.WA.qr_status = 'connected';
   S.WA.qr_connected = true;
   S.WA.qr_data_url = null;
@@ -414,7 +427,7 @@ export function demoCompleteQr() {
   S.WA.shop_enabled = true;
   S.WA.display_phone = S.WA.display_phone || S.BZ.phone || '22227690914';
   window.render();
-  toast(S.DEMO ? 'تم ربط واتساب كجهاز مصاحب بنجاح ✓' : 'تمت معاينة الربط بنجاح ✓');
+  toast(tr('تم ربط واتساب بنجاح ✓', 'WhatsApp connecté avec succès ✓', 'WhatsApp connected ✓'));
 }
 
 export async function disconnectWaQr() {
@@ -426,7 +439,7 @@ export async function disconnectWaQr() {
     S.WA.qr_pairing_code = null;
     S.WA.shop_enabled = false;
     window.render();
-    toast('تم فصل الجهاز المصاحب');
+    toast(tr('تم فصل الجهاز المصاحب', 'Appareil déconnecté', 'Device disconnected'));
     return;
   }
   try {
@@ -445,9 +458,9 @@ export async function disconnectWaQr() {
     S.WA.qr_pairing_code = null;
     S.WA.shop_enabled = false;
     window.render();
-    toast('تم فصل الجهاز المصاحب بنجاح');
+    toast(tr('تم فصل الجهاز المصاحب بنجاح', 'Appareil déconnecté ✓', 'Device disconnected ✓'));
   } catch (err) {
-    toast(err.message || 'تعذر فصل الجهاز');
+    toast(err.message || tr('تعذر فصل الجهاز', 'Impossible de déconnecter', 'Failed to disconnect'));
   }
 }
 
@@ -460,29 +473,29 @@ export function whatsappView() {
     return `
       <section class="app-hero" style="margin-bottom:14px">
         <div>
-          <span class="pro-pill lg">انتهت التجربة المجانية (14 يوماً)</span>
-          <h2 style="margin-top:8px">انتهت التجربة تلقائيًا بدون أي خصم</h2>
-          <p>انتهت مدة تجربتك المجانية (<strong>14 يوماً</strong>) تلقائيًا دون خصم أي مبلغ. اشترك في <strong>Pro</strong> داخل التطبيق ببانكيلي أو سداد أو مصرفي لربط دائم وحصة <strong>100 رسالة شهريًا</strong>!</p>
+          <span class="pro-pill lg">${tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended')}</span>
+          <h2 style="margin-top:8px">${tr('انتهت التجربة تلقائيًا بدون أي خصم', 'Essai terminé automatiquement sans frais', 'Trial ended automatically with zero charges')}</h2>
+          <p>${tr('انتهت فترة الشهر المجاني تلقائيًا دون خصم أي مبلغ. اشترك في <strong>Pro</strong> داخل التطبيق ببانكيلي أو سداد أو مصرفي لربط دائم وحصة <strong>100 رسالة شهريًا</strong>!', 'Votre mois gratuit est terminé sans aucun prélèvement. Passez à <strong>Pro</strong> pour une connexion permanente et <strong>100 messages/mois</strong> !', 'Your free month ended with zero charges. Upgrade to <strong>Pro</strong> for permanent connection and <strong>100 messages/month</strong>!')}</p>
           <div class="row-start">
-            <button type="button" class="acc" onclick="proSubscribeModal('monthly')">اشترك وادفع داخل التطبيق</button>
-            ${S.DEMO ? '<button type="button" class="sm" style="background:#144B59;color:#fff;border-color:#266373" onclick="toggleDemoPlan(\'pro\')">تفعيل PRO في المعاينة</button>' : ''}
+            <button type="button" class="acc" onclick="proSubscribeModal('monthly')">${t('pay_in_app_btn')}</button>
+            ${S.DEMO ? `<button type="button" class="sm" style="background:#144B59;color:#fff;border-color:#266373" onclick="toggleDemoPlan('pro')">${tr('تفعيل PRO في المعاينة', 'Activer PRO (démo)', 'Enable PRO (demo)')}</button>` : ''}
           </div>
         </div>
         <div class="hero-art-stage" style="display:flex;justify-content:center">
           <div class="tile-3d" style="width:136px;height:136px;border-radius:32px;padding:10px">
-            <img src="assets/ico-whatsapp.jpg" alt="وكيل واتساب">
+            <img src="assets/ico-whatsapp.jpg" alt="${esc(t('nav_whatsapp'))}">
           </div>
         </div>
       </section>
 
       <div class="grid">
         <div class="card">
-          <strong>يسمع الفويس أوفر ويرد بذكاء</strong>
-          <p class="mut" style="margin:6px 0 0">يفهم رسائل العملاء الصوتية وتدرّبه أنت أيضًا بصوتك بدون أي قوالب.</p>
+          <strong>${tr('يسمع الفويس أوفر ويرد بذكاء', 'Écoute les notes vocales & répond', 'Listens to voice notes & replies')}</strong>
+          <p class="mut" style="margin:6px 0 0">${tr('يفهم رسائل العملاء الصوتية وتدرّبه أنت أيضًا بصوتك بدون أي قوالب.', 'Comprend les vocaux clients et se forme librement avec votre voix.', 'Understands customer voice notes and learns directly from your voice.')}</p>
         </div>
         <div class="card">
-          <strong>يرسل الفواتير صورة وPDF</strong>
-          <p class="mut" style="margin:6px 0 0">يرد بأسعارك الحقيقية ويرسل الفاتورة للعميل تلقائيًا أو بموافقتك.</p>
+          <strong>${tr('يرسل الفواتير صورة وPDF', 'Envoie les factures en image & PDF', 'Sends invoices as Image & PDF')}</strong>
+          <p class="mut" style="margin:6px 0 0">${tr('يرد بأسعارك الحقيقية ويرسل الفاتورة للعميل تلقائيًا أو بموافقتك.', 'Répond avec vos vrais tarifs et envoie la facture automatiquement ou après validation.', 'Replies with your real prices and sends invoices automatically or on approval.')}</p>
         </div>
       </div>
     `;
@@ -504,12 +517,12 @@ export function whatsappView() {
   const isConnected = waCfg.qr_connected || waCfg.has_token;
 
   const statusBadge = !waCfg.admin_enabled
-    ? '<span class="tag overdue">موقوف من إدارة رَواج</span>'
+    ? `<span class="tag overdue">${tr('موقوف من إدارة رَواج', 'Désactivé par l’admin', 'Disabled by admin')}</span>`
     : isTrialMode
       ? `<span class="pro-pill">${esc(proTrialLabel())}</span>`
       : waCfg.shop_enabled && (isConnected || S.DEMO)
-        ? '<span class="tag paid">شغّال ويرد على العملاء ✓</span>'
-        : '<span class="tag draft">غير مربوط / متوقف</span>';
+        ? `<span class="tag paid">${tr('شغّال ويرد على العملاء ✓', 'Actif et répond aux clients ✓', 'Active & replying ✓')}</span>`
+        : `<span class="tag draft">${tr('غير مربوط / متوقف', 'Non connecté / Arrêté', 'Disconnected / Stopped')}</span>`;
 
   const mediaMode = training.invoice_media || 'image';
   const isRecTrain = WA_REC.active && WA_REC.mode === 'train';
@@ -518,59 +531,59 @@ export function whatsappView() {
   const connectSection = `
     <div class="card mt-2">
       <div class="row">
-        <strong>${isTrialMode ? 'جرّب Pro مجاناً 14 يوماً' : 'الاستهلاك الشهري للوكيل'}</strong>
-        <strong class="${!isTrialMode && used >= limit ? 'overdue' : 'paid'}">${isTrialMode ? esc(proTrialLabel()) : `${used} / ${limit} رسالة`}</strong>
+        <strong>${isTrialMode ? t('trial_banner_cta') : tr('الاستهلاك الشهري للوكيل', 'Quota mensuel de l’agent', 'Monthly agent usage')}</strong>
+        <strong class="${!isTrialMode && used >= limit ? 'overdue' : 'paid'}">${isTrialMode ? esc(proTrialLabel()) : `${used} / ${limit} ${tr('رسالة', 'msg', 'msg')}`}</strong>
       </div>
       <div class="bar-wrap" style="margin-bottom:4px">
         <div class="bar"><i style="width:${pct}%;${!isTrialMode && used >= limit ? 'background:var(--bad)' : ''}"></i></div>
         <span class="bar-pct">${pct}%</span>
       </div>
-      <div class="mut">${isTrialMode ? 'جرّب Pro مجاناً 14 يوماً — بدون بطاقة وبدون دفع، وتنتهي وحدها ولا تخصم أي مبلغ بعد انتهائها.' : `يتجدد الحد تلقائيًا بداية كل شهر ميلادي (${limit} رسالة/شهر).`}</div>
+      <div class="mut">${isTrialMode ? `${t('trial_banner_cta')} — ${t('trial_no_card_note')}` : tr(`يتجدد الحد تلقائيًا بداية كل شهر ميلادي (${limit} رسالة/شهر).`, `Se renouvelle automatiquement chaque mois (${limit} messages/mois).`, `Resets automatically every month (${limit} messages/month).`)}</div>
     </div>
 
     <div class="card mt-2">
-      <strong style="display:block;margin-bottom:4px">إرسال الفاتورة تلقائيًا عبر واتساب</strong>
-      <p class="mut" style="margin:0 0 8px">اختر كيف يرسل الوكيل الفاتورة للزبون عند الطلب أو عندما يطلبها:</p>
+      <strong style="display:block;margin-bottom:4px">${tr('إرسال الفاتورة تلقائيًا عبر واتساب', 'Envoi automatique des factures WhatsApp', 'Auto-send invoice via WhatsApp')}</strong>
+      <p class="mut" style="margin:0 0 8px">${tr('اختر كيف يرسل الوكيل الفاتورة للزبون عند الطلب أو عندما يطلبها:', 'Choisissez le format d’envoi de la facture au client :', 'Choose how the agent sends invoices to customers:')}</p>
       <div class="seg-tabs" id="waMediaTabs">
-        <button type="button" class="${mediaMode === 'image' ? 'on' : ''}" onclick="setWaInvoiceMedia('image')">صورة</button>
+        <button type="button" class="${mediaMode === 'image' ? 'on' : ''}" onclick="setWaInvoiceMedia('image')">${tr('صورة', 'Image', 'Image')}</button>
         <button type="button" class="${mediaMode === 'pdf' ? 'on' : ''}" onclick="setWaInvoiceMedia('pdf')">PDF</button>
-        <button type="button" class="${mediaMode === 'both' ? 'on' : ''}" onclick="setWaInvoiceMedia('both')">صورة + PDF</button>
-        <button type="button" class="${mediaMode === 'none' ? 'on' : ''}" onclick="setWaInvoiceMedia('none')">نص فقط</button>
+        <button type="button" class="${mediaMode === 'both' ? 'on' : ''}" onclick="setWaInvoiceMedia('both')">${tr('صورة + PDF', 'Image + PDF', 'Image + PDF')}</button>
+        <button type="button" class="${mediaMode === 'none' ? 'on' : ''}" onclick="setWaInvoiceMedia('none')">${tr('نص فقط', 'Texte seul', 'Text only')}</button>
       </div>
 
-      <strong style="display:block;margin:12px 0 4px">طريقة اعتماد الفاتورة</strong>
+      <strong style="display:block;margin:12px 0 4px">${tr('طريقة اعتماد الفاتورة', 'Validation des commandes', 'Invoice approval mode')}</strong>
       <div class="seg-tabs" id="waIssueTabs">
-        <button type="button" class="${!waCfg.auto_issue ? 'on' : ''}" onclick="setWaAutoIssue(false)">يسألني أولًا (مسودة)</button>
-        <button type="button" class="${waCfg.auto_issue ? 'on' : ''}" onclick="setWaAutoIssue(true)">يعتمدها فورًا</button>
+        <button type="button" class="${!waCfg.auto_issue ? 'on' : ''}" onclick="setWaAutoIssue(false)">${tr('يسألني أولًا (مسودة)', 'Brouillon d’abord', 'Draft first')}</button>
+        <button type="button" class="${waCfg.auto_issue ? 'on' : ''}" onclick="setWaAutoIssue(true)">${tr('يعتمدها فورًا', 'Auto-valider', 'Auto-issue')}</button>
       </div>
 
       <div class="row mt-2" style="padding-top:10px;border-top:1px solid var(--line)">
         <div>
-          <strong>حالة الوكيل لمتجرك</strong>
-          <div class="mut">${waCfg.shop_enabled ? 'الوكيل نشط ويرد على الرسائل النصية والفويس أوفر 🎙️' : 'الوكيل متوقف حاليًا'}</div>
+          <strong>${tr('حالة الوكيل لمتجرك', 'État de l’agent', 'Agent status')}</strong>
+          <div class="mut">${waCfg.shop_enabled ? tr('الوكيل نشط ويرد على الرسائل النصية والفويس أوفر 🎙️', 'Actif : répond aux textes et vocaux 🎙️', 'Active: replies to text and voice notes 🎙️') : tr('الوكيل متوقف حاليًا', 'Actuellement en pause', 'Currently paused')}</div>
         </div>
-        <button type="button" class="sm ${waCfg.shop_enabled ? 'danger' : 'p'}" onclick="toggleWaShop()">${waCfg.shop_enabled ? 'إيقاف الوكيل' : 'تشغيل الوكيل'}</button>
+        <button type="button" class="sm ${waCfg.shop_enabled ? 'danger' : 'p'}" onclick="toggleWaShop()">${waCfg.shop_enabled ? tr('إيقاف الوكيل', 'Mettre en pause', 'Pause agent') : tr('تشغيل الوكيل', 'Activer l’agent', 'Start agent')}</button>
       </div>
     </div>
 
     <div class="card mt-2">
       <div class="row" style="margin-bottom:6px">
-        <strong>ربط رقم واتساب محلك</strong>
-        ${!S.DEMO ? `<span class="tag ${waCfg.server_online ? 'paid' : 'unpaid'}">${waCfg.server_online ? 'متصل ✓' : 'جاهز ⚡'}</span>` : ''}
+        <strong>${tr('ربط رقم واتساب محلك', 'Connecter le WhatsApp de votre boutique', 'Connect your shop WhatsApp')}</strong>
+        ${!S.DEMO ? `<span class="tag ${waCfg.server_online ? 'paid' : 'unpaid'}">${waCfg.server_online ? tr('متصل ✓', 'En ligne ✓', 'Online ✓') : tr('جاهز ⚡', 'Prêt ⚡', 'Ready ⚡')}</span>` : ''}
       </div>
       <div class="seg-tabs" id="waConnTabs">
-        <button type="button" class="${connMode === 'qr' ? 'on' : ''}" onclick="setWaConnMode('qr')">رمز QR (سريع)</button>
-        <button type="button" class="${connMode === 'cloud_api' ? 'on' : ''}" onclick="setWaConnMode('cloud_api')">ربط ميتا الرسمي ✓</button>
+        <button type="button" class="${connMode === 'qr' ? 'on' : ''}" onclick="setWaConnMode('qr')">${tr('رمز QR (سريع)', 'QR Code (rapide)', 'QR Code (fast)')}</button>
+        <button type="button" class="${connMode === 'cloud_api' ? 'on' : ''}" onclick="setWaConnMode('cloud_api')">${tr('ربط ميتا الرسمي ✓', 'Meta Officiel ✓', 'Official Meta ✓')}</button>
       </div>
 
       ${connMode === 'qr' ? `
         <div class="qr-risk-box" role="alert">
           <div class="qr-risk-head">
             <span>⚠️</span>
-            <strong>تنبيه مهم: خطورة الحظر عند الربط برمز QR</strong>
+            <strong>${tr('تنبيه مهم: خطورة الحظر عند الربط برمز QR', 'Attention : risque de blocage via QR Code', 'Warning: Ban risk with QR Code linking')}</strong>
           </div>
-          <p>الربط عبر رمز QR غير رسمي من واتساب؛ وقد يعرّض رقمك أحيانًا للتقييد أو الحظر إذا كانت الرسائل كثيرة أو متتالية. <strong>لحماية رقم متجرك الأساسي، الأفضل لك استخدام الربط الرسمي من ميتا (Meta)</strong> لأنه معتمد وآمن 100% بدون خطر حظر.</p>
-          <button type="button" class="sm acc" onclick="setWaConnMode('cloud_api')">الانتقال للربط الرسمي من ميتا ‹</button>
+          <p>${tr('الربط عبر رمز QR غير رسمي من واتساب؛ وقد يعرّض رقمك أحيانًا للتقييد أو الحظر إذا كانت الرسائل كثيرة أو متتالية. <strong>لحماية رقم متجرك الأساسي، الأفضل لك استخدام الربط الرسمي من ميتا (Meta)</strong> لأنه معتمد وآمن 100% بدون خطر حظر.', 'La connexion par QR Code n’est pas officielle et peut exposer votre numéro à une restriction en cas de volume élevé. <strong>Pour protéger votre numéro principal, utilisez la connexion officielle Meta</strong> (100 % sûre, sans risque de blocage).', 'QR Code linking is unofficial and may expose your number to restrictions under heavy messaging. <strong>To protect your main business number, use Official Meta API</strong> (100% safe, zero ban risk).')}</p>
+          <button type="button" class="sm acc" onclick="setWaConnMode('cloud_api')">${tr('الانتقال للربط الرسمي من ميتا ‹', 'Passer à Meta Officiel ›', 'Switch to Official Meta ›')}</button>
         </div>
 
         <div class="qr-stage">
@@ -578,72 +591,72 @@ export function whatsappView() {
             <div class="qr-connected-box">
               <div class="tile-3d sm"><img src="assets/ico-whatsapp.jpg" alt=""></div>
               <div>
-                <strong class="paid" style="font-size:16px">واتساب مرتبط بنجاح ✓</strong>
-                <div class="mut">الرقم المتصل: <bdi>${esc(waCfg.display_phone || 'رقم متجرك')}</bdi> · يسمع الفويس أوفر 🎙️</div>
+                <strong class="paid" style="font-size:16px">${tr('واتساب مرتبط بنجاح ✓', 'WhatsApp connecté avec succès ✓', 'WhatsApp connected ✓')}</strong>
+                <div class="mut">${tr('الرقم المتصل', 'Numéro connecté', 'Connected number')}: <bdi>${esc(waCfg.display_phone || tr('رقم متجرك', 'Votre numéro', 'Your number'))}</bdi> · ${tr('يسمع الفويس أوفر 🎙️', 'Vocaux activés 🎙️', 'Voice notes enabled 🎙️')}</div>
               </div>
             </div>
             <div class="row-start mt-2" style="justify-content:center">
-              <button type="button" class="acc sm" onclick="setWaSubtab('train')">درّب وكيلك الآن 🧠</button>
-              <button type="button" class="danger sm" onclick="disconnectWaQr()">فصل واتساب</button>
+              <button type="button" class="acc sm" onclick="setWaSubtab('train')">${tr('درّب وكيلك الآن 🧠', 'Former l’agent 🧠', 'Train agent 🧠')}</button>
+              <button type="button" class="danger sm" onclick="disconnectWaQr()">${tr('فصل واتساب', 'Déconnecter', 'Disconnect')}</button>
             </div>
           ` : `
             ${!isLiveServer && waCfg.server_checked ? `
               <details class="extra-opts" style="margin-bottom:10px;text-align:start">
-                <summary>إعدادات متقدمة: رابط خادم رَواج</summary>
+                <summary>${tr('إعدادات متقدمة: رابط خادم رَواج', 'Avancé : URL du serveur Rawaj', 'Advanced: Rawaj server URL')}</summary>
                 <div class="server-box" style="margin-top:8px">
-                  <p class="mut" style="margin:0 0 8px">الصق رابط خادم رَواج هنا ليعمل رمز QR الحي:</p>
+                  <p class="mut" style="margin:0 0 8px">${tr('الصق رابط خادم رَواج هنا ليعمل رمز QR الحي:', 'Collez l’URL du serveur Rawaj pour activer le QR code :', 'Paste your Rawaj server URL to enable live QR:')}</p>
                   <form onsubmit="saveApiServer(event)" class="row" style="gap:6px;flex-wrap:nowrap">
                     <input name="api_url" type="url" dir="ltr" value="${esc(getApiBase())}" placeholder="https://rawaj-app.onrender.com" style="flex:1;min-width:0;min-height:40px">
-                    <button class="p sm">حفظ</button>
+                    <button class="p sm">${t('btn_save')}</button>
                   </form>
                 </div>
               </details>
             ` : ''}
 
             <ol class="qr-steps">
-              <li>افتح <strong>واتساب</strong> على هاتف محلك</li>
-              <li>اضغط <strong>⋮</strong> (أو الإعدادات) ← <strong>الأجهزة المرتبطة</strong></li>
-              <li>اضغط <strong>ربط جهاز</strong> وامسح رمز QR (أو استخدم كود الـ 8 أرقام)</li>
+              <li>${tr('افتح <strong>واتساب</strong> على هاتف محلك', 'Ouvrez <strong>WhatsApp</strong> sur le téléphone de la boutique', 'Open <strong>WhatsApp</strong> on your shop phone')}</li>
+              <li>${tr('اضغط <strong>⋮</strong> (أو الإعدادات) ← <strong>الأجهزة المرتبطة</strong>', 'Allez dans <strong>⋮</strong> (ou Réglages) → <strong>Appareils connectés</strong>', 'Tap <strong>⋮</strong> (or Settings) → <strong>Linked Devices</strong>')}</li>
+              <li>${tr('اضغط <strong>ربط جهاز</strong> وامسح رمز QR (أو استخدم كود الـ 8 أرقام)', 'Appuyez sur <strong>Connecter un appareil</strong> et scannez le QR code', 'Tap <strong>Link a Device</strong> and scan the QR code')}</li>
             </ol>
 
             ${waCfg.qr_status === 'connecting' ? `
-              <p class="mut" style="margin:14px 0">جارٍ تجهيز رمز QR من واتساب… انتظر لحظات.</p>
+              <p class="mut" style="margin:14px 0">${tr('جارٍ تجهيز رمز QR من واتساب… انتظر لحظات.', 'Génération du QR code WhatsApp… patientez.', 'Generating WhatsApp QR code… please wait.')}</p>
             ` : waCfg.qr_status === 'linking' ? `
-              <p class="paid" style="margin:14px 0;font-weight:700">تم مسح الرمز ✓ جارٍ إتمام الربط مع واتساب… انتظر بضع ثوانٍ.</p>
+              <p class="paid" style="margin:14px 0;font-weight:700">${tr('تم مسح الرمز ✓ جارٍ إتمام الربط مع واتساب… انتظر بضع ثوانٍ.', 'Code scanné ✓ Finalisation de la connexion…', 'QR scanned ✓ Finalizing WhatsApp link…')}</p>
               <div class="row-start" style="justify-content:center">
-                <button type="button" class="sm" onclick="startWaQr(true)">توليد رمز جديد</button>
+                <button type="button" class="sm" onclick="startWaQr(true)">${tr('توليد رمز جديد', 'Nouveau QR code', 'Generate new QR')}</button>
               </div>
             ` : waCfg.qr_data_url ? `
               <div class="qr-frame">
-                <img src="${waCfg.qr_data_url}" alt="رمز QR لربط واتساب">
+                <img src="${waCfg.qr_data_url}" alt="${esc(tr('رمز QR لربط واتساب', 'QR Code WhatsApp', 'WhatsApp QR Code'))}">
               </div>
-              <p class="mut" style="margin:8px 0">${isLiveServer && !S.DEMO ? 'امسح هذا الرمز الآن بكاميرا واتساب.' : 'معاينة شكل رمز QR.'}</p>
+              <p class="mut" style="margin:8px 0">${isLiveServer && !S.DEMO ? tr('امسح هذا الرمز الآن بكاميرا واتساب.', 'Scannez ce QR code maintenant avec WhatsApp.', 'Scan this code now with WhatsApp.') : tr('معاينة شكل رمز QR.', 'Aperçu du QR code.', 'QR code preview.')}</p>
               <div class="row-start" style="justify-content:center">
-                <button type="button" class="sm" onclick="startWaQr(true)">تحديث الرمز</button>
-                ${S.DEMO ? '<button type="button" class="sm acc" onclick="demoCompleteQr()">محاكاة مسح الرمز والربط ✓</button>' : ''}
+                <button type="button" class="sm" onclick="startWaQr(true)">${tr('تحديث الرمز', 'Actualiser', 'Refresh QR')}</button>
+                ${S.DEMO ? `<button type="button" class="sm acc" onclick="demoCompleteQr()">${tr('محاكاة مسح الرمز والربط ✓', 'Simuler le scan ✓', 'Simulate scan ✓')}</button>` : ''}
               </div>
             ` : waCfg.qr_pairing_code ? `
               <div class="pair-code-box">
-                <span class="mut">أدخل هذا الكود في واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف:</span>
+                <span class="mut">${tr('أدخل هذا الكود في واتساب ← الأجهزة المرتبطة ← الربط برقم الهاتف:', 'Entrez ce code dans WhatsApp → Appareils connectés → Associer avec un numéro :', 'Enter this code in WhatsApp → Linked Devices → Link with phone number:')}</span>
                 <strong dir="ltr">${esc(waCfg.qr_pairing_code)}</strong>
               </div>
               <div class="row-start mt-1" style="justify-content:center">
-                <button type="button" class="sm" onclick="startWaQr(true)">العودة لرمز QR</button>
-                ${S.DEMO ? '<button type="button" class="sm acc" onclick="demoCompleteQr()">محاكاة تأكيد الربط ✓</button>' : ''}
+                <button type="button" class="sm" onclick="startWaQr(true)">${tr('العودة لرمز QR', 'Retour au QR', 'Back to QR')}</button>
+                ${S.DEMO ? `<button type="button" class="sm acc" onclick="demoCompleteQr()">${tr('محاكاة تأكيد الربط ✓', 'Simuler la connexion ✓', 'Simulate link ✓')}</button>` : ''}
               </div>
             ` : `
-              <button type="button" class="p" style="width:100%" onclick="startWaQr(false)">إنشاء رمز QR للربط</button>
+              <button type="button" class="p" style="width:100%" onclick="startWaQr(false)">${tr('إنشاء رمز QR للربط', 'Générer le QR code', 'Generate QR Code')}</button>
             `}
 
             ${waCfg.qr_error ? `<p class="overdue mt-1" style="margin-bottom:0">${esc(waCfg.qr_error)}</p>` : ''}
 
             <details class="extra-opts mt-2" style="text-align:start">
-              <summary>تستخدم هاتفًا واحدًا؟ اربط بكود من 8 أرقام بدون كاميرا</summary>
+              <summary>${tr('تستخدم هاتفًا واحدًا؟ اربط بكود من 8 أرقام بدون كاميرا', 'Un seul téléphone ? Connectez avec un code à 8 chiffres', 'Using one phone? Link with an 8-digit code')}</summary>
               <form onsubmit="startWaPairing(event)" class="mt-1">
-                <label style="margin:0">رقم واتساب المحل (مع رمز الدولة، مثال: 22227690914)
+                <label style="margin:0">${tr('رقم واتساب المحل (مع رمز الدولة، مثال: 22227690914)', 'Numéro WhatsApp (avec indicatif, ex : 22227690914)', 'Shop WhatsApp number (with country code, e.g. 22227690914)')}
                   <input name="pair_phone" dir="ltr" inputmode="tel" required value="${esc(waCfg.display_phone || S.BZ.phone || '')}" placeholder="22227690914">
                 </label>
-                <button class="acc sm mt-1" style="width:100%">توليد كود الربط (8 أرقام)</button>
+                <button class="acc sm mt-1" style="width:100%">${tr('توليد كود الربط (8 أرقام)', 'Générer le code (8 chiffres)', 'Generate pairing code')}</button>
               </form>
             </details>
           `}
@@ -651,31 +664,31 @@ export function whatsappView() {
       ` : `
         <div class="mt-1">
           <div class="qr-safe-box">
-            <strong>🛡️ الربط الرسمي من ميتا (Meta Cloud API) — موصى به</strong>
-            <div class="mut" style="margin-top:3px">معتمد رسميًا من واتساب وميتا بدون خطر حظر رقمك، ويدعم سماع الفويس أوفر والرد التلقائي على مدار الساعة.</div>
+            <strong>🛡️ ${tr('الربط الرسمي من ميتا (Meta Cloud API) — موصى به', 'Connexion Officielle Meta Cloud API — Recommandée', 'Official Meta Cloud API — Recommended')}</strong>
+            <div class="mut" style="margin-top:3px">${tr('معتمد رسميًا من واتساب وميتا بدون خطر حظر رقمك، ويدعم سماع الفويس أوفر والرد التلقائي على مدار الساعة.', 'Officiellement approuvé par Meta sans risque de blocage, avec vocaux et réponses 24h/24.', 'Officially approved by Meta with zero ban risk, supporting voice notes and 24/7 replies.')}</div>
           </div>
           <div class="row mt-1">
-            <span class="mut">رابط الاستقبال لإعدادات ميتا:</span>
-            <span class="tag ${waCfg.has_token ? 'paid' : 'draft'}">${waCfg.has_token ? 'محفوظ 🔒' : 'غير مربوط'}</span>
+            <span class="mut">${tr('رابط الاستقبال لإعدادات ميتا:', 'URL Webhook pour Meta :', 'Webhook URL for Meta:')}</span>
+            <span class="tag ${waCfg.has_token ? 'paid' : 'draft'}">${waCfg.has_token ? tr('محفوظ 🔒', 'Enregistré 🔒', 'Saved 🔒') : tr('غير مربوط', 'Non connecté', 'Not linked')}</span>
           </div>
           <div class="row mt-1" style="background:var(--surface-2);padding:8px 10px;border-radius:12px;margin-bottom:10px">
             <code dir="ltr" style="font-size:12.5px;overflow-wrap:anywhere;flex:1">${esc(webhookUrl)}</code>
-            <button type="button" class="sm" onclick="navigator.clipboard.writeText('${esc(webhookUrl)}');toast('تم النسخ ✓')">نسخ</button>
+            <button type="button" class="sm" onclick="navigator.clipboard.writeText('${esc(webhookUrl)}');toast('${esc(tr('تم النسخ ✓', 'Copié ✓', 'Copied ✓'))}')">${tr('نسخ', 'Copier', 'Copy')}</button>
           </div>
           <form onsubmit="saveWaConfig(event)">
-            <label>معرّف رقم واتساب من ميتا (Phone Number ID)
-              <input name="phone_number_id" dir="ltr" inputmode="numeric" value="${esc(waCfg.phone_number_id || '')}" placeholder="مثال: 109876543210987">
+            <label>${tr('معرّف رقم واتساب من ميتا (Phone Number ID)', 'Phone Number ID (Meta)', 'Meta Phone Number ID')}
+              <input name="phone_number_id" dir="ltr" inputmode="numeric" value="${esc(waCfg.phone_number_id || '')}" placeholder="109876543210987">
             </label>
-            <label>رقم واتساب المحل
+            <label>${tr('رقم واتساب المحل', 'Numéro WhatsApp de la boutique', 'Shop WhatsApp number')}
               <input name="display_phone" dir="ltr" inputmode="tel" value="${esc(waCfg.display_phone || S.BZ.phone || '')}" placeholder="22227690914">
             </label>
-            <label>رمز الوصول الرسمي (Meta Access Token)
-              ${pwInput({ name: 'access_token', minlength: 0, required: false, autocomplete: 'off', placeholder: waCfg.has_token ? '•••••••• (محفوظ)' : 'الصق الرمز هنا' })}
+            <label>${tr('رمز الوصول الرسمي (Meta Access Token)', 'Jeton d’accès Meta (Access Token)', 'Meta Access Token')}
+              ${pwInput({ name: 'access_token', minlength: 0, required: false, autocomplete: 'off', placeholder: waCfg.has_token ? tr('•••••••• (محفوظ)', '•••••••• (enregistré)', '•••••••• (saved)') : tr('الصق الرمز هنا', 'Collez le jeton ici', 'Paste token here') })}
             </label>
-            <label>ترحيب المتجر (اختياري)
-              <textarea name="greeting" rows="2" maxlength="400" placeholder="مثال: نعمل يوميًا من 9 صباحًا حتى 10 مساءً">${esc(waCfg.greeting || '')}</textarea>
+            <label>${tr('ترحيب المتجر (اختياري)', 'Message d’accueil (optionnel)', 'Shop greeting (optional)')}
+              <textarea name="greeting" rows="2" maxlength="400" placeholder="${esc(tr('مثال: نعمل يوميًا من 9 صباحًا حتى 10 مساءً', 'Ex : Ouvert tous les jours de 9h à 22h', 'e.g. Open daily 9 AM – 10 PM'))}">${esc(waCfg.greeting || '')}</textarea>
             </label>
-            <button class="p mt-1" style="width:100%">حفظ الربط الرسمي</button>
+            <button class="p mt-1" style="width:100%">${tr('حفظ الربط الرسمي', 'Enregistrer la connexion officielle', 'Save Official Link')}</button>
           </form>
         </div>
       `}
@@ -686,56 +699,56 @@ export function whatsappView() {
 
   const trainSection = `
     <div class="card mt-2">
-      <strong>🧠 تحدّث مع وكيلك أو أرسل له فويس أوفر (بدون أي قوالب)</strong>
-      <p class="mut" style="margin:4px 0 10px">تكلّم معه بحرّية بالكتابة أو بالصوت 🎙️ كأنه مساعد ذكي يعمل معك — أخبره عن متجرك وأسلوبك وسيحفظ كل شيء فورًا ويجيب حتى على الأسئلة خارج الموضوع بلطف وذكاء:</p>
+      <strong>🧠 ${tr('تحدّث مع وكيلك أو أرسل له فويس أوفر (بدون أي قوالب)', 'Parlez ou envoyez un vocal à votre agent (libre)', 'Chat or send a voice note to train your agent')}</strong>
+      <p class="mut" style="margin:4px 0 10px">${tr('تكلّم معه بحرّية بالكتابة أو بالصوت 🎙️ كأنه مساعد ذكي يعمل معك — أخبره عن متجرك وأسلوبك وسيحفظ كل شيء فورًا ويجيب حتى على الأسئلة خارج الموضوع بلطف وذكاء:', 'Parlez-lui librement par écrit ou vocal 🎙️ : expliquez vos tarifs, horaires et style, il mémorise tout instantanément :', 'Talk freely via text or voice 🎙️ — tell them about your shop, prices, and style and they remember everything:')}</p>
 
       <div id="waTrainLog">
         ${trainChat.length
           ? trainChat.slice(-10).map(m => `
               <div class="msg ${m.role === 'user' ? 'me' : ''}">
-                <div style="font-size:11px;opacity:0.75;margin-bottom:2px">${m.role === 'user' ? 'أنت (صاحب المتجر)' : 'وكيلك 🤖'}</div>
+                <div style="font-size:11px;opacity:0.75;margin-bottom:2px">${m.role === 'user' ? tr('أنت (صاحب المتجر)', 'Vous (commerçant)', 'You (owner)') : tr('وكيلك 🤖', 'Votre agent 🤖', 'Your agent 🤖')}</div>
                 ${m.role === 'user' ? `<div class="msg-txt">${esc(m.content)}</div>` : formatChatHTML(m.content)}
               </div>
             `).join('')
-          : '<div class="msg">أهلًا بك! أنا وكيلك الذكي على واتساب 👋 كلّمني بحرّية أو اضغط زر المايك 🎙️ وأرسل لي فويس أوفر — اشرح لي كيف تحب أن أتعامل مع زبائنك، وماذا أقول عن التوصيل والأسعار وحتى لو سأل الزبون عن موضوع خارج المتجر!</div>'
+          : `<div class="msg">${tr('أهلًا بك! أنا وكيلك الذكي على واتساب 👋 كلّمني بحرّية أو اضغط زر المايك 🎙️ وأرسل لي فويس أوفر — اشرح لي كيف تحب أن أتعامل مع زبائنك، وماذا أقول عن التوصيل والأسعار وحتى لو سأل الزبون عن موضوع خارج المتجر!', 'Bonjour ! Je suis votre agent WhatsApp 👋 Parlez-moi librement ou envoyez un vocal 🎙️ pour m’expliquer comment répondre à vos clients (livraison, tarifs, horaires...).', 'Hi! I’m your WhatsApp Agent 👋 Chat freely or tap the mic 🎙️ to send a voice note — tell me how to answer your customers!')}</div>`
         }
-        ${waCfg.train_wait ? '<div class="msg msg-wait">جارٍ الاستماع والفهم وتحديث ذاكرة الوكيل…</div>' : ''}
+        ${waCfg.train_wait ? `<div class="msg msg-wait">${tr('جارٍ الاستماع والفهم وتحديث ذاكرة الوكيل…', 'Écoute et mise à jour de la mémoire…', 'Listening and updating agent memory…')}</div>` : ''}
       </div>
 
-      <div class="chips">${TRAIN_CHIPS.map((c, i) => `<button type="button" onclick="pickWaTrainChip(${i})">${esc(c)}</button>`).join('')}</div>
+      <div class="chips">${getTrainChips().map((c, i) => `<button type="button" onclick="pickWaTrainChip(${i})">${esc(c)}</button>`).join('')}</div>
       <form onsubmit="sendWaTrain(event)" class="mt-1">
-        <textarea id="waTrainInput" name="tmsg" rows="2" required maxlength="1000" placeholder="اكتب كلامك العادي لوكيلك أو اضغط 🎙️ لتسجيل فويس أوفر…"></textarea>
+        <textarea id="waTrainInput" name="tmsg" rows="2" required maxlength="1000" placeholder="${esc(tr('اكتب كلامك العادي لوكيلك أو اضغط 🎙️ لتسجيل فويس أوفر…', 'Écrivez librement à votre agent ou appuyez sur 🎙️ pour un vocal…', 'Type freely to your agent or tap 🎙️ for a voice note…'))}"></textarea>
         <div class="row-start mt-1" style="flex-wrap:wrap">
           <button type="button" id="waTrainMicBtn" class="mic-btn ${isRecTrain ? 'rec' : ''}" onclick="toggleWaVoiceRec('train')" ${waCfg.train_wait ? 'disabled' : ''}>
-            ${isRecTrain ? '⏹ إيقاف وإرسال الصوت' : '🎙️ سجّل فويس أوفر'}
+            ${isRecTrain ? tr('⏹ إيقاف وإرسال الصوت', '⏹ Arrêter et envoyer', '⏹ Stop & send voice') : tr('🎙️ سجّل فويس أوفر', '🎙️ Enregistrer vocal', '🎙️ Record voice')}
           </button>
-          <button class="p" ${waCfg.train_wait || isRecTrain ? 'disabled' : ''}>أرسل لوكيلك</button>
-          <button type="button" class="sm" onclick="setWaSubtab('test')">جرّب ردوده الآن ‹</button>
+          <button class="p" ${waCfg.train_wait || isRecTrain ? 'disabled' : ''}>${tr('أرسل لوكيلك', 'Envoyer', 'Send')}</button>
+          <button type="button" class="sm" onclick="setWaSubtab('test')">${tr('جرّب ردوده الآن ‹', 'Tester les réponses ›', 'Test replies ›')}</button>
         </div>
       </form>
     </div>
 
     <details class="card mt-2 extra-opts">
-      <summary style="font-weight:800;cursor:pointer">🗂️ عرض أو تعديل ذاكرة الوكيل المحفوظة (${savedNotesCount})</summary>
+      <summary style="font-weight:800;cursor:pointer">🗂️ ${tr('عرض أو تعديل ذاكرة الوكيل المحفوظة', 'Voir ou modifier la mémoire enregistrée', 'View or edit saved agent memory')} (${savedNotesCount})</summary>
       <div class="mt-2">
         ${training.rules.length
           ? training.rules.map((r, i) => `
               <div class="train-rule-card">
                 <div>
-                  <div><strong>الموضوع:</strong> ${esc(r.q || 'ملاحظة عامة')}</div>
-                  <div class="mut" style="margin-top:3px"><strong>ما حفظه الوكيل:</strong> ${esc(r.a)}</div>
+                  <div><strong>${tr('الموضوع:', 'Sujet :')}</strong> ${esc(r.q || tr('ملاحظة عامة', 'Note générale', 'General note'))}</div>
+                  <div class="mut" style="margin-top:3px"><strong>${tr('ما حفظه الوكيل:', 'Réponse mémorisée :')}</strong> ${esc(r.a)}</div>
                 </div>
-                <button type="button" class="sm danger" onclick="delWaRule(${i})">حذف</button>
+                <button type="button" class="sm danger" onclick="delWaRule(${i})">${t('btn_delete')}</button>
               </div>
             `).join('')
-          : '<p class="mut" style="margin:4px 0">أي شيء تخبره به في المحادثة أو بالفويس أوفر سيُحفظ هنا تلقائيًا.</p>'
+          : `<p class="mut" style="margin:4px 0">${tr('أي شيء تخبره به في المحادثة أو بالفويس أوفر سيُحفظ هنا تلقائيًا.', 'Tout ce que vous dites par texte ou vocal sera mémorisé ici.', 'Anything you share via text or voice will be saved here automatically.')}</p>`
         }
 
         <form onsubmit="saveWaInstructions(event)" class="mt-2" style="padding-top:10px;border-top:1px solid var(--line)">
-          <label style="margin:0"><strong>ذاكرة الوكيل وتعليماته الحرة</strong>
-            <textarea name="instr" rows="3" maxlength="3000" placeholder="تُضاف هنا تلقائيًا كل توجيهاتك الصوتية والنصية ويمكنك تعديلها بحرية…">${esc(training.instructions || '')}</textarea>
+          <label style="margin:0"><strong>${tr('ذاكرة الوكيل وتعليماته الحرة', 'Instructions libres de l’agent', 'Freeform agent instructions')}</strong>
+            <textarea name="instr" rows="3" maxlength="3000" placeholder="${esc(tr('تُضاف هنا تلقائيًا كل توجيهاتك الصوتية والنصية ويمكنك تعديلها بحرية…', 'Vos consignes vocales et écrites apparaissent ici…', 'Your voice and text guidelines appear here…'))}">${esc(training.instructions || '')}</textarea>
           </label>
-          <button class="p sm mt-1">حفظ التعديلات</button>
+          <button class="p sm mt-1">${tr('حفظ التعديلات', 'Enregistrer', 'Save changes')}</button>
         </form>
       </div>
     </details>
@@ -743,56 +756,56 @@ export function whatsappView() {
 
   const testSection = `
     <div class="card mt-2">
-      <strong>جرّب ردود وكيلك الآن (نص أو فويس أوفر 🎙️)</strong>
-      <p class="mut" style="margin:4px 0 8px">الوكيل يسمع رسائل الزبائن الصوتية على واتساب تلقائيًا، ويرد بذكاء حتى على الأسئلة خارج الموضوع. جرّبه هنا كزبون:</p>
+      <strong>${tr('جرّب ردود وكيلك الآن (نص أو فويس أوفر 🎙️)', 'Testez votre agent maintenant (texte ou vocal 🎙️)', 'Test your agent now (text or voice 🎙️)')}</strong>
+      <p class="mut" style="margin:4px 0 8px">${tr('الوكيل يسمع رسائل الزبائن الصوتية على واتساب تلقائيًا، ويرد بذكاء حتى على الأسئلة خارج الموضوع. جرّبه هنا كزبون:', 'L’agent écoute les vocaux clients et répond intelligemment. Testez-le ici comme un client :', 'The agent understands customer voice notes and replies naturally. Test it here as a customer:')}</p>
       <div class="chips">${getSimChips().map((c, i) => `<button type="button" onclick="pickWaSimChip(${i})">${esc(c)}</button>`).join('')}</div>
       <form onsubmit="runWaSim(event)" class="mt-1">
         <div class="row" style="gap:6px;flex-wrap:nowrap">
-          <button type="button" id="waSimMicBtn" class="mic-btn icon-only ${isRecSim ? 'rec' : ''}" title="سجّل رسالة صوتية كزبون" onclick="toggleWaVoiceRec('sim')">${isRecSim ? '⏹' : '🎙️'}</button>
-          <input id="waSimInput" name="msg" required maxlength="500" placeholder="${isRecSim ? 'جارٍ التسجيل… اضغط ⏹ للإرسال' : `اكتب رسالة زبون (مثال: أريد طلب ${esc(S.P[0]?.name || 'خدمة')})`}" style="flex:1;min-width:0">
-          <button class="acc" id="waSimBtn" ${isRecSim ? 'disabled' : ''}>إرسال</button>
+          <button type="button" id="waSimMicBtn" class="mic-btn icon-only ${isRecSim ? 'rec' : ''}" title="${esc(tr('سجّل رسالة صوتية كزبون', 'Enregistrer un vocal client', 'Record customer voice note'))}" onclick="toggleWaVoiceRec('sim')">${isRecSim ? '⏹' : '🎙️'}</button>
+          <input id="waSimInput" name="msg" required maxlength="500" placeholder="${esc(isRecSim ? tr('جارٍ التسجيل… اضغط ⏹ للإرسال', 'Enregistrement… cliquez ⏹ pour envoyer', 'Recording… tap ⏹ to send') : tr(`اكتب رسالة زبون (مثال: أريد طلب ${S.P[0]?.name || 'خدمة'})`, `Écrivez un message client (ex : Je veux ${S.P[0]?.name || 'un produit'})`, `Type a customer message (e.g. I want ${S.P[0]?.name || 'a product'})`))}" style="flex:1;min-width:0">
+          <button class="acc" id="waSimBtn" ${isRecSim ? 'disabled' : ''}>${tr('إرسال', 'Envoyer', 'Send')}</button>
         </div>
       </form>
       <div id="waChatLog" class="mt-2">
         ${(waCfg.messages || []).length
           ? waCfg.messages.slice(0, 14).slice().reverse().map(m => `
               <div class="msg ${m.direction === 'in' ? 'me' : ''}">
-                <div style="font-size:11px;opacity:0.75;margin-bottom:2px">${m.direction === 'in' ? esc(m.customer_name || m.customer_phone || 'زبون') : 'وكيل واتساب 🤖'}</div>
+                <div style="font-size:11px;opacity:0.75;margin-bottom:2px">${m.direction === 'in' ? esc(m.customer_name || m.customer_phone || t('client_name_lbl')) : `${t('nav_whatsapp')} 🤖`}</div>
                 ${m.direction === 'in' ? `<div class="msg-txt">${esc(m.body)}</div>` : formatChatHTML(m.body)}
                 ${(m.png_data_url || m.pdf_data_url) ? `
                   <div class="wa-media-box">
-                    ${m.png_data_url ? `<img class="wa-media-img" src="${m.png_data_url}" alt="صورة الفاتورة">` : ''}
+                    ${m.png_data_url ? `<img class="wa-media-img" src="${m.png_data_url}" alt="${esc(tr('صورة الفاتورة', 'Image facture', 'Invoice image'))}">` : ''}
                     <div class="row-start">
-                      ${m.png_data_url ? `<a class="btn sm" download="${esc((m.pdf_name || 'invoice').replace(/\.pdf$/i, ''))}.png" href="${m.png_data_url}">تحميل الصورة</a>` : ''}
-                      ${m.pdf_data_url ? `<a class="btn sm acc" download="${esc(m.pdf_name || 'invoice.pdf')}" href="${m.pdf_data_url}">تحميل الفاتورة PDF</a>` : ''}
+                      ${m.png_data_url ? `<a class="btn sm" download="${esc((m.pdf_name || 'invoice').replace(/\.pdf$/i, ''))}.png" href="${m.png_data_url}">${tr('تحميل الصورة', 'Télécharger PNG', 'Download PNG')}</a>` : ''}
+                      ${m.pdf_data_url ? `<a class="btn sm acc" download="${esc(m.pdf_name || 'invoice.pdf')}" href="${m.pdf_data_url}">${tr('تحميل الفاتورة PDF', 'Télécharger PDF', 'Download PDF')}</a>` : ''}
                     </div>
                   </div>
                 ` : ''}
               </div>
             `).join('')
-          : '<p class="mut" style="margin:6px 0 0">ستظهر هنا محادثات وكيل واتساب (النصية والصوتية) وصور الفواتير وملفات PDF التي يرسلها.</p>'
+          : `<p class="mut" style="margin:6px 0 0">${tr('ستظهر هنا محادثات وكيل واتساب (النصية والصوتية) وصور الفواتير وملفات PDF التي يرسلها.', 'Les discussions WhatsApp (texte, vocal) et les factures PNG/PDF apparaîtront ici.', 'WhatsApp conversations (text & voice) and sent PNG/PDF invoices will appear here.')}</p>`
         }
       </div>
     </div>
 
     ${S.V.length ? `
       <div class="card mt-2">
-        <strong>🧾 أرسل فاتورة لعميلك عبر الوكيل (صورة أو PDF)</strong>
-        <p class="mut" style="margin:4px 0 8px">اختر أي فاتورة من فواتيرك وأرسلها مباشرة إلى واتساب العميل:</p>
+        <strong>🧾 ${tr('أرسل فاتورة لعميلك عبر الوكيل (صورة أو PDF)', 'Envoyer une facture via l’agent (Image ou PDF)', 'Send an invoice via Agent (Image or PDF)')}</strong>
+        <p class="mut" style="margin:4px 0 8px">${tr('اختر أي فاتورة من فواتيرك وأرسلها مباشرة إلى واتساب العميل:', 'Choisissez une facture et envoyez-la directement sur WhatsApp :', 'Pick any invoice and send it directly to the client’s WhatsApp:')}</p>
         <form onsubmit="sendSelectedInvViaAgent(event)">
-          <label>اختر الفاتورة
+          <label>${tr('اختر الفاتورة', 'Choisir la facture', 'Select invoice')}
             <select name="inv_num">
               ${S.V.slice().reverse().slice(0, 20).map(v => `<option value="${esc(v.n)}">${esc(v.n)} — ${esc(clientName(v.c))} (${f(v.t)})</option>`).join('')}
             </select>
           </label>
-          <label>الصيغة
+          <label>${tr('الصيغة', 'Format', 'Format')}
             <select name="fmt">
-              <option value="image" ${mediaMode === 'image' ? 'selected' : ''}>صورة الفاتورة (PNG)</option>
-              <option value="pdf" ${mediaMode === 'pdf' ? 'selected' : ''}>ملف PDF</option>
-              <option value="both" ${mediaMode === 'both' ? 'selected' : ''}>صورة + ملف PDF معًا</option>
+              <option value="image" ${mediaMode === 'image' ? 'selected' : ''}>${tr('صورة الفاتورة (PNG)', 'Image facture (PNG)', 'Invoice image (PNG)')}</option>
+              <option value="pdf" ${mediaMode === 'pdf' ? 'selected' : ''}>${tr('ملف PDF', 'Fichier PDF', 'PDF file')}</option>
+              <option value="both" ${mediaMode === 'both' ? 'selected' : ''}>${tr('صورة + ملف PDF معًا', 'Image + PDF', 'Image + PDF')}</option>
             </select>
           </label>
-          <button class="p mt-1" style="width:100%">إرسال الفاتورة الآن</button>
+          <button class="p mt-1" style="width:100%">${tr('إرسال الفاتورة الآن', 'Envoyer la facture', 'Send invoice now')}</button>
         </form>
       </div>
     ` : ''}
@@ -803,8 +816,8 @@ export function whatsappView() {
       <div class="row-start">
         <div class="tile-3d"><img src="assets/ico-whatsapp.jpg" alt=""></div>
         <div>
-          <h2 style="margin:0">وكيل واتساب الذكي</h2>
-          <div class="mut">يسمع الفويس أوفر 🎙️، يرد بحرّية بدون قوالب، ويرسل الفواتير صورة وPDF</div>
+          <h2 style="margin:0">${tr('وكيل واتساب الذكي', 'Agent WhatsApp IA', 'Smart WhatsApp Agent')}</h2>
+          <div class="mut">${tr('يسمع الفويس أوفر 🎙️، يرد بحرّية بدون قوالب، ويرسل الفواتير صورة وPDF', 'Écoute les vocaux 🎙️, répond naturellement et envoie les factures PNG & PDF', 'Listens to voice notes 🎙️, replies naturally, and sends PNG & PDF invoices')}</div>
         </div>
       </div>
       ${statusBadge}
@@ -813,8 +826,8 @@ export function whatsappView() {
     ${isTrialMode ? `
       <div class="trial-pill-bar mt-2">
         <div class="row" style="gap:8px">
-          <span><strong>جرّب Pro مجاناً 14 يوماً:</strong> ${esc(proTrialLabel())} — بدون بطاقة وتنتهي تلقائيًا</span>
-          <button type="button" class="sm acc" onclick="plans()">ترقية لـ PRO</button>
+          <span><strong>${t('trial_banner_cta')}:</strong> ${esc(proTrialLabel())}</span>
+          <button type="button" class="sm acc" onclick="plans()">PRO</button>
         </div>
       </div>
     ` : ''}
@@ -822,9 +835,9 @@ export function whatsappView() {
     ${pendingWaAlertHTML()}
 
     <div class="seg-tabs mt-2" id="waMainTabs">
-      <button type="button" class="${subtab === 'connect' ? 'on' : ''}" onclick="setWaSubtab('connect')">ربط واتساب</button>
-      <button type="button" class="${subtab === 'train' ? 'on' : ''}" onclick="setWaSubtab('train')">درّب وكيلك 🧠</button>
-      <button type="button" class="${subtab === 'test' ? 'on' : ''}" onclick="setWaSubtab('test')">جرّب الردود</button>
+      <button type="button" class="${subtab === 'connect' ? 'on' : ''}" onclick="setWaSubtab('connect')">${tr('ربط واتساب', 'Connexion', 'Connect')}</button>
+      <button type="button" class="${subtab === 'train' ? 'on' : ''}" onclick="setWaSubtab('train')">${tr('درّب وكيلك 🧠', 'Former 🧠', 'Train 🧠')}</button>
+      <button type="button" class="${subtab === 'test' ? 'on' : ''}" onclick="setWaSubtab('test')">${tr('جرّب الردود', 'Tester', 'Test')}</button>
     </div>
 
     ${subtab === 'train' ? trainSection : subtab === 'test' ? testSection : connectSection}
@@ -832,11 +845,12 @@ export function whatsappView() {
 }
 
 function getSimChips() {
+  const base = getBaseSimChips();
   return [
-    SIM_CHIPS[0],
-    S.P[0]?.name ? `أريد طلب ${S.P[0].name}` : SIM_CHIPS[1],
-    SIM_CHIPS[2],
-    SIM_CHIPS[3]
+    base[0],
+    S.P[0]?.name ? tr(`أريد طلب ${S.P[0].name}`, `Je veux commander ${S.P[0].name}`, `I want to order ${S.P[0].name}`) : base[1],
+    base[2],
+    base[3]
   ];
 }
 
@@ -853,7 +867,9 @@ export async function setWaAutoIssue(autoIssue) {
   S.WA.auto_issue = Boolean(autoIssue);
   if (S.DEMO) {
     window.render();
-    toast(autoIssue ? 'تم التبديل: اعتماد تلقائي فوري لفواتير واتساب' : 'تم التبديل: سيسألك الوكيل للموافقة قبل اعتماد كل فاتورة');
+    toast(autoIssue
+      ? tr('تم التبديل: اعتماد تلقائي فوري لفواتير واتساب', 'Mode activé : validation automatique des factures WhatsApp', 'Switched: auto-issue WhatsApp invoices')
+      : tr('تم التبديل: سيسألك الوكيل للموافقة قبل اعتماد كل فاتورة', 'Mode activé : l’agent demandera votre accord avant validation', 'Switched: agent asks for approval before issuing'));
     return;
   }
   try {
@@ -865,19 +881,19 @@ export async function setWaAutoIssue(autoIssue) {
     });
     if (r.error) throw r.error;
     window.render();
-    toast(autoIssue ? 'تم التفعيل: اعتماد تلقائي فوري' : 'تم التفعيل: موافقة التاجر قبل الاعتماد');
+    toast(autoIssue ? tr('تم التفعيل: اعتماد تلقائي فوري', 'Validation automatique activée ✓', 'Auto-issue enabled ✓') : tr('تم التفعيل: موافقة التاجر قبل الاعتماد', 'Approbation manuelle activée ✓', 'Manual approval enabled ✓'));
   } catch (e) {
     window.render();
-    toast(autoIssue ? 'تم التفعيل محليًا (شغّل whatsapp_agent.sql للحفظ الدائم)' : 'تم التبديل لموافقة التاجر');
+    toast(autoIssue ? tr('تم التفعيل محليًا', 'Activé localement', 'Enabled locally') : tr('تم التبديل لموافقة التاجر', 'Passé en approbation manuelle', 'Switched to manual approval'));
   }
 }
 
 export async function toggleWaShop() {
-  if (!S.WA.admin_enabled) return toast('تم إيقاف الوكيل لهذا الحساب من إدارة رَواج');
+  if (!S.WA.admin_enabled) return toast(tr('تم إيقاف الوكيل لهذا الحساب من إدارة رَواج', 'Agent désactivé par l’admin Rawaj', 'Agent disabled by Rawaj admin'));
   S.WA.shop_enabled = !S.WA.shop_enabled;
   if (S.DEMO) {
     window.render();
-    toast(S.WA.shop_enabled ? 'تم تشغيل وكيل واتساب' : 'تم إيقاف وكيل واتساب');
+    toast(S.WA.shop_enabled ? tr('تم تشغيل وكيل واتساب', 'Agent WhatsApp activé', 'WhatsApp agent enabled') : tr('تم إيقاف وكيل واتساب', 'Agent WhatsApp en pause', 'WhatsApp agent paused'));
     return;
   }
   try {
@@ -889,19 +905,22 @@ export async function toggleWaShop() {
     });
     if (r.error) throw r.error;
     window.render();
-    toast(S.WA.shop_enabled ? 'تم تشغيل وكيل واتساب' : 'تم إيقاف وكيل واتساب');
+    toast(S.WA.shop_enabled ? tr('تم تشغيل وكيل واتساب', 'Agent WhatsApp activé', 'WhatsApp agent enabled') : tr('تم إيقاف وكيل واتساب', 'Agent WhatsApp en pause', 'WhatsApp agent paused'));
   } catch (e) {
     window.render();
-    toast(S.WA.shop_enabled ? 'تم التشغيل' : 'تم الإيقاف');
+    toast(S.WA.shop_enabled ? tr('تم التشغيل', 'Activé', 'Enabled') : tr('تم الإيقاف', 'En pause', 'Paused'));
   }
 }
 
 export async function saveWaConfig(e) {
   e.preventDefault();
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
+    return showUpgrade(
+      tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+      tr('انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!')
+    );
   }
-  if (!isPro()) consumeProTrial('وكيل واتساب');
+  if (!isPro()) consumeProTrial(t('nav_whatsapp'));
   const x = Object.fromEntries(new FormData(e.target));
   if (S.DEMO) {
     S.WA.connection_mode = 'cloud_api';
@@ -911,7 +930,7 @@ export async function saveWaConfig(e) {
     S.WA.greeting = x.greeting.trim();
     S.WA.shop_enabled = true;
     window.render();
-    toast('تم حفظ إعدادات ميتا الرسمية المشفّرة (معاينة)');
+    toast(tr('تم حفظ إعدادات ميتا الرسمية المشفّرة (معاينة)', 'Configuration Meta officielle enregistrée (aperçu)', 'Official Meta settings saved (preview)'));
     return;
   }
 
@@ -934,22 +953,22 @@ export async function saveWaConfig(e) {
       })
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'تعذر حفظ إعدادات ميتا على الخادم.');
+    if (!resp.ok) throw new Error(data.error || tr('تعذر حفظ إعدادات ميتا على الخادم.', 'Échec de l’enregistrement Meta.', 'Could not save Meta settings.'));
     await loadWhatsApp();
-    toast('تم حفظ وربط رقم واتساب الرسمي من ميتا بنجاح 🔒');
+    toast(tr('تم حفظ وربط رقم واتساب الرسمي من ميتا بنجاح 🔒', 'WhatsApp officiel Meta connecté avec succès 🔒', 'Official Meta WhatsApp linked ✓ 🔒'));
   } catch (err) {
-    toast(err.message || 'تعذر الاتصال بالخادم');
+    toast(err.message || tr('تعذر الاتصال بالخادم', 'Serveur inaccessible', 'Could not reach server'));
   }
 }
 
 function matchCatalogItems(msg) {
   const norm = msg.toLowerCase();
-  const wantsOrder = /(أريد|اريد|اطلب|أطلب|احجز|أحجز|ابغى|أبغى|سجل لي|اعمل لي|بغيت|نريد)/.test(norm);
+  const wantsOrder = /(أريد|اريد|اطلب|أطلب|احجز|أحجز|ابغى|أبغى|سجل لي|اعمل لي|بغيت|نريد|veux|command|achet|want|order|buy)/i.test(norm);
   const matched = [];
   for (const s of S.P) {
     const nameL = String(s.name || '').toLowerCase();
     const tokens = nameL.split(/\s+/).filter(w => w.length >= 3);
-    const hits = tokens.filter(t => norm.includes(t)).length;
+    const hits = tokens.filter(tTok => norm.includes(tTok)).length;
     if (nameL && (norm.includes(nameL) || (tokens.length && hits >= Math.min(2, tokens.length)))) {
       const qm = msg.match(/(\d+)/);
       const qty = qm ? Math.min(99, Math.max(1, Number(qm[1]))) : 1;
@@ -969,54 +988,58 @@ function demoInvoiceSvgUrl(inv) {
     <rect width="540" height="320" rx="18" fill="#ffffff" stroke="#d8e3e7" stroke-width="2"/>
     <rect width="540" height="78" rx="18" fill="#0b3a46"/>
     <text x="515" y="38" text-anchor="end" font-family="Tajawal,sans-serif" font-size="22" font-weight="700" fill="#fff">${escX(S.BIZ)}</text>
-    <text x="515" y="62" text-anchor="end" font-family="Tajawal,sans-serif" font-size="13" fill="#cbe1e6">فاتورة عبر وكيل واتساب</text>
+    <text x="515" y="62" text-anchor="end" font-family="Tajawal,sans-serif" font-size="13" fill="#cbe1e6">${escX(tr('فاتورة عبر وكيل واتساب', 'Facture via Agent WhatsApp', 'Invoice via WhatsApp Agent'))}</text>
     <text x="26" y="48" font-family="Tajawal,sans-serif" font-size="20" font-weight="700" fill="#ffca63">${escX(inv.n)}</text>
-    <text x="515" y="122" text-anchor="end" font-family="Tajawal,sans-serif" font-size="16" font-weight="700" fill="#0b3a46">${escX(inv.desc || 'خدمة')}</text>
-    <text x="515" y="154" text-anchor="end" font-family="Tajawal,sans-serif" font-size="14" fill="#5c767e">الاستحقاق: ${escX(inv.due || day(3))}</text>
+    <text x="515" y="122" text-anchor="end" font-family="Tajawal,sans-serif" font-size="16" font-weight="700" fill="#0b3a46">${escX(inv.desc || t('product_lbl'))}</text>
+    <text x="515" y="154" text-anchor="end" font-family="Tajawal,sans-serif" font-size="14" fill="#5c767e">${escX(t('due_lbl'))}: ${escX(inv.due || day(3))}</text>
     <rect x="24" y="196" width="492" height="58" rx="14" fill="#0b3a46"/>
-    <text x="496" y="232" text-anchor="end" font-family="Tajawal,sans-serif" font-size="18" fill="#cbe1e6">الإجمالي</text>
+    <text x="496" y="232" text-anchor="end" font-family="Tajawal,sans-serif" font-size="18" fill="#cbe1e6">${escX(t('total_lbl'))}</text>
     <text x="44" y="233" font-family="Tajawal,sans-serif" font-size="22" font-weight="700" fill="#ffca63">${escX(f(inv.t))}</text>
-    <text x="270" y="294" text-anchor="middle" font-family="Tajawal,sans-serif" font-size="12" fill="#6b838a">${inv.draft ? 'مسودة بانتظار موافقة المتجر' : 'فاتورة معتمدة ✓'}</text>
+    <text x="270" y="294" text-anchor="middle" font-family="Tajawal,sans-serif" font-size="12" fill="#6b838a">${escX(inv.draft ? tr('مسودة بانتظار موافقة المتجر', 'Brouillon en attente de validation', 'Draft awaiting shop approval') : tr('فاتورة معتمدة ✓', 'Facture validée ✓', 'Issued invoice ✓'))}</text>
   </svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 function localCatalogSimulate(msg) {
-  const tr = getWaTraining();
+  const trData = getWaTraining();
   const nMsg = normAr(msg);
 
   // 1. Check merchant's trained custom rules first!
   const stem = w => w.replace(/^ال(?=[\u0621-\u064A]{3,})/, '');
   const nMsgStem = nMsg.split(/[\s،,؟?!/]+/).map(stem).join(' ');
-  for (const r of tr.rules || []) {
+  for (const r of trData.rules || []) {
     const rq = normAr(r.q);
     if (!rq) continue;
     const rqStem = rq.split(/[\s،,؟?!/]+/).map(stem).join(' ');
     const tokens = rq.split(/[\s،,؟?!/]+/).map(stem).filter(w => w.length >= 3);
-    const hit = nMsg.includes(rq) || nMsgStem.includes(rqStem) || (tokens.length && tokens.some(t => nMsgStem.includes(t)));
+    const hit = nMsg.includes(rq) || nMsgStem.includes(rqStem) || (tokens.length && tokens.some(tk => nMsgStem.includes(tk)));
     if (hit) return { reply: r.a, invoice: null, matched: [], png_data_url: null };
   }
 
-  // 2. Order status follow-up ("هل وافق؟")
-  if (/(وافق|موافق|حاله الطلب|طلبي)/.test(nMsg)) {
+  // 2. Order status follow-up
+  if (/(وافق|موافق|حاله الطلب|طلبي|statut|valid|status|order)/i.test(nMsg)) {
     const latest = S.V[S.V.length - 1];
     if (latest) {
       return {
         reply: latest.draft
-          ? `طلبك رقم **${latest.n}** ما زال بانتظار موافقة صاحب المتجر، وسنؤكده لك فورًا.`
-          : `نعم، تمت الموافقة على فاتورتك رقم **${latest.n}** بإجمالي **${f(latest.t)}** ✓`,
+          ? tr(`طلبك رقم **${latest.n}** ما زال بانتظار موافقة صاحب المتجر، وسنؤكده لك فورًا.`, `Votre commande **${latest.n}** attend la validation du commerçant.`, `Your order **${latest.n}** is awaiting shop approval.`)
+          : tr(`نعم، تمت الموافقة على فاتورتك رقم **${latest.n}** بإجمالي **${f(latest.t)}** ✓`, `Oui, votre facture **${latest.n}** de **${f(latest.t)}** est validée ✓`, `Yes, your invoice **${latest.n}** for **${f(latest.t)}** is approved ✓`),
         invoice: null,
         matched: [],
-        png_data_url: !latest.draft && tr.invoice_media !== 'none' ? demoInvoiceSvgUrl(latest) : null
+        png_data_url: !latest.draft && trData.invoice_media !== 'none' ? demoInvoiceSvgUrl(latest) : null
       };
     }
   }
 
   // 3. Explicit invoice image/PDF request
-  if (/(فاتور|pdf|بي دي اف|صوره|ايصال)/.test(nMsg) && S.V.length) {
+  if (/(فاتور|pdf|بي دي اف|صوره|ايصال|facture|invoice|receipt)/i.test(nMsg) && S.V.length) {
     const latest = S.V[S.V.length - 1];
     return {
-      reply: `تفضل فاتورتك رقم **${latest.n}** بإجمالي **${f(latest.t)}** (${latest.draft ? 'مسودة بانتظار الموافقة' : 'معتمدة ✓'}).`,
+      reply: tr(
+        `تفضل فاتورتك رقم **${latest.n}** بإجمالي **${f(latest.t)}** (${latest.draft ? 'مسودة بانتظار الموافقة' : 'معتمدة ✓'}).`,
+        `Voici votre facture **${latest.n}** d’un total de **${f(latest.t)}** (${latest.draft ? 'brouillon' : 'validée ✓'}).`,
+        `Here is your invoice **${latest.n}** totaling **${f(latest.t)}** (${latest.draft ? 'draft' : 'issued ✓'}).`
+      ),
       invoice: null,
       matched: [],
       png_data_url: demoInvoiceSvgUrl(latest)
@@ -1033,11 +1056,11 @@ function localCatalogSimulate(msg) {
       n: nextNum,
       c: 0,
       p: S.P.indexOf(matched[0].svc),
-      desc: `${matched[0].svc.name}${matched[0].qty > 1 ? ` (×${matched[0].qty})` : ''} [واتساب]`,
+      desc: `${matched[0].svc.name}${matched[0].qty > 1 ? ` (×${matched[0].qty})` : ''} [WhatsApp]`,
       items: matched.map((m, idx) => ({
         id: 'iwa-' + Date.now() + '-' + idx,
         service_id: m.svc.id,
-        description: `${m.svc.name}${m.qty > 1 ? ` (×${m.qty})` : ''} [واتساب]`,
+        description: `${m.svc.name}${m.qty > 1 ? ` (×${m.qty})` : ''} [WhatsApp]`,
         unit_price: m.svc.price * m.qty
       })),
       t: total,
@@ -1048,29 +1071,41 @@ function localCatalogSimulate(msg) {
     };
     if (S.DEMO) S.V.push(inv);
     return {
-      reply: `مرحبًا بك في **${S.BIZ}**!\nتم استلام طلبك بالأسعار المعتمدة:\n${lines}\n**الإجمالي:** ${f(total)}\n🧾 رقم الفاتورة: **${nextNum}** ${inv.draft ? '(مسودة بانتظار موافقة التاجر)' : '(معتمدة تلقائيًا ✓)'}`,
+      reply: tr(
+        `مرحبًا بك في **${S.BIZ}**!\nتم استلام طلبك بالأسعار المعتمدة:\n${lines}\n**الإجمالي:** ${f(total)}\n🧾 رقم الفاتورة: **${nextNum}** ${inv.draft ? '(مسودة بانتظار موافقة التاجر)' : '(معتمدة تلقائيًا ✓)'}`,
+        `Bienvenue chez **${S.BIZ}** !\nVotre commande a bien été enregistrée :\n${lines}\n**Total :** ${f(total)}\n🧾 Facture : **${nextNum}** ${inv.draft ? '(brouillon en attente)' : '(validée ✓)'}`,
+        `Welcome to **${S.BIZ}**!\nOrder received with our official prices:\n${lines}\n**Total:** ${f(total)}\n🧾 Invoice: **${nextNum}** ${inv.draft ? '(draft awaiting approval)' : '(auto-issued ✓)'}`
+      ),
       invoice: inv,
       matched,
-      png_data_url: tr.invoice_media !== 'none' ? demoInvoiceSvgUrl(inv) : null
+      png_data_url: trData.invoice_media !== 'none' ? demoInvoiceSvgUrl(inv) : null
     };
   }
 
   // 4. Asking about catalog / prices / services
-  if (/(خدمات|منتجات|اسعار|سعر|بكم|كم|قائمه|كتالوج|تبيع|عرض|السلام|مرحبا|هلا|اهلا)/.test(nMsg)) {
+  if (/(خدمات|منتجات|اسعار|سعر|بكم|كم|قائمه|كتالوج|تبيع|عرض|السلام|مرحبا|هلا|اهلا|bonjour|prix|tarif|produit|service|hello|price|catalog)/i.test(nMsg)) {
     const cat = S.P.length
       ? S.P.map(s => `• ${s.name}: **${f(s.price)}**`).join('\n')
-      : 'لم تُضف خدمات بعد في قسم «الخدمات والمنتجات». أضف خدماتك وسيرد بها الوكيل فورًا!';
+      : tr('لم تُضف منتجات بعد في قسم المنتجات.', 'Aucun produit ajouté pour le moment.', 'No products added yet.');
     return {
-      reply: `أهلًا بك في **${S.BIZ}**!\nخدماتنا وأسعارنا الحقيقية المعتمدة:\n${cat}\nأرسل «أريد طلب ...» وسأجهّز فاتورتك فورًا.`,
+      reply: tr(
+        `أهلًا بك في **${S.BIZ}**!\nخدماتنا وأسعارنا الحقيقية المعتمدة:\n${cat}\nأرسل «أريد طلب ...» وسأجهّز فاتورتك فورًا.`,
+        `Bienvenue chez **${S.BIZ}** !\nNos produits et tarifs officiels :\n${cat}\nÉcrivez « Je veux commander ... » pour préparer votre facture.`,
+        `Welcome to **${S.BIZ}**!\nOur real catalog & prices:\n${cat}\nReply "I want to order ..." and I’ll prepare your invoice immediately.`
+      ),
       invoice: null,
       matched: [],
       png_data_url: null
     };
   }
 
-  // 5. Polite, human off-topic response (no rigid template!)
+  // 5. Polite, human off-topic response
   return {
-    reply: `شكرًا لسؤالك الجميل! 😊 بالنسبة لـ «${msg.slice(0, 60)}»، أنا في الأساس مساعد متجر **${S.BIZ}** المختص بخدماتنا وطلباتكم، لكن يسعدني دائمًا مساعدتك. إذا احتجت معرفة أسعارنا أو طلب أي خدمة أخبرني وسأكون في خدمتك فورًا!`,
+    reply: tr(
+      `شكرًا لسؤالك الجميل! 😊 بالنسبة لـ «${msg.slice(0, 60)}»، أنا في الأساس مساعد متجر **${S.BIZ}** المختص بخدماتنا وطلباتكم، لكن يسعدني دائمًا مساعدتك. إذا احتجت معرفة أسعارنا أو طلب أي خدمة أخبرني وسأكون في خدمتك فورًا!`,
+      `Merci pour votre message ! 😊 Je suis l’assistant de **${S.BIZ}**. N’hésitez pas si vous souhaitez connaître nos tarifs ou passer une commande !`,
+      `Thanks for asking! 😊 I’m the assistant for **${S.BIZ}**. Let me know anytime if you’d like our prices or to place an order!`
+    ),
     invoice: null,
     matched: [],
     png_data_url: null
@@ -1083,9 +1118,9 @@ async function createRealSimInvoice(matched) {
   if (!clientId) {
     const cr = await S.db.from('clients').insert({
       workspace_id: S.WS,
-      name: 'زبون تجريبي (واتساب)',
+      name: tr('زبون تجريبي (واتساب)', 'Client test (WhatsApp)', 'Test Client (WhatsApp)'),
       whatsapp: waNum(S.BZ.phone || '22227690914'),
-      business: 'طلب عبر واتساب'
+      business: tr('طلب عبر واتساب', 'Commande WhatsApp', 'WhatsApp Order')
     }).select('id').single();
     if (cr.error) return null;
     clientId = cr.data.id;
@@ -1103,7 +1138,7 @@ async function createRealSimInvoice(matched) {
     workspace_id: S.WS,
     invoice_id: ir.data.id,
     service_id: m.svc.id,
-    description: `${m.svc.name}${m.qty > 1 ? ` (×${m.qty})` : ''} [واتساب]`,
+    description: `${m.svc.name}${m.qty > 1 ? ` (×${m.qty})` : ''} [WhatsApp]`,
     unit_price: Math.round(m.svc.price * m.qty * 100) / 100
   }));
   const itRes = await S.db.from('invoice_items').insert(rows);
@@ -1139,34 +1174,40 @@ export async function runWaSim(e) {
   e.preventDefault();
   const msg = e.target.msg.value.trim();
   if (!msg) return;
-  if (!S.WA.admin_enabled) return toast('الوكيل موقوف لهذا الحساب من الإدارة');
+  if (!S.WA.admin_enabled) return toast(tr('الوكيل موقوف لهذا الحساب من الإدارة', 'Agent désactivé par l’admin', 'Agent disabled by admin'));
 
   if (!isPro()) {
     if (!hasProTrial()) {
       window.render();
-      return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
+      return showUpgrade(
+        tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+        tr('انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!')
+      );
     }
   } else if ((S.WA.monthly_used || 0) >= (S.WA.monthly_limit || 100)) {
-    return toast('وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.');
+    return toast(tr('وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.', 'Limite de 100 messages atteinte ce mois-ci.', 'Reached 100 WhatsApp messages this month.'));
   }
 
   e.target.msg.value = '';
 
   if (S.DEMO) {
     const res = localCatalogSimulate(msg);
+    const custLbl = tr('زبون واتساب', 'Client WhatsApp', 'WhatsApp Customer');
     S.WA.messages = [
-      { direction: 'out', body: res.reply, png_data_url: res.png_data_url || null, customer_name: 'زبون واتساب', created_at: new Date().toISOString() },
-      { direction: 'in', body: msg, customer_name: 'زبون واتساب', created_at: new Date().toISOString() },
+      { direction: 'out', body: res.reply, png_data_url: res.png_data_url || null, customer_name: custLbl, created_at: new Date().toISOString() },
+      { direction: 'in', body: msg, customer_name: custLbl, created_at: new Date().toISOString() },
       ...(S.WA.messages || [])
     ];
     if (!isPro()) {
-      consumeProTrial('وكيل واتساب');
+      consumeProTrial(t('nav_whatsapp'));
     } else {
       S.WA.monthly_used = (S.WA.monthly_used || 0) + 1;
     }
     window.render();
     if (res.invoice) {
-      toast(res.invoice.draft ? `أُنشئت مسودة ${res.invoice.n} بانتظار موافقتك!` : `أُصدرت الفاتورة ${res.invoice.n} تلقائيًا ✓`);
+      toast(res.invoice.draft
+        ? tr(`أُنشئت مسودة ${res.invoice.n} بانتظار موافقتك!`, `Brouillon ${res.invoice.n} créé en attente !`, `Draft ${res.invoice.n} created awaiting approval!`)
+        : tr(`أُصدرت الفاتورة ${res.invoice.n} تلقائيًا ✓`, `Facture ${res.invoice.n} validée automatiquement ✓`, `Invoice ${res.invoice.n} auto-issued ✓`));
     }
     return;
   }
@@ -1174,6 +1215,7 @@ export async function runWaSim(e) {
   const btn = document.getElementById('waSimBtn');
   if (btn) btn.disabled = true;
   const histSnap = (S.WA.messages || []).slice(0, 14).slice().reverse().map(m => ({ direction: m.direction, body: m.body }));
+  const testLbl = tr('تجربة', 'Test', 'Test');
   try {
     if (hasConfiguredBackend()) {
       const resp = await postWaApi('/api/whatsapp/simulate', {
@@ -1192,16 +1234,18 @@ export async function runWaSim(e) {
             png_data_url: data.invoice_png_data_url || null,
             pdf_data_url: data.invoice_pdf_data_url || null,
             pdf_name: data.invoice_pdf_name || 'invoice.pdf',
-            customer_name: 'تجربة',
+            customer_name: testLbl,
             created_at: new Date().toISOString()
           },
-          { direction: 'in', body: msg, customer_name: 'تجربة', created_at: new Date().toISOString() },
+          { direction: 'in', body: msg, customer_name: testLbl, created_at: new Date().toISOString() },
           ...(S.WA.messages || [])
         ];
-        if (!isPro()) consumeProTrial('وكيل واتساب');
+        if (!isPro()) consumeProTrial(t('nav_whatsapp'));
         if (data.invoice) {
           await load();
-          toast(data.invoice.is_draft ? `أُنشئت مسودة ${data.invoice.number} بانتظار موافقتك` : `أُصدرت ${data.invoice.number} تلقائيًا ✓`);
+          toast(data.invoice.is_draft
+            ? tr(`أُنشئت مسودة ${data.invoice.number} بانتظار موافقتك`, `Brouillon ${data.invoice.number} en attente`, `Draft ${data.invoice.number} awaiting approval`)
+            : tr(`أُصدرت ${data.invoice.number} تلقائيًا ✓`, `Facture ${data.invoice.number} validée ✓`, `Invoice ${data.invoice.number} issued ✓`));
         } else {
           window.render();
         }
@@ -1209,12 +1253,12 @@ export async function runWaSim(e) {
       }
       if (resp.status === 403) {
         const errData = await resp.json().catch(() => ({}));
-        toast(errData.error || 'انتهت التجربة المجانية (14 يوماً)');
+        toast(errData.error || tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'));
         window.render();
         return;
       }
       const errData = await resp.json().catch(() => ({}));
-      throw new Error(errData.error || 'تعذر الرد من خادم الذكاء الاصطناعي، أعد المحاولة بعد لحظات.');
+      throw new Error(errData.error || tr('تعذر الرد من خادم الذكاء الاصطناعي، أعد المحاولة بعد لحظات.', 'Le serveur IA n’a pas répondu, réessayez.', 'AI server did not respond, please retry.'));
     }
 
     const local = localCatalogSimulate(msg);
@@ -1226,19 +1270,21 @@ export async function runWaSim(e) {
       ? local.reply.replace(/RW-\d+/, created.number)
       : local.reply;
     S.WA.messages = [
-      { direction: 'out', body: finalBody, png_data_url: local.png_data_url || null, customer_name: 'تجربة', created_at: new Date().toISOString() },
-      { direction: 'in', body: msg, customer_name: 'تجربة', created_at: new Date().toISOString() },
+      { direction: 'out', body: finalBody, png_data_url: local.png_data_url || null, customer_name: testLbl, created_at: new Date().toISOString() },
+      { direction: 'in', body: msg, customer_name: testLbl, created_at: new Date().toISOString() },
       ...(S.WA.messages || [])
     ];
-    if (!isPro()) consumeProTrial('وكيل واتساب');
+    if (!isPro()) consumeProTrial(t('nav_whatsapp'));
     if (created) {
       await load();
-      toast(created.is_draft ? `أُنشئت مسودة حقيقية ${created.number} بانتظار موافقتك ✓` : `أُصدرت الفاتورة ${created.number} تلقائيًا ✓`);
+      toast(created.is_draft
+        ? tr(`أُنشئت مسودة حقيقية ${created.number} بانتظار موافقتك ✓`, `Brouillon ${created.number} créé ✓`, `Draft ${created.number} created ✓`)
+        : tr(`أُصدرت الفاتورة ${created.number} تلقائيًا ✓`, `Facture ${created.number} validée ✓`, `Invoice ${created.number} issued ✓`));
     } else {
       window.render();
     }
   } catch (err) {
-    toast(err.message || 'تعذر تشغيل المحاكاة');
+    toast(err.message || tr('تعذر تشغيل المحاكاة', 'Échec de la simulation', 'Simulation failed'));
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -1263,7 +1309,7 @@ function blobToBase64(blob) {
       const idx = s.indexOf(',');
       resolve(idx >= 0 ? s.slice(idx + 1) : s);
     };
-    reader.onerror = () => reject(new Error('تعذر قراءة التسجيل الصوتي'));
+    reader.onerror = () => reject(new Error(tr('تعذر قراءة التسجيل الصوتي', 'Impossible de lire l’audio', 'Could not read audio')));
     reader.readAsDataURL(blob);
   });
 }
@@ -1272,31 +1318,32 @@ async function submitRecordedVoice(mode, blob, mimeType) {
   const cleanMime = String(mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
   if (S.DEMO || !hasConfiguredBackend()) {
     const demoText = mode === 'train'
-      ? 'التوصيل متوفر يوميًا داخل نواكشوط خلال ساعتين، وإذا سألك الزبون عن موضوع خارج المتجر أجب بلطف.'
-      : 'السلام عليكم، أريد معرفة أسعاركم وهل عندكم توصيل؟';
+      ? tr('التوصيل متوفر يوميًا داخل نواكشوط خلال ساعتين، وإذا سألك الزبون عن موضوع خارج المتجر أجب بلطف.', 'Livraison disponible chaque jour à Nouakchott en 2h, réponds toujours poliment.', 'Delivery daily in Nouakchott within 2 hours, always reply politely.')
+      : tr('السلام عليكم، أريد معرفة أسعاركم وهل عندكم توصيل؟', 'Bonjour, quels sont vos prix et faites-vous la livraison ?', 'Hello, what are your prices and do you deliver?');
     if (mode === 'train') {
-      const tr = getWaTraining();
-      tr.instructions = [tr.instructions, demoText].filter(Boolean).join('\n');
-      await persistWaTraining(tr);
+      const trData = getWaTraining();
+      trData.instructions = [trData.instructions, demoText].filter(Boolean).join('\n');
+      await persistWaTraining(trData);
       S.WA.train_chat = Array.isArray(S.WA.train_chat) ? S.WA.train_chat : [];
-      S.WA.train_chat.push({ role: 'user', content: `🎙️ فويس أوفر: «${demoText}»` });
-      S.WA.train_chat.push({ role: 'assistant', content: 'سمعت فويس أوفر وفهمت كل شيء ✓ حفظته في ذاكرتي وسأرد به طبيعيًا على زبائنك!' });
-      toast('سمع الوكيل الفويس أوفر وحفظ التدريب (معاينة) ✓');
+      S.WA.train_chat.push({ role: 'user', content: `🎙️ ${tr('فويس أوفر', 'Vocal', 'Voice')}: «${demoText}»` });
+      S.WA.train_chat.push({ role: 'assistant', content: tr('سمعت فويس أوفر وفهمت كل شيء ✓ حفظته في ذاكرتي وسأرد به طبيعيًا على زبائنك!', 'Vocal bien compris ✓ Mémorisé pour répondre naturellement à vos clients !', 'Voice note understood ✓ Saved to memory for customer replies!') });
+      toast(tr('سمع الوكيل الفويس أوفر وحفظ التدريب ✓', 'Vocal mémorisé ✓', 'Voice training saved ✓'));
     } else {
       const res = localCatalogSimulate(demoText);
+      const custLbl = tr('زبون واتساب', 'Client WhatsApp', 'WhatsApp Customer');
       S.WA.messages = [
-        { direction: 'out', body: res.reply, png_data_url: res.png_data_url || null, customer_name: 'زبون واتساب', created_at: new Date().toISOString() },
-        { direction: 'in', body: `🎙️ فويس أوفر: «${demoText}»`, customer_name: 'زبون واتساب', created_at: new Date().toISOString() },
+        { direction: 'out', body: res.reply, png_data_url: res.png_data_url || null, customer_name: custLbl, created_at: new Date().toISOString() },
+        { direction: 'in', body: `🎙️ ${tr('فويس أوفر', 'Vocal', 'Voice')}: «${demoText}»`, customer_name: custLbl, created_at: new Date().toISOString() },
         ...(S.WA.messages || [])
       ];
-      toast('سمع الوكيل الرسالة الصوتية وردّ عليها (معاينة) ✓');
+      toast(tr('سمع الوكيل الرسالة الصوتية وردّ عليها ✓', 'Vocal écouté et répondu ✓', 'Voice note heard & replied ✓'));
     }
     window.render();
     return;
   }
 
   const audioBase64 = await blobToBase64(blob);
-  if (!audioBase64) return toast('التسجيل فارغ، حاول التحدث لفترة أطول قليلًا.');
+  if (!audioBase64) return toast(tr('التسجيل فارغ، حاول التحدث لفترة أطول قليلًا.', 'Enregistrement vide, parlez un peu plus longtemps.', 'Recording empty, please speak slightly longer.'));
 
   if (mode === 'train') {
     S.WA.train_wait = true;
@@ -1309,22 +1356,22 @@ async function submitRecordedVoice(mode, blob, mimeType) {
         history: (S.WA.train_chat || []).slice(-10)
       });
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(data.error || 'تعذر سماع التسجيل الصوتي');
+      if (!resp.ok) throw new Error(data.error || tr('تعذر سماع التسجيل الصوتي', 'Impossible de traiter le vocal', 'Could not process voice note'));
       S.WA.server_online = true;
       if (data.training) cacheTrainingLocal(data.training);
       S.WA.train_chat = Array.isArray(S.WA.train_chat) ? S.WA.train_chat : [];
-      S.WA.train_chat.push({ role: 'user', content: `🎙️ فويس أوفر: «${data.transcript || '...'}»` });
-      S.WA.train_chat.push({ role: 'assistant', content: data.reply || 'سمعتك وحفظت ذلك ✓' });
-      if (!isPro()) consumeProTrial('وكيل واتساب');
-      toast('سمع الوكيل الفويس أوفر وحفظ توجيهاتك ✓');
+      S.WA.train_chat.push({ role: 'user', content: `🎙️ ${tr('فويس أوفر', 'Vocal', 'Voice')}: «${data.transcript || '...'}»` });
+      S.WA.train_chat.push({ role: 'assistant', content: data.reply || tr('سمعتك وحفظت ذلك ✓', 'Bien reçu et mémorisé ✓', 'Heard and saved ✓') });
+      if (!isPro()) consumeProTrial(t('nav_whatsapp'));
+      toast(tr('سمع الوكيل الفويس أوفر وحفظ توجيهاتك ✓', 'Vocal traité et mémorisé ✓', 'Voice guidelines saved ✓'));
     } catch (err) {
-      toast(err.message || 'تعذر معالجة الفويس أوفر');
+      toast(err.message || tr('تعذر معالجة الفويس أوفر', 'Échec du traitement audio', 'Voice processing failed'));
     } finally {
       S.WA.train_wait = false;
       window.render();
     }
   } else {
-    toast('جارٍ سماع الفويس أوفر وتجهيز الرد…');
+    toast(tr('جارٍ سماع الفويس أوفر وتجهيز الرد…', 'Écoute du vocal et préparation…', 'Listening to voice note…'));
     try {
       const resp = await postWaApi('/api/whatsapp/simulate-voice', {
         workspace_id: S.WS,
@@ -1332,28 +1379,30 @@ async function submitRecordedVoice(mode, blob, mimeType) {
         mime_type: cleanMime
       });
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(data.error || 'تعذر سماع التسجيل الصوتي');
+      if (!resp.ok) throw new Error(data.error || tr('تعذر سماع التسجيل الصوتي', 'Impossible de traiter le vocal', 'Could not process voice note'));
       S.WA.server_online = true;
       S.WA.messages = [
-        { direction: 'out', body: data.reply, customer_name: 'تجربة صوتية', created_at: new Date().toISOString() },
-        { direction: 'in', body: `🎙️ فويس أوفر: «${data.transcript || '...'}»`, customer_name: 'زبون (صوت)', created_at: new Date().toISOString() },
+        { direction: 'out', body: data.reply, customer_name: tr('تجربة صوتية', 'Test vocal', 'Voice test'), created_at: new Date().toISOString() },
+        { direction: 'in', body: `🎙️ ${tr('فويس أوفر', 'Vocal', 'Voice')}: «${data.transcript || '...'}»`, customer_name: tr('زبون (صوت)', 'Client (vocal)', 'Customer (voice)'), created_at: new Date().toISOString() },
         ...(S.WA.messages || [])
       ];
-      if (!isPro()) consumeProTrial('وكيل واتساب');
-      toast('سمع الوكيل الفويس أوفر وردّ عليه ✓');
+      if (!isPro()) consumeProTrial(t('nav_whatsapp'));
+      toast(tr('سمع الوكيل الفويس أوفر وردّ عليه ✓', 'Vocal répondu ✓', 'Voice note replied ✓'));
       window.render();
     } catch (err) {
-      toast(err.message || 'تعذر معالجة الفويس أوفر');
+      toast(err.message || tr('تعذر معالجة الفويس أوفر', 'Échec du traitement vocal', 'Voice processing failed'));
     }
   }
 }
 
 export async function toggleWaVoiceRec(mode = 'train') {
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
+    return showUpgrade(
+      tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+      tr('انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!')
+    );
   }
 
-  // Stop existing recording and submit
   if (WA_REC.active) {
     const rec = WA_REC.recorder;
     WA_REC.active = false;
@@ -1368,7 +1417,7 @@ export async function toggleWaVoiceRec(mode = 'train') {
     if (S.DEMO) {
       return submitRecordedVoice(mode, new Blob(), 'audio/webm');
     }
-    return toast('متصفحك لا يدعم التسجيل الصوتي المباشر، يمكنك الكتابة أو التحديث لمتصفح أحدث.');
+    return toast(tr('متصفحك لا يدعم التسجيل الصوتي المباشر، يمكنك الكتابة أو التحديث لمتصفح أحدث.', 'Votre navigateur ne supporte pas l’enregistrement vocal.', 'Your browser does not support voice recording.'));
   }
 
   try {
@@ -1385,7 +1434,7 @@ export async function toggleWaVoiceRec(mode = 'train') {
       if (ev.data && ev.data.size > 0) WA_REC.chunks.push(ev.data);
     };
     recorder.onstop = async () => {
-      try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      try { stream.getTracks().forEach(tk => tk.stop()); } catch (_) {}
       const finalMime = recorder.mimeType || preferredMime || 'audio/webm';
       const blob = new Blob(WA_REC.chunks, { type: finalMime });
       WA_REC.chunks = [];
@@ -1396,38 +1445,44 @@ export async function toggleWaVoiceRec(mode = 'train') {
       if (blob.size > 400) {
         await submitRecordedVoice(mode, blob, finalMime);
       } else {
-        toast('التسجيل قصير جدًا، اضغط المايك وتحدث بوضوح ثم اضغط إيقاف.');
+        toast(tr('التسجيل قصير جدًا، اضغط المايك وتحدث بوضوح ثم اضغط إيقاف.', 'Enregistrement trop court, parlez plus clairement.', 'Recording too short, please speak clearly.'));
         window.render();
       }
     };
 
     recorder.start();
     window.render();
-    toast('🎙️ جارٍ التسجيل الآن… تكلّم بحرية ثم اضغط ⏹ للإرسال');
+    toast(tr('🎙️ جارٍ التسجيل الآن… تكلّم بحرية ثم اضغط ⏹ للإرسال', '🎙️ Enregistrement en cours… appuyez sur ⏹ pour envoyer', '🎙️ Recording… tap ⏹ to send'));
   } catch (err) {
     WA_REC.active = false;
     WA_REC.mode = null;
     if (S.DEMO) {
       return submitRecordedVoice(mode, new Blob(), 'audio/webm');
     }
-    toast('اسمح للتطبيق باستخدام الميكروفون من إعدادات المتصفح لتسجيل فويس أوفر.');
+    toast(tr('اسمح للتطبيق باستخدام الميكروفون من إعدادات المتصفح لتسجيل فويس أوفر.', 'Autorisez l’accès au micro dans les paramètres du navigateur.', 'Allow microphone access in your browser settings.'));
   }
 }
 
 /* ---------- Interactive Agent Training Handlers ---------- */
 export async function setWaInvoiceMedia(mode) {
-  const tr = getWaTraining();
-  tr.invoice_media = mode;
-  await persistWaTraining(tr);
+  const trData = getWaTraining();
+  trData.invoice_media = mode;
+  await persistWaTraining(trData);
   window.render();
-  const labels = { image: 'صورة (PNG)', pdf: 'ملف PDF', both: 'صورة + PDF معًا', none: 'نص فقط' };
-  toast(`تم الضبط: يرسل الوكيل الفاتورة كـ ${labels[mode] || mode} ✓`);
+  const labels = {
+    image: tr('صورة (PNG)', 'Image (PNG)', 'Image (PNG)'),
+    pdf: tr('ملف PDF', 'Fichier PDF', 'PDF file'),
+    both: tr('صورة + PDF معًا', 'Image + PDF', 'Image + PDF'),
+    none: tr('نص فقط', 'Texte seul', 'Text only')
+  };
+  toast(`${tr('تم الضبط', 'Format réglé', 'Format updated')}: ${labels[mode] || mode} ✓`);
 }
 
 export function pickWaTrainChip(i) {
   const inp = document.getElementById('waTrainInput');
-  if (inp && TRAIN_CHIPS[i]) {
-    inp.value = TRAIN_CHIPS[i];
+  const chips = getTrainChips();
+  if (inp && chips[i]) {
+    inp.value = chips[i];
     inp.focus();
   }
 }
@@ -1437,16 +1492,27 @@ function localParseTraining(msg) {
   if (m && m[1] && m[2]) {
     const q = m[1].trim();
     const a = m[2].trim();
-    return { reply: `فهمت وحفظت ذلك ✓ من الآن إذا سأل الزبون عن «${q}» سأجيبه:\n«${a}»`, added_rules: [{ q, a }], append_instruction: '' };
+    return {
+      reply: tr(`فهمت وحفظت ذلك ✓ من الآن إذا سأل الزبون عن «${q}» سأجيبه:\n«${a}»`, `Compris et mémorisé ✓ Si un client demande « ${q} », je répondrai :\n« ${a} »`, `Got it ✓ If a customer asks about "${q}", I’ll reply:\n"${a}"`),
+      added_rules: [{ q, a }],
+      append_instruction: ''
+    };
   }
-  return { reply: `حفظت هذه المعلومة في ذاكرة الوكيل ✓ وسألتزم بها مع كل الزبائن:\n«${msg}»`, added_rules: [], append_instruction: msg };
+  return {
+    reply: tr(`حفظت هذه المعلومة في ذاكرة الوكيل ✓ وسألتزم بها مع كل الزبائن:\n«${msg}»`, `Information mémorisée ✓ Je l’appliquerai avec tous vos clients :\n« ${msg} »`, `Saved to agent memory ✓ I’ll follow this with all customers:\n"${msg}"`),
+    added_rules: [],
+    append_instruction: msg
+  };
 }
 
 export async function sendWaTrain(e) {
   e.preventDefault();
   if (S.WA.train_wait) return;
   if (!isPro() && !hasProTrial()) {
-    return showUpgrade('انتهت التجربة المجانية (14 يوماً)', 'انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!');
+    return showUpgrade(
+      tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+      tr('انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!')
+    );
   }
   const msg = e.target.tmsg.value.trim();
   if (!msg) return;
@@ -1459,7 +1525,7 @@ export async function sendWaTrain(e) {
   window.render();
 
   try {
-    const tr = getWaTraining();
+    const trData = getWaTraining();
     if (!S.DEMO && hasConfiguredBackend()) {
       const resp = await postWaApi('/api/whatsapp/train', {
         workspace_id: S.WS,
@@ -1470,32 +1536,32 @@ export async function sendWaTrain(e) {
         S.WA.server_online = true;
         const data = await resp.json();
         if (data.training) cacheTrainingLocal(data.training);
-        S.WA.train_chat.push({ role: 'assistant', content: data.reply || 'فهمت وحفظت ذلك ✓' });
-        if (!isPro()) consumeProTrial('وكيل واتساب');
-        toast('تفاعل الوكيل وحفظ التحديث ✓');
+        S.WA.train_chat.push({ role: 'assistant', content: data.reply || tr('فهمت وحفظت ذلك ✓', 'Compris et mémorisé ✓', 'Understood and saved ✓') });
+        if (!isPro()) consumeProTrial(t('nav_whatsapp'));
+        toast(tr('تفاعل الوكيل وحفظ التحديث ✓', 'Agent mis à jour ✓', 'Agent updated ✓'));
         return;
       }
       if (resp.status === 403) {
         const errData = await resp.json().catch(() => ({}));
-        toast(errData.error || 'انتهت التجربة المجانية (14 يوماً)');
+        toast(errData.error || tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'));
         return;
       }
       const errData = await resp.json().catch(() => ({}));
-      throw new Error(errData.error || 'تعذر الاتصال بخادم الذكاء الاصطناعي، أعد المحاولة.');
+      throw new Error(errData.error || tr('تعذر الاتصال بخادم الذكاء الاصطناعي، أعد المحاولة.', 'Serveur IA inaccessible, réessayez.', 'AI server unreachable, retry.'));
     }
     const parsed = localParseTraining(msg);
     for (const r of parsed.added_rules) {
-      tr.rules.push({ id: 'r-' + Date.now(), q: r.q, a: r.a });
+      trData.rules.push({ id: 'r-' + Date.now(), q: r.q, a: r.a });
     }
     if (parsed.append_instruction) {
-      tr.instructions = [tr.instructions, parsed.append_instruction].filter(Boolean).join('\n');
+      trData.instructions = [trData.instructions, parsed.append_instruction].filter(Boolean).join('\n');
     }
-    await persistWaTraining(tr);
-    if (!isPro()) consumeProTrial('وكيل واتساب');
+    await persistWaTraining(trData);
+    if (!isPro()) consumeProTrial(t('nav_whatsapp'));
     S.WA.train_chat.push({ role: 'assistant', content: parsed.reply });
-    toast('تعلّم الوكيل المعلومة الجديدة ✓');
+    toast(tr('تعلّم الوكيل المعلومة الجديدة ✓', 'Information enregistrée ✓', 'Agent learned new info ✓'));
   } catch (err) {
-    toast(err.message || 'تعذر حفظ التدريب');
+    toast(err.message || tr('تعذر حفظ التدريب', 'Échec de l’enregistrement', 'Failed to save training'));
   } finally {
     S.WA.train_wait = false;
     window.render();
@@ -1507,35 +1573,35 @@ export async function addWaRuleForm(e) {
   const q = e.target.rq.value.trim();
   const a = e.target.ra.value.trim();
   if (!q || !a) return;
-  const tr = getWaTraining();
-  tr.rules.push({ id: 'r-' + Date.now(), q, a });
+  const trData = getWaTraining();
+  trData.rules.push({ id: 'r-' + Date.now(), q, a });
   e.target.reset();
-  await persistWaTraining(tr);
+  await persistWaTraining(trData);
   window.render();
-  toast('تم حفظ السؤال والجواب في ذاكرة الوكيل ✓');
+  toast(tr('تم حفظ السؤال والجواب في ذاكرة الوكيل ✓', 'Règle enregistrée ✓', 'Rule saved ✓'));
 }
 
 export async function delWaRule(idx) {
-  const tr = getWaTraining();
-  tr.rules.splice(idx, 1);
-  await persistWaTraining(tr);
+  const trData = getWaTraining();
+  trData.rules.splice(idx, 1);
+  await persistWaTraining(trData);
   window.render();
-  toast('تم حذف الإجابة');
+  toast(tr('تم حذف الإجابة', 'Règle supprimée', 'Rule deleted'));
 }
 
 export async function saveWaInstructions(e) {
   e.preventDefault();
-  const tr = getWaTraining();
-  tr.instructions = e.target.instr.value.trim();
-  await persistWaTraining(tr);
+  const trData = getWaTraining();
+  trData.instructions = e.target.instr.value.trim();
+  await persistWaTraining(trData);
   window.render();
-  toast('تم حفظ التعليمات العامة للوكيل ✓');
+  toast(tr('تم حفظ التعليمات العامة للوكيل ✓', 'Instructions enregistrées ✓', 'Instructions saved ✓'));
 }
 
 /* ---------- Send Existing Invoice as PNG / PDF via Agent ---------- */
 export async function sendInvViaAgent(invNum, format = 'image') {
   const v = getInv(invNum);
-  if (!v) return toast('الفاتورة غير موجودة');
+  if (!v) return toast(tr('الفاتورة غير موجودة', 'Facture introuvable', 'Invoice not found'));
   const phone = clientWa(v.c);
   const cName = clientName(v.c);
 
@@ -1545,7 +1611,11 @@ export async function sendInvViaAgent(invNum, format = 'image') {
     S.WA.messages = [
       {
         direction: 'out',
-        body: `تم إرسال الفاتورة **${v.n}** (${format === 'pdf' ? 'ملف PDF' : format === 'both' ? 'صورة + PDF' : 'صورة'}) إلى **${cName}** ✓`,
+        body: tr(
+          `تم إرسال الفاتورة **${v.n}** (${format === 'pdf' ? 'ملف PDF' : format === 'both' ? 'صورة + PDF' : 'صورة'}) إلى **${cName}** ✓`,
+          `Facture **${v.n}** (${format === 'pdf' ? 'PDF' : format === 'both' ? 'Image + PDF' : 'Image'}) envoyée à **${cName}** ✓`,
+          `Invoice **${v.n}** (${format === 'pdf' ? 'PDF' : format === 'both' ? 'Image + PDF' : 'Image'}) sent to **${cName}** ✓`
+        ),
         png_data_url: imgUrl,
         customer_name: cName,
         created_at: new Date().toISOString()
@@ -1553,16 +1623,16 @@ export async function sendInvViaAgent(invNum, format = 'image') {
       ...(S.WA.messages || [])
     ];
     if (document.getElementById('dlg')?.open) document.getElementById('dlg').close();
-    toast(`تم تجهيز وإرسال الفاتورة ${v.n} (${format === 'pdf' ? 'PDF' : 'صورة'}) ✓`);
+    toast(tr(`تم تجهيز وإرسال الفاتورة ${v.n} ✓`, `Facture ${v.n} envoyée ✓`, `Invoice ${v.n} sent ✓`));
     if (S.tab === 8) window.render();
     return;
   }
 
-  if (!phone) return toast('لا يوجد رقم واتساب مسجّل لهذا العميل');
-  toast('جارٍ تجهيز وإرسال الفاتورة…');
+  if (!phone) return toast(tr('لا يوجد رقم واتساب مسجّل لهذا العميل', 'Aucun numéro WhatsApp pour ce client', 'No WhatsApp number for this client'));
+  toast(tr('جارٍ تجهيز وإرسال الفاتورة…', 'Préparation et envoi de la facture…', 'Preparing & sending invoice…'));
   try {
     const { data: { session } } = await S.db.auth.getSession();
-    const items = (v.items && v.items.length) ? v.items : [{ description: v.desc || 'خدمة', unit_price: v.t }];
+    const items = (v.items && v.items.length) ? v.items : [{ description: v.desc || t('product_lbl'), unit_price: v.t }];
     const resp = await fetch(apiUrl('/api/whatsapp/send-invoice'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
@@ -1581,14 +1651,14 @@ export async function sendInvViaAgent(invNum, format = 'image') {
       })
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'تعذر إرسال الفاتورة');
+    if (!resp.ok) throw new Error(data.error || tr('تعذر إرسال الفاتورة', 'Échec de l’envoi', 'Failed to send invoice'));
 
     S.WA.messages = [
       {
         direction: 'out',
         body: data.sent
-          ? `تم إرسال الفاتورة **${v.n}** مباشرة إلى واتساب **${cName}** ✓`
-          : `تم تجهيز الفاتورة **${v.n}** (اربط واتساب برمز QR للإرسال التلقائي المباشر):`,
+          ? tr(`تم إرسال الفاتورة **${v.n}** مباشرة إلى واتساب **${cName}** ✓`, `Facture **${v.n}** envoyée sur le WhatsApp de **${cName}** ✓`, `Invoice **${v.n}** sent to **${cName}** on WhatsApp ✓`)
+          : tr(`تم تجهيز الفاتورة **${v.n}** (اربط واتساب برمز QR للإرسال التلقائي المباشر):`, `Facture **${v.n}** prête (connectez WhatsApp pour l’envoi direct) :`, `Invoice **${v.n}** ready (connect WhatsApp for direct sending):`),
         png_data_url: data.png_data_url || null,
         pdf_data_url: data.pdf_data_url || null,
         pdf_name: data.pdf_name || `${v.n}.pdf`,
@@ -1597,10 +1667,10 @@ export async function sendInvViaAgent(invNum, format = 'image') {
       },
       ...(S.WA.messages || [])
     ];
-    toast(data.sent ? `أُرسلت الفاتورة ${v.n} عبر واتساب بنجاح ✓` : `جهّزت الفاتورة ${v.n} بنجاح ✓`);
+    toast(data.sent ? tr(`أُرسلت الفاتورة ${v.n} عبر واتساب بنجاح ✓`, `Facture ${v.n} envoyée via WhatsApp ✓`, `Invoice ${v.n} sent via WhatsApp ✓`) : tr(`جهّزت الفاتورة ${v.n} بنجاح ✓`, `Facture ${v.n} prête ✓`, `Invoice ${v.n} ready ✓`));
     if (S.tab === 8) window.render();
   } catch (err) {
-    toast(err.message || 'تعذر إرسال الفاتورة');
+    toast(err.message || tr('تعذر إرسال الفاتورة', 'Échec de l’envoi', 'Failed to send invoice'));
   }
 }
 

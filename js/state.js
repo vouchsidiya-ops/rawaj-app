@@ -1,12 +1,12 @@
-import { day, ok, fail, toast, PAYK, logoURL } from './utils.js';
-import { t, applyLangToShell } from './i18n.js';
+import { day, ok, fail, toast, PAYK, payKeyLabel, logoURL } from './utils.js';
+import { t, tr, applyLangToShell } from './i18n.js';
 
 export const S = {
   DEMO: false,
   ADM: false,
   BIZ: 'رواج',
   PLAN: 'basic',
-  SET: { pro_price: '1,500 أوقية / شهر', whatsapp: '22227690914', has_key: false },
+  SET: { pro_price: '1,100 أوقية / شهر', whatsapp: '22227690914', has_key: false },
   WS: null,
   db: null,
   busy: false,
@@ -73,7 +73,7 @@ export const S = {
 
 export const isPro = () => S.ADM || S.PLAN === 'pro';
 
-export const clientName = i => S.C[i]?.[0] || 'عميل محذوف';
+export const clientName = i => S.C[i]?.[0] || tr('عميل محذوف', 'Client supprimé', 'Deleted client');
 export const clientWa = i => S.C[i]?.[1] || '';
 export const clientNotes = i => S.C[i]?.[3] || '';
 
@@ -87,11 +87,11 @@ export const pst = p => (p.status === 'rented' && p.end && p.end < day(0)) ? 're
 export const get = n => S.V.find(v => v.n === n);
 export const pn = v => {
   if (v.items && v.items.length > 1) return `${v.items[0].description} (+${v.items.length - 1})`;
-  return S.P[v.p] ? S.P[v.p].name : (v.desc || v.items?.[0]?.description || 'خدمة');
+  return S.P[v.p] ? S.P[v.p].name : (v.desc || v.items?.[0]?.description || tr('خدمة', 'Service', 'Service'));
 };
 
 export const payLines = () =>
-  Object.entries(PAYK).filter(([k]) => S.BZ[k]).map(([k, l]) => `${l}: ${S.BZ[k]}`);
+  Object.keys(PAYK).filter(k => S.BZ[k]).map(k => `${payKeyLabel(k)}: ${S.BZ[k]}`);
 
 export function getGoal() {
   const k = `rawaj_goal_${S.WS || 'default'}`;
@@ -277,7 +277,7 @@ export function updateDemoBanner() {
   brand();
 }
 
-export async function run(fn, msg = 'تم الحفظ') {
+export async function run(fn, msg = null) {
   if (S.busy) return;
   S.busy = true;
   try {
@@ -285,7 +285,7 @@ export async function run(fn, msg = 'تم الحفظ') {
     const dlg = document.getElementById('dlg');
     if (dlg.open) dlg.close();
     await load();
-    toast(msg);
+    toast(msg || tr('تم الحفظ', 'Enregistré ✓', 'Saved ✓'));
   } catch (e) {
     const dlg = document.getElementById('dlg');
     if (dlg.open) dlg.close();
@@ -309,13 +309,13 @@ export async function load() {
       ['invoice_items', 'id'],
       ['payments', 'paid_at'],
       ['expenses', 'spent_on']
-    ].map(async ([t, o]) => ok(await S.db.from(t).select('*').order(o)))),
+    ].map(async ([tbl, o]) => ok(await S.db.from(tbl).select('*').order(o)))),
     (async () => ok(await S.db.from('workspaces').select('name,transfer_accounts,brand').eq('id', S.WS)))()
   ]);
 
   const wsRow = wsRows?.[0];
   S.BR = wsRow?.brand || null;
-  S.BIZ = (S.BR?.name && isPro()) ? S.BR.name : (S.ADM ? 'رَواج' : wsRow?.name || S.BIZ);
+  S.BIZ = (S.BR?.name && isPro()) ? S.BR.name : (S.ADM ? t('brand') : wsRow?.name || S.BIZ);
   S.BZ = wsRow?.transfer_accounts || {};
   const invStore = readInvStore(S.BZ);
   S.STOCK_INVS = invStore.stock_invoices;
@@ -373,54 +373,58 @@ export async function load() {
   window.render();
 }
 
-export function enterDemo(startPlan = 'pro') {
-  resetApp();
-  S.DEMO = true;
-  S.PLAN = startPlan;
-  S.WS = 'demo-ws';
-  S.BIZ = 'متجر الشنقيطي';
+function populateDemoData(startPlan) {
+  const shopName = tr('متجر الشنقيطي', 'Boutique Chinguetti', 'Chinguetti Shop');
+  const p1Name = tr('عطر عود فاخر 100مل', 'Parfum Oud 100ml', 'Luxury Oud Perfume 100ml');
+  const p2Name = tr('محفظة جلدية رجالية', 'Portefeuille en cuir', 'Leather Wallet');
+  const p3Name = tr('ساعة مكتب نحاسية أنيقة', 'Horloge de bureau', 'Brass Desk Clock');
+  const p4Name = tr('طقم هدايا فاخر (بوكس)', 'Coffret cadeau luxe', 'Luxury Gift Box');
+  const p5Name = tr('دفتر ملاحظات جلدي وقلم', 'Carnet cuir & stylo', 'Leather Notebook & Pen');
+
+  S.BIZ = shopName;
   S.BZ = {
+    ...(S.BZ || {}),
     phone: '22246123456',
-    address: 'تفرغ زينة، نواكشوط',
+    address: tr('تفرغ زينة، نواكشوط', 'Tevragh Zeina, Nouakchott', 'Tevragh Zeina, Nouakchott'),
     bankily: '46123456',
     sedad: '46123456',
     masrvi: '46123456'
   };
   S.BR = {
-    name: 'متجر الشنقيطي',
-    slogan: 'جودة وأناقة بأسعار واضحة',
+    name: shopName,
+    slogan: tr('جودة وأناقة بأسعار واضحة', 'Qualité et élégance à prix clair', 'Quality & elegance at clear prices'),
     logo_svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b3a46"/><path d="M28 68 L50 26 L72 68 Z" fill="none" stroke="#f5a623" stroke-width="8" stroke-linejoin="round"/><circle cx="50" cy="56" r="7" fill="#f7f4ee"/></svg>`,
     colors: [
-      { name: 'أزرق بترولي', hex: '#0b3a46' },
-      { name: 'ذهبي دافئ', hex: '#f5a623' },
-      { name: 'عاجي نقي', hex: '#f7f4ee' }
+      { name: tr('أزرق بترولي', 'Bleu pétrole', 'Deep Teal'), hex: '#0b3a46' },
+      { name: tr('ذهبي دافئ', 'Ambre doré', 'Warm Amber'), hex: '#f5a623' },
+      { name: tr('عاجي نقي', 'Ivoire', 'Ivory'), hex: '#f7f4ee' }
     ],
     heading_font: 'Cairo',
     body_font: 'Tajawal'
   };
   S.C = [
-    ['أحمد ولد محمد', '22245112233', 'متجر واحة العطور', 'عميل VIP - يفضل الدفع عبر بنكيلي', 'c1'],
-    ['فاطمة بنت سالم', '22236445566', 'مخبز النخيل', 'تجديد شهري كل 5 في الشهر', 'c2'],
-    ['شركة الساحل للخدمات', '22222778899', 'لوجستيك ونقل', '', 'c3'],
-    ['مريم منت الشيخ', '22241990011', 'بوتيك أناقة', '', 'c4'],
-    ['سيدي ولد عبد الله', '22248332211', 'مطعم الأصالة', 'دفع منتظم عبر سداد', 'c5']
+    [tr('أحمد ولد محمد', 'Ahmed Ould Mohamed', 'Ahmed Ould Mohamed'), '22245112233', tr('متجر واحة العطور', 'Oasis Parfums', 'Oasis Perfumes'), tr('عميل VIP - يفضل الدفع عبر Bankily', 'Client VIP - préfère Bankily', 'VIP Client - prefers Bankily'), 'c1'],
+    [tr('فاطمة بنت سالم', 'Fatima Mint Salem', 'Fatima Mint Salem'), '22236445566', tr('مخبز النخيل', 'Boulangerie Al-Nakheel', 'Al-Nakheel Bakery'), tr('تجديد شهري كل 5 في الشهر', 'Renouvellement le 5 du mois', 'Monthly renewal on the 5th'), 'c2'],
+    [tr('شركة الساحل للخدمات', 'Sahel Services SARL', 'Sahel Services Ltd'), '22222778899', tr('لوجستيك ونقل', 'Logistique & Transport', 'Logistics & Transport'), '', 'c3'],
+    [tr('مريم منت الشيخ', 'Mariem Mint Cheikh', 'Mariem Mint Cheikh'), '22241990011', tr('بوتيك أناقة', 'Boutique Élégance', 'Elegance Boutique'), '', 'c4'],
+    [tr('سيدي ولد عبد الله', 'Sidi Ould Abdallah', 'Sidi Ould Abdallah'), '22248332211', tr('مطعم الأصالة', 'Restaurant Al-Assala', 'Al-Assala Restaurant'), tr('دفع منتظم عبر Sedad', 'Paiement régulier via Sedad', 'Regular Sedad payer'), 'c5']
   ];
   S.P = [
-    { id: 'p1', name: 'عطر عود فاخر 100مل', url: '', cat: 'عطور', price: 15000, cost: 9500, qty: 18, minQty: 5, soldQty: 6, photo: 'assets/ico-services.jpg', cycle: 'campaign', status: 'available', client: '', end: '' },
-    { id: 'p2', name: 'محفظة جلدية رجالية', url: '', cat: 'إكسسوارات', price: 8000, cost: 4800, qty: 12, minQty: 4, soldQty: 5, photo: 'assets/ico-wallet.jpg', cycle: 'monthly', status: 'available', client: '', end: '' },
-    { id: 'p3', name: 'ساعة مكتب نحاسية أنيقة', url: '', cat: 'هدايا', price: 4500, cost: 2800, qty: 2, minQty: 4, soldQty: 8, photo: 'assets/ico-clock.jpg', cycle: 'weekly', status: 'available', client: '', end: '' },
-    { id: 'p4', name: 'طقم هدايا فاخر (بوكس)', url: '', cat: 'هدايا', price: 6000, cost: 3600, qty: 10, minQty: 3, soldQty: 4, photo: 'assets/ico-pro.jpg', cycle: 'campaign', status: 'available', client: '', end: '' },
-    { id: 'p5', name: 'دفتر ملاحظات جلدي وقلم', url: '', cat: 'مكتبية', price: 3500, cost: 1900, qty: 0, minQty: 3, soldQty: 9, photo: 'assets/ico-invoice.jpg', cycle: 'campaign', status: 'available', client: '', end: '' }
+    { id: 'p1', name: p1Name, url: '', cat: tr('عطور', 'Parfums', 'Perfumes'), price: 15000, cost: 9500, qty: 18, minQty: 5, soldQty: 6, photo: 'assets/ico-services.jpg', cycle: 'campaign', status: 'available', client: '', end: '' },
+    { id: 'p2', name: p2Name, url: '', cat: tr('إكسسوارات', 'Accessoires', 'Accessories'), price: 8000, cost: 4800, qty: 12, minQty: 4, soldQty: 5, photo: 'assets/ico-wallet.jpg', cycle: 'monthly', status: 'available', client: '', end: '' },
+    { id: 'p3', name: p3Name, url: '', cat: tr('هدايا', 'Cadeaux', 'Gifts'), price: 4500, cost: 2800, qty: 2, minQty: 4, soldQty: 8, photo: 'assets/ico-clock.jpg', cycle: 'weekly', status: 'available', client: '', end: '' },
+    { id: 'p4', name: p4Name, url: '', cat: tr('هدايا', 'Cadeaux', 'Gifts'), price: 6000, cost: 3600, qty: 10, minQty: 3, soldQty: 4, photo: 'assets/ico-pro.jpg', cycle: 'campaign', status: 'available', client: '', end: '' },
+    { id: 'p5', name: p5Name, url: '', cat: tr('مكتبية', 'Papeterie', 'Stationery'), price: 3500, cost: 1900, qty: 0, minQty: 3, soldQty: 9, photo: 'assets/ico-invoice.jpg', cycle: 'campaign', status: 'available', client: '', end: '' }
   ];
   S.STOCK_INVS = [
     {
       number: 'STK-101',
       date: day(-5),
-      supplier: 'مؤسسة التوريد المركزية - نواكشوط',
-      notes: 'دفعة بضاعة بداية الشهر',
+      supplier: tr('مؤسسة التوريد المركزية - نواكشوط', 'Centrale Distribution - Nouakchott', 'Central Supply - Nouakchott'),
+      notes: tr('دفعة بضاعة بداية الشهر', 'Lot début de mois', 'Start-of-month stock batch'),
       items: [
-        { name: 'عطر عود فاخر 100مل', qty: 20, cost: 9500, price: 15000 },
-        { name: 'محفظة جلدية رجالية', qty: 15, cost: 4800, price: 8000 }
+        { name: p1Name, qty: 20, cost: 9500, price: 15000 },
+        { name: p2Name, qty: 15, cost: 4800, price: 8000 }
       ],
       totalCost: 262000,
       totalRetail: 420000
@@ -428,60 +432,60 @@ export function enterDemo(startPlan = 'pro') {
   ];
   S.V = [
     {
-      id: 'v1', n: 'RW-101', c: 0, p: 0, desc: 'عطر عود فاخر 100مل',
-      items: [{ id: 'i1', service_id: 'p1', description: 'عطر عود فاخر 100مل', unit_price: 15000 }],
+      id: 'v1', n: 'RW-101', c: 0, p: 0, desc: p1Name,
+      items: [{ id: 'i1', service_id: 'p1', description: p1Name, unit_price: 15000 }],
       t: 15000, due: day(-2), created_at: day(-4), draft: false,
       pay: [{ id: 'pay1', a: 15000, m: 'bankily', d: day(-1), r: 'BNK-9921' }]
     },
     {
-      id: 'v2', n: 'RW-102', c: 1, p: 1, desc: 'محفظة جلدية رجالية',
+      id: 'v2', n: 'RW-102', c: 1, p: 1, desc: p2Name,
       items: [
-        { id: 'i2', service_id: 'p2', description: 'محفظة جلدية رجالية', unit_price: 8000 },
-        { id: 'i3', service_id: 'p3', description: 'ساعة مكتب نحاسية أنيقة', unit_price: 4500 }
+        { id: 'i2', service_id: 'p2', description: p2Name, unit_price: 8000 },
+        { id: 'i3', service_id: 'p3', description: p3Name, unit_price: 4500 }
       ],
       t: 12500, due: day(-3), created_at: day(-10), draft: false,
       pay: [{ id: 'pay2', a: 6000, m: 'sedad', d: day(-5), r: 'SD-4410' }]
     },
     {
-      id: 'v3', n: 'RW-103', c: 2, p: 3, desc: 'طقم هدايا فاخر (بوكس)',
-      items: [{ id: 'i4', service_id: 'p4', description: 'طقم هدايا فاخر (بوكس)', unit_price: 6000 }],
+      id: 'v3', n: 'RW-103', c: 2, p: 3, desc: p4Name,
+      items: [{ id: 'i4', service_id: 'p4', description: p4Name, unit_price: 6000 }],
       t: 6000, due: day(4), created_at: day(-2), draft: false,
       pay: []
     },
     {
-      id: 'v4', n: 'RW-104', c: 4, p: 4, desc: 'دفتر ملاحظات جلدي وقلم',
+      id: 'v4', n: 'RW-104', c: 4, p: 4, desc: p5Name,
       items: [
-        { id: 'i5', service_id: 'p5', description: 'دفتر ملاحظات جلدي وقلم', unit_price: 3500 },
-        { id: 'i6', service_id: 'p3', description: 'ساعة مكتب نحاسية أنيقة', unit_price: 4500 }
+        { id: 'i5', service_id: 'p5', description: p5Name, unit_price: 3500 },
+        { id: 'i6', service_id: 'p3', description: p3Name, unit_price: 4500 }
       ],
       t: 8000, due: day(2), created_at: day(-1), draft: false,
       pay: [{ id: 'pay3', a: 4000, m: 'masrvi', d: day(-1), r: 'MSR-210' }]
     },
     {
-      id: 'v5', n: 'RW-105', c: 3, p: 1, desc: 'محفظة جلدية رجالية',
-      items: [{ id: 'i7', service_id: 'p2', description: 'محفظة جلدية رجالية', unit_price: 8000 }],
+      id: 'v5', n: 'RW-105', c: 3, p: 1, desc: p2Name,
+      items: [{ id: 'i7', service_id: 'p2', description: p2Name, unit_price: 8000 }],
       t: 8000, due: day(10), created_at: day(0), draft: true,
       pay: []
     }
   ];
   S.EX = [
-    { id: 'e1', title: '[إيجار] إيجار المحل الشهري', amount: 4500, spent_on: day(-8) },
-    { id: 'e2', title: '[إنترنت وفواتير] فاتورة الكهرباء والإنترنت', amount: 1200, spent_on: day(-4) },
-    { id: 'e3', title: '[مشتريات] تغليف وأكياس هدايا للمحل', amount: 1800, spent_on: day(-2) },
-    { id: 'e4', title: '[مشتريات] مستلزمات فواتير وطباعة', amount: 950, spent_on: day(-1) }
+    { id: 'e1', title: tr('[إيجار] إيجار المحل الشهري', '[Loyer] Loyer mensuel boutique', '[Rent] Monthly shop rent'), amount: 4500, spent_on: day(-8) },
+    { id: 'e2', title: tr('[إنترنت وفواتير] فاتورة الكهرباء والإنترنت', '[Factures] Électricité & Internet', '[Utilities] Electricity & Internet'), amount: 1200, spent_on: day(-4) },
+    { id: 'e3', title: tr('[مشتريات] تغليف وأكياس هدايا للمحل', '[Achats] Emballages & sacs cadeaux', '[Supplies] Gift bags & packaging'), amount: 1800, spent_on: day(-2) },
+    { id: 'e4', title: tr('[مشتريات] مستلزمات فواتير وطباعة', '[Achats] Fournitures & impression', '[Supplies] Receipt paper & printing'), amount: 950, spent_on: day(-1) }
   ];
   S.CHAT = [
-    { role: 'user', content: 'لخّص لي وضع الفواتير والديون' },
+    { role: 'user', content: tr('لخّص لي وضع الفواتير والديون', 'Résume mes factures et créances', 'Summarize my invoices and debts') },
     {
       role: 'assistant',
-      content: 'ملخص سريع لفواتير **متجر الشنقيطي**:\n• إجمالي الفواتير: **5** (تشمل فاتورة متأخرة ومسودة).\n• المتبقي للتحصيل: **16,500 أوقية**.\nاضغط «رتّب الآن» لترتيب الفواتير حسب الأولوية.',
+      content: tr(
+        `ملخص سريع لفواتير **${shopName}**:\n• إجمالي الفواتير: **5** (تشمل فاتورة متأخرة ومسودة).\n• المتبقي للتحصيل: **16,500 أوقية**.\nاضغط «رتّب الآن» لترتيب الفواتير حسب الأولوية.`,
+        `Résumé rapide pour **${shopName}** :\n• Total des factures : **5** (dont 1 en retard et 1 brouillon).\n• Reste à encaisser : **16,500 MRU**.\nCliquez pour trier les factures par priorité.`,
+        `Quick summary for **${shopName}**:\n• Total invoices: **5** (including 1 overdue and 1 draft).\n• Remaining to collect: **16,500 MRU**.\nClick below to sort invoices by priority.`
+      ),
       actions: [{ type: 'sort_invoices', by: 'status' }, { type: 'filter', status: 'overdue' }]
     }
   ];
-  if (startPlan === 'basic') {
-    localStorage.removeItem('rawaj_pro_trial_start_demo-ws');
-    localStorage.removeItem('rawaj_pro_trial_demo-ws');
-  }
   S.WA = {
     loaded: true,
     configured: true,
@@ -500,22 +504,63 @@ export function enterDemo(startPlan = 'pro') {
     admin_enabled: true,
     shop_enabled: true,
     auto_issue: false,
-    greeting: 'مرحبًا بك في متجر الشنقيطي! التوصيل والتسليم متاح داخل نواكشوط.',
+    greeting: tr(
+      `مرحبًا بك في ${shopName}! التوصيل والتسليم متاح داخل نواكشوط.`,
+      `Bienvenue chez ${shopName} ! Livraison disponible à Nouakchott.`,
+      `Welcome to ${shopName}! Delivery available across Nouakchott.`
+    ),
     trial_used: 0,
     monthly_used: startPlan === 'basic' ? 0 : 4,
     monthly_limit: 100,
     messages: [
-      { direction: 'out', body: 'أهلًا بك في متجر الشنقيطي! طقم الهدايا الفاخر سعره 6,000 أوقية. هل ترغب بتأكيد الطلب؟', customer_name: 'سيدي', created_at: new Date().toISOString() },
-      { direction: 'in', body: 'السلام عليكم، بكم طقم الهدايا الفاخر؟', customer_name: 'سيدي', created_at: new Date().toISOString() }
+      {
+        direction: 'out',
+        body: tr(
+          `أهلًا بك في ${shopName}! ${p4Name} سعره 6,000 أوقية. هل ترغب بتأكيد الطلب؟`,
+          `Bienvenue chez ${shopName} ! ${p4Name} coûte 6,000 MRU. Souhaitez-vous confirmer la commande ?`,
+          `Welcome to ${shopName}! ${p4Name} is 6,000 MRU. Would you like to confirm the order?`
+        ),
+        customer_name: 'Sidi',
+        created_at: new Date().toISOString()
+      },
+      {
+        direction: 'in',
+        body: tr(
+          `السلام عليكم، بكم ${p4Name}؟`,
+          `Bonjour, quel est le prix de ${p4Name} ?`,
+          `Hello, how much is ${p4Name}?`
+        ),
+        customer_name: 'Sidi',
+        created_at: new Date().toISOString()
+      }
     ]
   };
+}
+
+export function refreshDemoLocale() {
+  if (!S.DEMO) return;
+  populateDemoData(S.PLAN);
+}
+
+export function enterDemo(startPlan = 'pro') {
+  resetApp();
+  S.DEMO = true;
+  S.PLAN = startPlan;
+  S.WS = 'demo-ws';
+  if (startPlan === 'basic') {
+    localStorage.removeItem('rawaj_pro_trial_start_demo-ws');
+    localStorage.removeItem('rawaj_pro_trial_demo-ws');
+  }
+  populateDemoData(startPlan);
   document.getElementById('sidebar').hidden = false;
   document.getElementById('nav').hidden = false;
   document.getElementById('quickInvBtn').hidden = false;
   updateDemoBanner();
   S.tab = 0;
   window.render();
-  toast(startPlan === 'pro' ? 'مرحبًا بك في المعاينة (الباقة الاحترافية PRO)' : 'مرحبًا بك في المعاينة (الباقة الأساسية)');
+  toast(startPlan === 'pro'
+    ? tr('مرحبًا بك في المعاينة (الباقة الاحترافية PRO)', 'Bienvenue en mode démo (Pro)', 'Welcome to Demo Mode (Pro)')
+    : tr('مرحبًا بك في المعاينة (الباقة الأساسية)', 'Bienvenue en mode démo (Basic)', 'Welcome to Demo Mode (Basic)'));
 }
 
 export function exitDemo() {
