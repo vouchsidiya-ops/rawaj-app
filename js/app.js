@@ -12,7 +12,7 @@ import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './v
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
 import { more, ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
 import { quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
-import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec } from './views/whatsapp.js';
+import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, toggleWaAntiBan, clearWaOwnerAlert, openWaDirectForClient, onWaDirectClientSelect, pickWaDirectPhoto, clearWaDirectPhoto, sendWaDirect, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec } from './views/whatsapp.js';
 
 const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView, newInvoiceView];
 let AUTH_MODE = 'login';
@@ -1166,7 +1166,7 @@ Object.assign(window, {
   ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, plans, bizForm, saveBiz,
   settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
   quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal,
-  saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec
+  saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, toggleWaAntiBan, clearWaOwnerAlert, openWaDirectForClient, onWaDirectClientSelect, pickWaDirectPhoto, clearWaDirectPhoto, sendWaDirect, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec
 });
 
 (async () => {

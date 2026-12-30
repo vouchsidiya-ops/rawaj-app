@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import sharp from 'sharp';
 import { DisconnectReason } from '@whiskeysockets/baileys';
 import { encryptToken, decryptToken, verifyMetaSignature } from '../lib/crypto.js';
-import { validateOrderItems, deterministicCatalogReply, parseTrainingFallback, normalizeTraining, normalizeGeminiContents, extractTextFromGeminiParts, extractJson } from '../lib/whatsapp-ai.js';
-import { generateSampleQrDataUrl, WhatsAppQRManager, decideOnClose } from '../lib/whatsapp-qr.js';
+import { validateOrderItems, deterministicCatalogReply, parseTrainingFallback, normalizeTraining, normalizeGeminiContents, extractTextFromGeminiParts, extractJson, pickVariedGreeting } from '../lib/whatsapp-ai.js';
+import { generateSampleQrDataUrl, WhatsAppQRManager, decideOnClose, computeReconnectDelayMs } from '../lib/whatsapp-qr.js';
 import { buildInvoiceSvg, renderInvoicePng, renderInvoicePdf } from '../lib/invoice-render.js';
 import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext, generateInvoiceReply } from '../lib/invoice-ai.js';
 import { extractInventoryResponse, compactInventoryContext, sanitizeInventoryMessages, generateInventoryReply } from '../lib/inventory-ai.js';
+import { compressImageBuffer, compressBase64Image } from '../lib/image-compress.js';
+import { normalizeMrPhoneStrict, verifyBankilyReceipt, mergeCatalogWithStock, checkStockAvailability } from '../lib/bankily-verify.js';
 import { createApp, getPlanQuotaLimit, TRIAL_DAYS, TRIAL_MS, evaluateTrial, MONTHLY_WA_LIMIT } from '../server.js';
 import {
   saveOfflineSnapshot,
@@ -302,8 +305,11 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v47');
+    assert.equal(hj.version, 'v48');
     assert.equal(hj.offline_pwa_supported, true);
+    assert.equal(hj.bankily_verify_supported, true);
+    assert.equal(hj.merchant_direct_send_supported, true);
+    assert.equal(hj.qr_anti_ban_supported, true);
     assert.equal(hj.ai_primary_model, 'gemini-3.8-flash');
     assert.equal(hj.ai_hedge_model, 'gemini-3.5-flash-lite');
     assert.equal(hj.ai_hedged_fallback, true);
@@ -336,7 +342,7 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     const fav = await fetch(`${base}/favicon.ico`);
     assert.equal(fav.status, 200);
 
-    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/lib/invoice-ai.js', '/lib/inventory-ai.js', '/lib/invoice-render.js', '/supabase/whatsapp_agent.sql', '/Dockerfile', '/render.yaml']) {
+    for (const priv of ['/server.js', '/package.json', '/lib/crypto.js', '/lib/whatsapp-qr.js', '/lib/invoice-ai.js', '/lib/inventory-ai.js', '/lib/invoice-render.js', '/lib/image-compress.js', '/lib/bankily-verify.js', '/supabase/whatsapp_agent.sql', '/Dockerfile', '/render.yaml']) {
       const r = await fetch(`${base}${priv}`);
       assert.equal(r.status, 404, `Expected 404 for private path ${priv}`);
     }
@@ -364,6 +370,7 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
       '/api/whatsapp/train-voice',
       '/api/whatsapp/simulate-voice',
       '/api/whatsapp/send-invoice',
+      '/api/whatsapp/send-direct',
       '/api/invoice-agent',
       '/api/inventory-agent',
       '/api/billing/submit'
@@ -1041,6 +1048,690 @@ test('Offline-first snapshot, chained FIFO auto-sync with tempId->UUID remapping
   assert.equal(loadOfflineSnapshot(wsId, storage), null);
   assert.equal(getLastOfflineSession(storage), null);
   assert.equal(getOfflineQueue(wsId, storage).length, 0);
+});
+
+test('v48 Section 1: Image compression (<=1024px, <500KB JPEG), slim inventory context, zero thinkingLevel on vision, and real Gemini error surfacing', async () => {
+  // 1) Generate a large 2200x1600 noisy image (> 500KB PNG) and verify compressImageBuffer shrinks it to <=1024px JPEG < 500KB
+  const rawPixels = crypto.randomBytes(2200 * 1600 * 3);
+  const bigPng = await sharp(rawPixels, { raw: { width: 2200, height: 1600, channels: 3 } }).png().toBuffer();
+  assert.ok(bigPng.length > 500 * 1024, 'Source test image should exceed 500KB');
+
+  const comp = await compressImageBuffer(bigPng, { maxEdge: 1024, quality: 75, maxBytes: 480 * 1024 });
+  assert.equal(comp.mimeType, 'image/jpeg');
+  assert.ok(comp.bytes < 500 * 1024, `Compressed size ${comp.bytes} must be < 500KB`);
+  const meta = await sharp(comp.buffer).metadata();
+  assert.ok(Math.max(meta.width, meta.height) <= 1024, `Longest edge ${Math.max(meta.width, meta.height)} must be <= 1024px`);
+
+  // 2) compactInventoryContext caps to <= 50 (<= 20 with image) while preserving exact total capital/profit across all 120 items
+  const manyProducts = Array.from({ length: 120 }, (_, i) => ({
+    name: i === 99 ? 'جهاز تحكم تلفاز سامسونج' : `منتج رقم ${i + 1}`,
+    cat: i === 99 ? 'إلكترونيات' : 'عام',
+    qty: 10,
+    cost: 100,
+    price: 150
+  }));
+  const slimText = compactInventoryContext({ business: 'متجر', products: manyProducts });
+  assert.equal(slimText.products.length, 50);
+  assert.equal(slimText.summary.product_count, 120);
+  assert.equal(slimText.summary.total_units, 1200);
+  assert.equal(slimText.summary.total_cost_capital, 120000);
+  assert.equal(slimText.summary.expected_profit, 60000);
+
+  const slimVision = compactInventoryContext(
+    { business: 'متجر', products: manyProducts },
+    { hasImage: true, hintText: 'جهاز تحكم تلفاز' }
+  );
+  assert.equal(slimVision.products.length, 20);
+  assert.equal(slimVision.products[0].name, 'جهاز تحكم تلفاز سامسونج', 'Hint-matching product must be prioritized first');
+
+  // 3) Vision call MUST omit thinkingConfig and surface real Gemini HTTP error without leaking API key
+  const capturedBodies = [];
+  const origFetch = globalThis.fetch;
+  const fakeKey = 'AIzaSyTestSecretKeyNeverLeak123456789';
+  globalThis.fetch = async (url, init) => {
+    capturedBodies.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({
+      error: { code: 429, message: `Quota exceeded for key ${fakeKey}` }
+    }), { status: 429, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    await assert.rejects(
+      () => generateInventoryReply({
+        apiKey: fakeKey,
+        message: '20 قطعة، السعر الصافي 50، سعر البيع 80',
+        imageBase64: comp.base64,
+        imageMime: 'image/jpeg',
+        context: { business: 'متجر', products: manyProducts },
+        timeoutMs: 12000
+      }),
+      (err) => {
+        assert.equal(err.geminiStatus, 429);
+        assert.ok(String(err.message).includes('429'), 'Error message must expose Gemini HTTP status 429');
+        assert.ok(!String(err.message).includes(fakeKey), 'API key must NEVER leak into user error');
+        return true;
+      }
+    );
+    assert.ok(capturedBodies.length >= 1);
+    assert.equal(capturedBodies[0].generationConfig.thinkingConfig, undefined, 'Vision calls must NOT send thinkingConfig');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('v48 Section 2: Bankily 4-rule verification, inventory stock selling, and Meta Webhook image handling (all 6 scenarios)', async () => {
+  const today = '2026-12-30';
+  const shopBankily = '22246123456';
+  const openInv = [{ id: 'inv-1', number: 'RW-201', is_draft: false, total: 3000, paid: 0, remaining: 3000 }];
+
+  const okVer = verifyBankilyReceipt({
+    receipt: { amount: 3000, reference: 'BNK-99001', date: today, recipient: '46123456', sender: '36112233' },
+    shopBankilyNumber: shopBankily,
+    customerInvoices: openInv,
+    existingRefs: ['BNK-OLD'],
+    todayDate: today
+  });
+  assert.equal(okVer.outcome, 'paid_match');
+  assert.ok(okVer.reply.includes('تم استلام الدفع ✅'));
+
+  const badAmt = verifyBankilyReceipt({
+    receipt: { amount: 2500, reference: 'BNK-99002', date: today, recipient: '46123456' },
+    shopBankilyNumber: shopBankily,
+    customerInvoices: openInv,
+    existingRefs: [],
+    todayDate: today
+  });
+  assert.equal(badAmt.outcome, 'rejected');
+  assert.equal(badAmt.reason, 'amount_mismatch');
+
+  const dupRef = verifyBankilyReceipt({
+    receipt: { amount: 3000, reference: 'BNK-99001', date: today, recipient: '46123456' },
+    shopBankilyNumber: shopBankily,
+    customerInvoices: openInv,
+    existingRefs: ['bnk-99001'],
+    todayDate: today
+  });
+  assert.equal(dupRef.outcome, 'rejected');
+  assert.equal(dupRef.reason, 'duplicate_ref');
+
+  const wrongRec = verifyBankilyReceipt({
+    receipt: { amount: 3000, reference: 'BNK-99003', date: today, recipient: '49999999' },
+    shopBankilyNumber: shopBankily,
+    customerInvoices: openInv,
+    existingRefs: [],
+    todayDate: today
+  });
+  assert.equal(wrongRec.outcome, 'rejected');
+  assert.equal(wrongRec.reason, 'wrong_recipient');
+
+  const stale = verifyBankilyReceipt({
+    receipt: { amount: 3000, reference: 'BNK-99004', date: '2026-12-25', recipient: '46123456' },
+    shopBankilyNumber: shopBankily,
+    customerInvoices: openInv,
+    existingRefs: [],
+    todayDate: today
+  });
+  assert.equal(stale.outcome, 'rejected');
+  assert.equal(stale.reason, 'stale_date');
+
+  const draftPay = verifyBankilyReceipt({
+    receipt: { amount: 5000, reference: 'BNK-99005', date: today, recipient: '46123456' },
+    shopBankilyNumber: shopBankily,
+    customerInvoices: [],
+    existingRefs: [],
+    todayDate: today
+  });
+  assert.equal(draftPay.outcome, 'draft_payment');
+  assert.ok(draftPay.reply.includes('تم استلام الدفع، وسيؤكد صاحب المحل التفاصيل'));
+
+  const unpaidSvg = buildInvoiceSvg({
+    shopName: 'متجر رواج', invoiceNumber: 'RW-301', date: today, dueDate: '2027-01-02',
+    customerName: 'سيدي', customerPhone: '22236112233', items: [{ description: 'هاتف', unit_price: 3000 }],
+    total: 3000, isDraft: false, paymentStatus: 'unpaid', transferAccounts: { bankily: '46123456' }
+  });
+  assert.ok(unpaidSvg.includes('لم يتم الدفع بعد'));
+  const paidSvg = buildInvoiceSvg({
+    shopName: 'متجر رواج', invoiceNumber: 'RW-301', date: today, dueDate: '2027-01-02',
+    customerName: 'سيدي', customerPhone: '22236112233', items: [{ description: 'هاتف', unit_price: 3000 }],
+    total: 3000, isDraft: false, paymentStatus: 'paid', paymentRef: 'BNK-99001', transferAccounts: { bankily: '46123456' }
+  });
+  assert.ok(paidSvg.includes('مدفوعة ✓') && paidSvg.includes('BNK-99001'));
+
+  process.env.WHATSAPP_VERIFY_TOKEN = VERIFY_TOKEN;
+  process.env.META_APP_SECRET = META_SECRET;
+  process.env.WHATSAPP_ENCRYPTION_KEY = SECRET;
+  process.env.NODE_ENV = 'test';
+
+  const tinyJpg = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 20, g: 80, b: 100 } } }).jpeg().toBuffer();
+  const dbState = {
+    ws: {
+      id: 'ws-v48-1',
+      name: 'متجر الشنقيطي',
+      plan: 'pro',
+      active: true,
+      transfer_accounts: {
+        bankily: '46123456',
+        sedad: '46123456',
+        _inventory: {
+          items: {
+            'svc-phone': { qty: 5, cost: 2200 },
+            'svc-watch': { qty: 0, cost: 1500 },
+            'svc-charger': { qty: 8, cost: 400 }
+          }
+        }
+      }
+    },
+    cfg: {
+      workspace_id: 'ws-v48-1',
+      phone_number_id: '9988776655',
+      admin_enabled: true,
+      shop_enabled: true,
+      auto_issue: true,
+      qr_anti_ban: true,
+      access_token_enc: encryptToken('EAAG_MOCK_META_ACCESS_TOKEN_1234567890', SECRET)
+    },
+    services: [
+      { id: 'svc-phone', name: 'هاتف ردمي 12', default_price: 3000, category: 'هواتف' },
+      { id: 'svc-watch', name: 'ساعة ذكية برو', default_price: 2500, category: 'إكسسوارات' },
+      { id: 'svc-charger', name: 'شاحن سريع 33W', default_price: 800, category: 'هواتف' }
+    ],
+    clients: [],
+    invoices: [],
+    invoice_items: [],
+    payments: [],
+    messages: []
+  };
+
+  const mockSb = {
+    from(table) {
+      const filters = {};
+      const query = {
+        select() { return query; },
+        eq(col, val) { filters[col] = val; return query; },
+        gte() { return query; },
+        order() { return query; },
+        limit() { return query; },
+        async single() {
+          if (table === 'whatsapp_configs') return { data: dbState.cfg, error: null };
+          if (table === 'workspaces') return { data: dbState.ws, error: null };
+          return { data: null, error: null };
+        },
+        async maybeSingle() {
+          if (table === 'whatsapp_configs') return { data: dbState.cfg, error: null };
+          if (table === 'workspaces') return { data: dbState.ws, error: null };
+          return { data: null, error: null };
+        },
+        then(resolve) {
+          if (table === 'services_or_pages') return resolve({ data: dbState.services, error: null });
+          if (table === 'clients') return resolve({ data: dbState.clients, error: null });
+          if (table === 'payments') return resolve({ data: dbState.payments, error: null });
+          if (table === 'whatsapp_messages') {
+            let list = dbState.messages.slice();
+            if (filters.direction) list = list.filter(m => m.direction === filters.direction);
+            if (filters.customer_phone) list = list.filter(m => m.customer_phone === filters.customer_phone);
+            return resolve({ data: list, count: list.length, error: null });
+          }
+          if (table === 'invoices') {
+            let list = dbState.invoices.map(inv => ({
+              ...inv,
+              invoice_items: dbState.invoice_items.filter(it => it.invoice_id === inv.id)
+            }));
+            if (filters.client_id) list = list.filter(inv => inv.client_id === filters.client_id);
+            return resolve({ data: list, error: null });
+          }
+          return resolve({ data: [], error: null });
+        },
+        insert(row) {
+          if (table === 'clients') {
+            const c = { id: `c-${dbState.clients.length + 1}`, ...row };
+            dbState.clients.push(c);
+            return { select: () => ({ single: async () => ({ data: c, error: null }) }) };
+          }
+          if (table === 'invoices') {
+            const inv = { id: `inv-${dbState.invoices.length + 1}`, is_draft: true, created_at: today, ...row };
+            dbState.invoices.push(inv);
+            return { select: () => ({ single: async () => ({ data: inv, error: null }) }) };
+          }
+          if (table === 'invoice_items') {
+            const rows = Array.isArray(row) ? row : [row];
+            dbState.invoice_items.push(...rows);
+            return Promise.resolve({ data: rows, error: null });
+          }
+          if (table === 'payments') {
+            dbState.payments.push(row);
+            return Promise.resolve({ data: row, error: null });
+          }
+          if (table === 'whatsapp_messages') {
+            dbState.messages.push({ id: `m-${dbState.messages.length + 1}`, created_at: new Date().toISOString(), ...row });
+            return Promise.resolve({ data: row, error: null });
+          }
+          return Promise.resolve({ data: row, error: null });
+        },
+        update(patch) {
+          return {
+            eq: async (_c, id) => {
+              if (table === 'invoices') {
+                const inv = dbState.invoices.find(x => x.id === id);
+                if (inv) Object.assign(inv, patch);
+              }
+              if (table === 'workspaces' && patch.transfer_accounts) {
+                dbState.ws.transfer_accounts = patch.transfer_accounts;
+              }
+              return { data: null, error: null };
+            }
+          };
+        }
+      };
+      return query;
+    }
+  };
+
+  const sentMetaCalls = [];
+  const downloadedMediaIds = [];
+  let nextAiJson = '';
+  const app = createApp({
+    serviceSupabaseFactory: () => mockSb,
+    todayDateFn: () => today,
+    metaMediaDownloader: async ({ mediaId }) => {
+      downloadedMediaIds.push(mediaId);
+      return { buffer: tinyJpg, mimeType: 'image/jpeg' };
+    },
+    metaSender: async (call) => {
+      sentMetaCalls.push(call);
+      return { ok: true };
+    },
+    waAiCaller: async ({ imageBase64 }) => {
+      assert.ok(typeof imageBase64 === 'string');
+      return nextAiJson;
+    }
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  async function postWebhook(msgObj) {
+    const payload = JSON.stringify({
+      entry: [{
+        changes: [{
+          value: {
+            metadata: { phone_number_id: '9988776655' },
+            contacts: [{ wa_id: '22236112233', profile: { name: 'سيدي' } }],
+            messages: [msgObj]
+          }
+        }]
+      }]
+    });
+    const sig = 'sha256=' + crypto.createHmac('sha256', META_SECRET).update(payload).digest('hex');
+    const r = await fetch(`${base}/api/whatsapp/webhook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-hub-signature-256': sig },
+      body: payload
+    });
+    assert.equal(r.status, 200);
+  }
+
+  try {
+    // Scenario 4a: Order in-stock product -> unpaid invoice ("لم يتم الدفع بعد") sent as PNG
+    nextAiJson = JSON.stringify({
+      reply: 'حاضر! هاتف ردمي 12 متوفر بسعر 3,000 أوقية.',
+      order: { items: [{ service_id: 'svc-phone', qty: 1 }] },
+      send_invoice: 'new',
+      media_format: 'image',
+      bankily_receipt: null
+    });
+    await postWebhook({ from: '22236112233', type: 'text', text: { body: 'أريد هاتف ردمي 12' } });
+    assert.equal(dbState.invoices.length, 1);
+    assert.equal(dbState.invoices[0].is_draft, false);
+    assert.equal(sentMetaCalls[0].kind, 'media');
+    assert.ok(sentMetaCalls[0].caption.includes('لم يتم الدفع بعد'));
+
+    // Scenario 1 + 4b: Customer sends Bankily screenshot image (no caption) matching open 3,000 MRU invoice -> PAID + stock deducted!
+    nextAiJson = JSON.stringify({
+      reply: 'قرأت إيصال بانكيلي',
+      order: null,
+      bankily_receipt: { amount: 3000, reference: 'TX-778899', date: today, recipient: '46123456', sender: '36112233' }
+    });
+    await postWebhook({ from: '22236112233', type: 'image', image: { id: 'media-bankily-1', mime_type: 'image/jpeg' } });
+    assert.ok(downloadedMediaIds.includes('media-bankily-1'));
+    assert.equal(dbState.payments.length, 1);
+    assert.equal(dbState.payments[0].reference, 'TX-778899');
+    assert.equal(dbState.payments[0].amount, 3000);
+    assert.equal(dbState.ws.transfer_accounts._inventory.items['svc-phone'].qty, 4, 'Stock must decrement after verified Bankily payment');
+    const paidCall = sentMetaCalls[sentMetaCalls.length - 1];
+    assert.equal(paidCall.kind, 'media');
+    assert.ok(paidCall.caption.includes('تم استلام الدفع ✅'));
+
+    // Scenario 3: Re-sending SAME Bankily ref -> rejected, NO second payment, owner alerted!
+    await postWebhook({ from: '22236112233', type: 'image', image: { id: 'media-bankily-dup', mime_type: 'image/jpeg' } });
+    assert.equal(dbState.payments.length, 1, 'Duplicate reference must NEVER record a second payment');
+    const dupCall = sentMetaCalls[sentMetaCalls.length - 1];
+    assert.ok(dupCall.body.includes('مسجّل لدينا من قبل'));
+    assert.ok((dbState.ws.transfer_accounts._wa_alerts || []).some(a => a.reason === 'duplicate_ref'));
+
+    // Scenario 5: Order out-of-stock item -> honest unavailable reply + alternative + owner alert, NO invoice!
+    nextAiJson = JSON.stringify({
+      reply: 'سأجهز الساعة',
+      order: { items: [{ service_id: 'svc-watch', qty: 1 }] },
+      send_invoice: 'new',
+      bankily_receipt: null
+    });
+    await postWebhook({ from: '22236112233', type: 'text', text: { body: 'أريد ساعة ذكية برو' } });
+    assert.equal(dbState.invoices.length, 1, 'Out-of-stock order must NOT create an invoice');
+    const oosCall = sentMetaCalls[sentMetaCalls.length - 1];
+    assert.ok(oosCall.body.includes('غير متوفرة'));
+    assert.ok((dbState.ws.transfer_accounts._wa_alerts || []).some(a => a.type === 'out_of_stock'));
+
+    // Scenario 6: Product photo with NO text -> downloads image & agent recognizes product!
+    nextAiJson = JSON.stringify({
+      reply: 'هذا شاحن سريع 33W، متوفر لدينا بـ 800 أوقية (8 قطع متوفرة). هل ترغب في طلبه؟',
+      order: null,
+      bankily_receipt: null
+    });
+    await postWebhook({ from: '22236112233', type: 'image', image: { id: 'media-prod-photo', mime_type: 'image/jpeg' } });
+    assert.ok(downloadedMediaIds.includes('media-prod-photo'));
+    assert.ok(sentMetaCalls[sentMetaCalls.length - 1].body.includes('شاحن سريع 33W'));
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('v48 Section 3: Merchant Direct Send via /api/whatsapp/send-direct (text, image, link, Meta 24h window/template, invalid phone, quota)', async () => {
+  process.env.WHATSAPP_ENCRYPTION_KEY = SECRET;
+  process.env.NODE_ENV = 'test';
+
+  const tinyJpgB64 = (await sharp({ create: { width: 40, height: 40, channels: 3, background: { r: 245, g: 166, b: 35 } } }).jpeg().toBuffer()).toString('base64');
+  const sentCalls = [];
+  const loggedMsgs = [
+    { workspace_id: 'ws-dir-1', customer_phone: '22245112233', direction: 'in', body: 'مرحبا', created_at: new Date().toISOString() }
+  ];
+  let fakeOutCount = 5;
+
+  const mockDb = {
+    from(table) {
+      const filters = {};
+      const q = {
+        select(_cols, opt) { q._isCount = Boolean(opt?.count); return q; },
+        eq(c, v) { filters[c] = v; return q; },
+        gte() { return q; },
+        limit() { return q; },
+        async maybeSingle() {
+          if (table === 'workspaces') return { data: { id: 'ws-dir-1', name: 'متجر النور', plan: 'pro', active: true, transfer_accounts: {} }, error: null };
+          if (table === 'whatsapp_configs') {
+            return {
+              data: {
+                workspace_id: 'ws-dir-1',
+                phone_number_id: '5544332211',
+                access_token_enc: encryptToken('EAAG_MOCK_TOKEN_DIRECT_SEND_123456', SECRET)
+              },
+              error: null
+            };
+          }
+          return { data: null, error: null };
+        },
+        then(resolve) {
+          if (table === 'whatsapp_messages') {
+            if (q._isCount && filters.direction === 'out') {
+              return resolve({ data: null, count: fakeOutCount, error: null });
+            }
+            const list = filters.direction ? loggedMsgs.filter(m => m.direction === filters.direction) : loggedMsgs;
+            return resolve({ data: list, count: list.length, error: null });
+          }
+          return resolve({ data: [], error: null });
+        },
+        insert(row) {
+          if (table === 'whatsapp_messages') {
+            loggedMsgs.push({ ...row, created_at: new Date().toISOString() });
+            if (row.direction === 'out') fakeOutCount += 1;
+          }
+          return Promise.resolve({ data: row, error: null });
+        },
+        update() { return { eq: async () => ({ data: null, error: null }) }; }
+      };
+      return q;
+    }
+  };
+
+  const app = createApp({
+    serviceSupabaseFactory: () => mockDb,
+    authOverride: async () => ({ user: { id: 'u1' }, isAdmin: false, userSb: mockDb }),
+    metaSender: async (call) => {
+      sentCalls.push(call);
+      return { ok: true };
+    }
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const r1 = await fetch(`${base}/api/whatsapp/send-direct`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-dir-1', customer_phone: '45112233', customer_name: 'أحمد', message: 'طلبك جاهز للاستلام!' })
+    });
+    assert.equal(r1.status, 200);
+    const j1 = await r1.json();
+    assert.equal(j1.ok, true);
+    assert.equal(j1.phone, '22245112233');
+    assert.ok(j1.confirmation.includes('أحمد'));
+    assert.equal(sentCalls[0].kind, 'text');
+    assert.ok(loggedMsgs.some(m => m.direction === 'out' && m.body.includes('طلبك جاهز للاستلام!')));
+
+    const r2 = await fetch(`${base}/api/whatsapp/send-direct`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-dir-1', customer_phone: '45112233', message: 'صورة المنتج', image_base64: tinyJpgB64, image_mime: 'image/jpeg' })
+    });
+    assert.equal(r2.status, 200);
+    assert.equal(sentCalls[sentCalls.length - 1].kind, 'media');
+    assert.equal(sentCalls[sentCalls.length - 1].mediaType, 'image');
+
+    const r3 = await fetch(`${base}/api/whatsapp/send-direct`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-dir-1', customer_phone: '45112233', message: 'تفضل الرابط', link: 'https://rawaj-app.onrender.com' })
+    });
+    assert.equal(r3.status, 200);
+    assert.equal(sentCalls[sentCalls.length - 1].previewUrl, true);
+    assert.ok(sentCalls[sentCalls.length - 1].body.includes('https://rawaj-app.onrender.com'));
+
+    const r4a = await fetch(`${base}/api/whatsapp/send-direct`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-dir-1', customer_phone: '36998877', message: 'عرض جديد' })
+    });
+    assert.equal(r4a.status, 422);
+    const j4a = await r4a.json();
+    assert.equal(j4a.code, 'meta_24h_window');
+    assert.ok(j4a.error.includes('24'));
+
+    const r4b = await fetch(`${base}/api/whatsapp/send-direct`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-dir-1', customer_phone: '36998877', template_name: 'order_ready_ar' })
+    });
+    assert.equal(r4b.status, 200);
+    const j4b = await r4b.json();
+    assert.equal(j4b.channel, 'meta_template');
+    assert.equal(sentCalls[sentCalls.length - 1].kind, 'template');
+
+    const beforeCount = sentCalls.length;
+    const r5 = await fetch(`${base}/api/whatsapp/send-direct`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-dir-1', customer_phone: '123', message: 'مرحبا' })
+    });
+    assert.equal(r5.status, 400);
+    assert.equal(sentCalls.length, beforeCount);
+
+    fakeOutCount = 100;
+    const r6 = await fetch(`${base}/api/whatsapp/send-direct`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-dir-1', customer_phone: '45112233', message: 'رسالة زائدة' })
+    });
+    assert.equal(r6.status, 403);
+    assert.equal(sentCalls.length, beforeCount);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('v48 Section 4: QR Anti-Ban Mode (all 6 rules + live toggle + persistent store + greeting variation)', async () => {
+  let fakeNow = 1000000;
+  const sleeps = [];
+  const fakeSleep = async (ms) => {
+    sleeps.push(ms);
+    fakeNow += ms;
+  };
+  const events = [];
+  const fakeSock = {
+    async readMessages(keys) { events.push({ type: 'read', t: fakeNow, count: keys.length }); },
+    async sendPresenceUpdate(state, jid) { events.push({ type: 'presence', state, jid, t: fakeNow }); },
+    async sendMessage(jid, content) { events.push({ type: 'send', jid, content, t: fakeNow }); }
+  };
+
+  const incomingCalls = [];
+  const persistedMap = new Map();
+  const mockStore = {
+    async load(id) { return persistedMap.get(id) || null; },
+    async save(id, files) { persistedMap.set(id, files); },
+    async remove(id) { persistedMap.delete(id); },
+    async listIds() { return Array.from(persistedMap.keys()); }
+  };
+
+  const mgr = new WhatsAppQRManager(async (payload) => {
+    incomingCalls.push(payload);
+    return `رد على: ${payload.body}`;
+  }, mockStore, {
+    readDelayRangeMs: [2000, 4000],
+    typingDelayRangeMs: [4000, 8000],
+    debounceMs: 30,
+    minSendGapMs: 4000,
+    maxPerMinute: 15,
+    windowMs: 60000,
+    nowFn: () => fakeNow,
+    sleepFn: fakeSleep
+  });
+
+  assert.equal(mgr.isAntiBanEnabled('ws-ab-1'), true);
+
+  mgr.sessions.set('ws-ab-1', { status: 'connected', sock: fakeSock, phone: '22246123456', qrDataUrl: null, pairingCode: null, error: '' });
+  const p1 = mgr.handleIncomingMessage('ws-ab-1', fakeSock, { key: { id: 'm1', remoteJid: '22236000001@s.whatsapp.net', fromMe: false }, pushName: 'سيدي', message: { conversation: 'السلام عليكم' } });
+  const p2 = mgr.handleIncomingMessage('ws-ab-1', fakeSock, { key: { id: 'm2', remoteJid: '22236000001@s.whatsapp.net', fromMe: false }, pushName: 'سيدي', message: { conversation: 'بكم العطر؟' } });
+  const p3 = mgr.handleIncomingMessage('ws-ab-1', fakeSock, { key: { id: 'm3', remoteJid: '22236000001@s.whatsapp.net', fromMe: false }, pushName: 'سيدي', message: { conversation: 'وهل فيه توصيل؟' } });
+  await Promise.all([p1, p2, p3]);
+
+  assert.equal(incomingCalls.length, 1, '3 rapid messages must be merged into ONE agent call');
+  assert.ok(incomingCalls[0].body.includes('السلام عليكم') && incomingCalls[0].body.includes('بكم العطر؟') && incomingCalls[0].body.includes('وهل فيه توصيل؟'));
+
+  const seqTypes = events.map(e => e.type === 'presence' ? `presence:${e.state}` : e.type);
+  assert.deepEqual(seqTypes, ['read', 'presence:composing', 'send', 'presence:paused']);
+  assert.ok(sleeps[0] >= 2000 && sleeps[0] <= 4000, 'Read delay must be 2-4s');
+  assert.ok(sleeps[1] >= 4000 && sleeps[1] <= 8000, 'Typing delay must be 4-8s');
+
+  mgr.setAntiBan('ws-ab-1', false);
+  events.length = 0;
+  sleeps.length = 0;
+  await mgr.handleIncomingMessage('ws-ab-1', fakeSock, { key: { id: 'm4', remoteJid: '22236000002@s.whatsapp.net', fromMe: false }, pushName: 'مريم', message: { conversation: 'مرحبا' } });
+  assert.equal(sleeps.length, 0, 'Anti-Ban OFF must have zero artificial delay');
+  assert.deepEqual(events.map(e => e.type), ['send']);
+
+  mgr.setAntiBan('ws-ab-1', true);
+  events.length = 0;
+  const blockedAuto = await mgr.sendMediaToPhone('ws-ab-1', '22249998877', { text: 'رسالة غير مطلوبة' });
+  assert.equal(blockedAuto.sent, false);
+  assert.equal(blockedAuto.blocked, 'inbound_only');
+  assert.equal(events.length, 0);
+
+  const allowedDirect = await mgr.sendDirectToPhone('ws-ab-1', '22249998877', { text: 'رسالة من صاحب المحل' });
+  assert.equal(allowedDirect.sent, true);
+  assert.equal(events.length, 1);
+
+  const sendTimestamps = [];
+  const rateSock = {
+    async sendMessage() { sendTimestamps.push(fakeNow); }
+  };
+  mgr.sessions.set('ws-rate-2', { status: 'connected', sock: rateSock, phone: '22246000000', qrDataUrl: null, pairingCode: null, error: '' });
+  const burstPromises = Array.from({ length: 20 }, (_, i) =>
+    mgr.sendDirectToPhone('ws-rate-2', '22236001122', { text: `msg-${i + 1}` })
+  );
+  await Promise.all(burstPromises);
+  assert.equal(sendTimestamps.length, 20, 'Queue must deliver all 20 messages without dropping any');
+  const firstWindowStart = sendTimestamps[0];
+  const inFirstMinute = sendTimestamps.filter(ts => ts - firstWindowStart < 60000).length;
+  assert.ok(inFirstMinute <= 15, `Expected <= 15 sends in first 60s window, got ${inFirstMinute}`);
+  for (let i = 1; i < sendTimestamps.length; i++) {
+    assert.ok(sendTimestamps[i] - sendTimestamps[i - 1] >= 4000, `Gap #${i} was ${sendTimestamps[i] - sendTimestamps[i - 1]}ms (< 4000ms)`);
+  }
+
+  const greetings = Array.from({ length: 5 }, () => pickVariedGreeting('ws-greet-test', 'متجر النور', ''));
+  assert.equal(new Set(greetings).size, 5, '5 consecutive new customers must receive 5 distinct greeting phrases');
+  for (let i = 1; i < greetings.length; i++) {
+    assert.notEqual(greetings[i], greetings[i - 1]);
+  }
+
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map(a => computeReconnectDelayMs(a)),
+    [5000, 10000, 20000, 40000, 60000, 60000]
+  );
+  await mockStore.save('ws-persist-1', { 'creds.json': JSON.stringify({ registered: true, me: { id: '22246123456:1@s.whatsapp.net' } }) });
+  const restoredIds = [];
+  mgr.startSession = async (id) => { restoredIds.push(id); return { status: 'connected' }; };
+  const resumed = await mgr.restorePersistedSessions();
+  assert.equal(resumed, 1);
+  assert.deepEqual(restoredIds, ['ws-persist-1']);
+
+  const wsRow = { id: 'ws-toggle-1', name: 'متجر', plan: 'pro', active: true, transfer_accounts: {} };
+  const cfgRow = { workspace_id: 'ws-toggle-1', qr_anti_ban: true };
+  const toggleSb = {
+    from(table) {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        gte() { return this; },
+        async maybeSingle() {
+          if (table === 'workspaces') return { data: wsRow, error: null };
+          if (table === 'whatsapp_configs') return { data: cfgRow, error: null };
+          return { data: null, error: null };
+        },
+        update(patch) {
+          return { eq: async () => { if (table === 'workspaces' && patch.transfer_accounts) wsRow.transfer_accounts = patch.transfer_accounts; return { data: null, error: null }; } };
+        },
+        async upsert(patch) {
+          if (table === 'whatsapp_configs') Object.assign(cfgRow, patch);
+          return { data: cfgRow, error: null };
+        },
+        then(resolve) { return resolve({ data: [], count: 0, error: null }); }
+      };
+    }
+  };
+  const toggleApp = createApp({
+    serviceSupabaseFactory: () => toggleSb,
+    authOverride: async () => ({ user: { id: 'u1' }, isAdmin: false, userSb: toggleSb })
+  });
+  const toggleSrv = toggleApp.listen(0);
+  const toggleBase = `http://127.0.0.1:${toggleSrv.address().port}`;
+  try {
+    assert.equal(toggleApp.locals.qrManager.isAntiBanEnabled('ws-toggle-1'), true);
+    const offRes = await fetch(`${toggleBase}/api/whatsapp/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-toggle-1', qr_anti_ban: false, qr_anti_ban_only: true })
+    }).then(r => r.json());
+    assert.equal(offRes.ok, true);
+    assert.equal(offRes.qr_anti_ban, false);
+    assert.equal(toggleApp.locals.qrManager.isAntiBanEnabled('ws-toggle-1'), false, 'Live QR session must turn Anti-Ban OFF immediately');
+    assert.equal(cfgRow.qr_anti_ban, false);
+    assert.equal(wsRow.transfer_accounts._wa_qr_anti_ban, false);
+
+    const onRes = await fetch(`${toggleBase}/api/whatsapp/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: 'ws-toggle-1', qr_anti_ban: true, qr_anti_ban_only: true })
+    }).then(r => r.json());
+    assert.equal(onRes.qr_anti_ban, true);
+    assert.equal(toggleApp.locals.qrManager.isAntiBanEnabled('ws-toggle-1'), true, 'Live QR session must turn Anti-Ban ON immediately');
+  } finally {
+    await new Promise(resolve => toggleSrv.close(resolve));
+  }
 });
 
 

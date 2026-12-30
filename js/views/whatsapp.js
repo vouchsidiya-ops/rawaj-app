@@ -213,8 +213,38 @@ export function pendingWaAlertHTML() {
   `;
 }
 
+export function waOwnerAlertsHTML() {
+  const alerts = Array.isArray(S.WA.alerts) && S.WA.alerts.length
+    ? S.WA.alerts
+    : (Array.isArray(S.BZ?._wa_alerts) ? S.BZ._wa_alerts : []);
+  if (!alerts.length) return '';
+  return `
+    <div class="card wa-alert-card mt-2">
+      <div class="row" style="margin-bottom:6px">
+        <strong style="font-size:15px">🔔 ${tr(`تنبيهات وكيل واتساب (${alerts.length})`, `Alertes Agent WhatsApp (${alerts.length})`, `WhatsApp Agent Alerts (${alerts.length})`)}</strong>
+        <button type="button" class="sm" onclick="clearWaOwnerAlert('')">${tr('مسح الكل', 'Tout effacer', 'Clear all')}</button>
+      </div>
+      ${alerts.slice(0, 6).map(al => `
+        <div class="wa-owner-alert-item">
+          <div>
+            <strong>${al.type === 'out_of_stock' ? '📦 ' : al.type === 'bankily_draft' ? '💳 ' : '⚠️ '}${esc(al.customer_name || al.customer_phone || '')}</strong>
+            <div class="mut">${esc(al.message || '')}</div>
+          </div>
+          <button type="button" class="sm" onclick="clearWaOwnerAlert('${esc(al.id || '')}')" aria-label="${esc(tr('إخفاء', 'Fermer', 'Dismiss'))}">✕</button>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
 export async function loadWhatsApp() {
   getWaTraining();
+  if (S.BZ && typeof S.BZ._wa_qr_anti_ban === 'boolean') {
+    S.WA.qr_anti_ban = S.BZ._wa_qr_anti_ban;
+  }
+  if (Array.isArray(S.BZ?._wa_alerts)) {
+    S.WA.alerts = S.BZ._wa_alerts;
+  }
   if (S.DEMO) return;
   if (!S.db || !S.WS) return;
   if (isOfflineNow() || S.OFFLINE) {
@@ -229,7 +259,10 @@ export async function loadWhatsApp() {
   try {
     const r = await S.db.rpc('get_whatsapp_status', { w: S.WS });
     if (!r.error && r.data) {
-      S.WA = { ...S.WA, ...r.data, loaded: true };
+      const nextAntiBan = typeof r.data.qr_anti_ban === 'boolean'
+        ? r.data.qr_anti_ban
+        : (typeof S.BZ?._wa_qr_anti_ban === 'boolean' ? S.BZ._wa_qr_anti_ban : true);
+      S.WA = { ...S.WA, ...r.data, qr_anti_ban: nextAntiBan, loaded: true };
     }
   } catch (_) {
     S.WA.loaded = true;
@@ -249,12 +282,15 @@ export async function loadWhatsApp() {
         S.WA.qr_data_url = q.qrDataUrl || null;
         S.WA.qr_pairing_code = q.pairingCode || null;
         S.WA.qr_connected = q.status === 'connected';
+        if (typeof q.qr_anti_ban === 'boolean') S.WA.qr_anti_ban = q.qr_anti_ban;
         if (q.phone) S.WA.display_phone = q.phone;
         if (['qr', 'connecting', 'linking'].includes(q.status)) beginQrPoll();
       }
       if (tResp && tResp.ok) {
         const tRes = await tResp.json();
         if (tRes?.training) cacheTrainingLocal(tRes.training);
+        if (typeof tRes?.qr_anti_ban === 'boolean') S.WA.qr_anti_ban = tRes.qr_anti_ban;
+        if (Array.isArray(tRes?.alerts)) S.WA.alerts = tRes.alerts;
       }
     } catch (_) {}
   }
@@ -605,6 +641,19 @@ export function whatsappView() {
           <button type="button" class="sm acc" onclick="setWaConnMode('cloud_api')">${tr('الانتقال للربط الرسمي من ميتا ‹', 'Passer à Meta Officiel ›', 'Switch to Official Meta ›')}</button>
         </div>
 
+        <div class="anti-ban-card" id="waAntiBanCard">
+          <label class="anti-ban-row" for="waAntiBanToggle">
+            <div class="anti-ban-copy">
+              <strong>🛡️ ${tr('وضع الحماية من الحظر (موصى به)', 'Mode anti-blocage (recommandé)', 'Anti-Ban Protection Mode (Recommended)')}</strong>
+              <small>${tr('يُبطئ الرد قليلاً ليبدو طبيعياً ويقلل احتمال تقييد الرقم.', 'Ralentit légèrement les réponses pour paraître naturel et réduire le risque de restriction.', 'Slightly slows replies to feel natural and reduce the risk of number restrictions.')}</small>
+            </div>
+            <span class="rawaj-switch">
+              <input id="waAntiBanToggle" type="checkbox" ${waCfg.qr_anti_ban !== false ? 'checked' : ''} onchange="toggleWaAntiBan(this.checked)" aria-label="${esc(tr('وضع الحماية من الحظر (موصى به)', 'Mode anti-blocage (recommandé)', 'Anti-Ban Protection Mode (Recommended)'))}">
+              <span class="rawaj-switch-slider"></span>
+            </span>
+          </label>
+        </div>
+
         <div class="qr-stage">
           ${waCfg.qr_connected ? `
             <div class="qr-connected-box">
@@ -830,13 +879,85 @@ export function whatsappView() {
     ` : ''}
   `;
 
+  const directResult = waCfg.direct_result || null;
+  const sendSection = `
+    <div class="card mt-2">
+      <strong>📤 ${tr('أرسل عبر الوكيل إلى زبون محدد', 'Envoyer via l’agent à un client', 'Send via Agent to a customer')}</strong>
+      <p class="mut" style="margin:4px 0 10px">${tr('أرسل نصًا أو صورة أو رابطًا أو فاتورة مباشرة من رقم واتساب محلك المربوط إلى أي زبون — ويُسجَّل الإرسال في سجل المحادثات ضمن حصتك الشهرية.', 'Envoyez un texte, une image, un lien ou une facture directement depuis votre WhatsApp connecté à un client.', 'Send text, a photo, a clickable link, or an invoice directly from your linked shop WhatsApp to any customer.')}</p>
+
+      <form onsubmit="sendWaDirect(event)" id="waDirectForm">
+        ${S.C.length ? `
+          <label>${tr('اختر من قائمة عملاء المحل (اختياري)', 'Choisir un client de la boutique (optionnel)', 'Pick from shop clients (optional)')}
+            <select id="waDirectClientPick" onchange="onWaDirectClientSelect(this.value)">
+              <option value="">${tr('— أو اكتب رقم الزبون مباشرة أدناه —', '— Ou saisissez le numéro ci-dessous —', '— Or type customer number below —')}</option>
+              ${S.C.map((c, idx) => `<option value="${idx}" ${waCfg.direct_phone && waNum(c[1]) === waNum(waCfg.direct_phone) ? 'selected' : ''}>${esc(c[0])}${c[1] ? ' · ' + esc(c[1]) : ''}</option>`).join('')}
+            </select>
+          </label>
+        ` : ''}
+
+        <label>${tr('رقم واتساب الزبون (8 أرقام موريتانية أو 222 + الرقم)', 'Numéro WhatsApp du client (8 chiffres ou 222 + numéro)', 'Customer WhatsApp number (8 digits or 222 + number)')}
+          <input id="waDirectPhone" name="customer_phone" dir="ltr" inputmode="tel" required value="${esc(waCfg.direct_phone || '')}" placeholder="22246123456">
+        </label>
+
+        <input type="hidden" id="waDirectClientName" name="customer_name" value="${esc(waCfg.direct_client_name || '')}">
+
+        <label>${tr('الرسالة', 'Message', 'Message')}
+          <textarea name="message" rows="3" maxlength="3000" placeholder="${esc(tr('اكتب رسالتك للزبون هنا…', 'Écrivez votre message au client ici…', 'Write your message to the customer here…'))}"></textarea>
+        </label>
+
+        <label>${tr('رابط قابل للنقر (اختياري)', 'Lien cliquable (optionnel)', 'Clickable link (optional)')}
+          <input name="link" type="text" dir="ltr" maxlength="1000" placeholder="https://rawaj-app.onrender.com">
+        </label>
+
+        <label>${tr('إرفاق صورة من الهاتف (اختياري)', 'Joindre une photo (optionnel)', 'Attach photo from phone (optional)')}
+          <input id="waDirectPhotoInput" type="file" accept="image/*" onchange="pickWaDirectPhoto(event)">
+        </label>
+
+        ${waCfg.direct_img ? `
+          <div class="wa-direct-photo-preview">
+            <img src="${waCfg.direct_img}" alt="">
+            <div style="flex:1">
+              <strong>${tr('صورة مرفقة وجاهزة للإرسال ✓', 'Photo prête à envoyer ✓', 'Photo ready to send ✓')}</strong>
+              <div class="mut">${tr('مضغوطة تلقائيًا للوصول السريع', 'Compressée automatiquement', 'Auto-compressed for fast delivery')}</div>
+            </div>
+            <button type="button" class="sm danger" onclick="clearWaDirectPhoto()">${tr('إزالة', 'Retirer', 'Remove')}</button>
+          </div>
+        ` : ''}
+
+        ${S.V.length ? `
+          <label class="mt-1">${tr('إرفاق فاتورة (اختياري)', 'Joindre une facture (optionnel)', 'Attach invoice (optional)')}
+            <select name="invoice_num">
+              <option value="">${tr('— بدون فاتورة —', '— Sans facture —', '— No invoice —')}</option>
+              ${S.V.slice().reverse().slice(0, 25).map(v => `<option value="${esc(v.n)}">${esc(v.n)} — ${esc(clientName(v.c))} (${f(v.t)})</option>`).join('')}
+            </select>
+          </label>
+        ` : ''}
+
+        <details class="extra-opts mt-1">
+          <summary>${tr('خيار متقدم (Meta): اسم قالب معتمد بعد مرور 24 ساعة', 'Option Meta : modèle approuvé (après 24h)', 'Advanced (Meta): approved template name (after 24h)')}</summary>
+          <label class="mt-1" style="margin-bottom:0">${tr('اسم قالب Meta (اختياري عند استخدام API الرسمي)', 'Nom du modèle Meta (optionnel)', 'Meta template name (optional)')}
+            <input name="template_name" dir="ltr" maxlength="100" placeholder="hello_world">
+          </label>
+        </details>
+
+        <button type="submit" id="waDirectSendBtn" class="acc mt-2" style="width:100%" ${waCfg.direct_sending ? 'disabled' : ''}>
+          ${waCfg.direct_sending ? tr('جارٍ الإرسال عبر الوكيل…', 'Envoi via l’agent…', 'Sending via Agent…') : tr('أرسل عبر الوكيل', 'Envoyer via l’agent', 'Send via Agent')}
+        </button>
+
+        ${directResult ? `
+          <div class="wa-direct-result ${directResult.ok ? 'ok' : 'err'}" role="status">${esc(directResult.text)}</div>
+        ` : ''}
+      </form>
+    </div>
+  `;
+
   return `
     <div class="page-head-3d">
       <div class="row-start">
         <div class="tile-3d"><img src="assets/ico-whatsapp.jpg" alt=""></div>
         <div>
           <h2 style="margin:0">${tr('وكيل واتساب الذكي', 'Agent WhatsApp IA', 'Smart WhatsApp Agent')}</h2>
-          <div class="mut">${tr('يسمع الفويس أوفر 🎙️، يرد بحرّية بدون قوالب، ويرسل الفواتير صورة وPDF', 'Écoute les vocaux 🎙️, répond naturellement et envoie les factures PNG & PDF', 'Listens to voice notes 🎙️, replies naturally, and sends PNG & PDF invoices')}</div>
+          <div class="mut">${tr('يقرأ الصور وإيصالات بانكيلي، يسمع الفويس أوفر 🎙️، يبيع من المخزون ويرسل الفواتير صورة وPDF', 'Lit les photos & reçus Bankily, écoute les vocaux 🎙️, vend du stock et envoie factures PNG & PDF', 'Reads photos & Bankily receipts, listens to voice notes 🎙️, sells from stock & sends PNG/PDF invoices')}</div>
         </div>
       </div>
       ${statusBadge}
@@ -852,14 +973,16 @@ export function whatsappView() {
     ` : ''}
 
     ${pendingWaAlertHTML()}
+    ${waOwnerAlertsHTML()}
 
     <div class="seg-tabs mt-2" id="waMainTabs">
       <button type="button" class="${subtab === 'connect' ? 'on' : ''}" onclick="setWaSubtab('connect')">${tr('ربط واتساب', 'Connexion', 'Connect')}</button>
+      <button type="button" class="${subtab === 'send' ? 'on' : ''}" onclick="setWaSubtab('send')">${tr('إرسال لزبون 📤', 'Envoyer 📤', 'Send 📤')}</button>
       <button type="button" class="${subtab === 'train' ? 'on' : ''}" onclick="setWaSubtab('train')">${tr('درّب وكيلك 🧠', 'Former 🧠', 'Train 🧠')}</button>
       <button type="button" class="${subtab === 'test' ? 'on' : ''}" onclick="setWaSubtab('test')">${tr('جرّب الردود', 'Tester', 'Test')}</button>
     </div>
 
-    ${subtab === 'train' ? trainSection : subtab === 'test' ? testSection : connectSection}
+    ${subtab === 'send' ? sendSection : subtab === 'train' ? trainSection : subtab === 'test' ? testSection : connectSection}
   `;
 }
 
@@ -1706,3 +1829,266 @@ export async function sendSelectedInvViaAgent(e) {
   return sendInvViaAgent(invNum, fmt);
 }
 
+/* ---------- v48: QR Anti-Ban Toggle, Owner Alerts & Merchant Direct Send (Sections 3 & 4) ---------- */
+export async function toggleWaAntiBan(enabled) {
+  const next = Boolean(enabled);
+  S.WA.qr_anti_ban = next;
+  if (S.BZ && typeof S.BZ === 'object') S.BZ._wa_qr_anti_ban = next;
+
+  if (S.DEMO || !S.WS) {
+    toast(next
+      ? tr('تم تفعيل وضع الحماية من الحظر (موصى به) ✓', 'Mode anti-blocage activé ✓', 'Anti-Ban Protection enabled ✓')
+      : tr('تم إيقاف وضع الحماية من الحظر — الرد فوري بدون تأخير', 'Mode anti-blocage désactivé — réponses immédiates', 'Anti-Ban Protection disabled — instant replies'));
+    return;
+  }
+
+  if (isOfflineNow() || S.OFFLINE) {
+    toast(tr('تم حفظ الإعداد محليًا — سيتزامن عند توفر الإنترنت', 'Enregistré localement', 'Saved locally'));
+    return;
+  }
+
+  try {
+    const resp = await postWaApi('/api/whatsapp/config', {
+      workspace_id: S.WS,
+      qr_anti_ban: next,
+      qr_anti_ban_only: true
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || tr('تعذر حفظ إعداد الحماية', 'Impossible d’enregistrer', 'Could not save setting'));
+    S.WA.qr_anti_ban = typeof data.qr_anti_ban === 'boolean' ? data.qr_anti_ban : next;
+    toast(S.WA.qr_anti_ban
+      ? tr('تم تفعيل وضع الحماية من الحظر فوراً ✓', 'Mode anti-blocage activé immédiatement ✓', 'Anti-Ban Protection enabled immediately ✓')
+      : tr('تم إيقاف وضع الحماية من الحظر فوراً', 'Mode anti-blocage désactivé immédiatement', 'Anti-Ban Protection disabled immediately'));
+  } catch (err) {
+    toast(err.message || tr('تعذر تحديث وضع الحماية', 'Échec de la mise à jour', 'Failed to update Anti-Ban'));
+  }
+}
+
+export async function clearWaOwnerAlert(alertId) {
+  const cur = Array.isArray(S.WA.alerts) ? S.WA.alerts : [];
+  const next = alertId ? cur.filter(a => a.id !== alertId) : [];
+  S.WA.alerts = next;
+  if (S.BZ && typeof S.BZ === 'object') S.BZ._wa_alerts = next;
+  window.render();
+  if (S.DEMO || !S.WS || isOfflineNow() || S.OFFLINE) return;
+  try {
+    await postWaApi('/api/whatsapp/alerts/clear', { workspace_id: S.WS, alert_id: alertId || '' });
+  } catch (_) {}
+}
+
+export function openWaDirectForClient(clientIndex) {
+  const c = S.C[clientIndex];
+  if (document.getElementById('dlg')?.open) document.getElementById('dlg').close();
+  S.WA.subtab = 'send';
+  S.WA.direct_result = null;
+  if (c) {
+    S.WA.direct_client_name = c[0] || '';
+    S.WA.direct_phone = c[1] || '';
+  }
+  window.go(8);
+}
+
+export function onWaDirectClientSelect(idxStr) {
+  if (idxStr === '' || idxStr === null || idxStr === undefined) {
+    S.WA.direct_client_name = '';
+    const nameEl = document.getElementById('waDirectClientName');
+    if (nameEl) nameEl.value = '';
+    return;
+  }
+  const c = S.C[Number(idxStr)];
+  if (!c) return;
+  S.WA.direct_client_name = c[0] || '';
+  S.WA.direct_phone = c[1] || '';
+  const phoneEl = document.getElementById('waDirectPhone');
+  const nameEl = document.getElementById('waDirectClientName');
+  if (phoneEl) phoneEl.value = c[1] || '';
+  if (nameEl) nameEl.value = c[0] || '';
+}
+
+function compressDirectImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(tr('تعذر قراءة الصورة', 'Impossible de lire la photo', 'Failed to read photo')));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error(tr('ملف صورة غير صالح', 'Image invalide', 'Invalid image file')));
+      img.onload = () => {
+        let maxEdge = 1024;
+        let q = 0.75;
+        let dataUrl = '';
+        for (let attempt = 0; attempt < 4; attempt++) {
+          let w = img.naturalWidth || img.width || 1;
+          let h = img.naturalHeight || img.height || 1;
+          if (w > maxEdge || h > maxEdge) {
+            const ratio = Math.min(maxEdge / w, maxEdge / h);
+            w = Math.max(1, Math.round(w * ratio));
+            h = Math.max(1, Math.round(h * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          dataUrl = canvas.toDataURL('image/jpeg', q);
+          const estBytes = Math.floor(((dataUrl.split(',')[1] || '').length * 3) / 4);
+          if (estBytes <= 460 * 1024) break;
+          q = Math.max(0.45, q - 0.12);
+          maxEdge = Math.max(640, Math.round(maxEdge * 0.8));
+        }
+        resolve({ dataUrl, mime: 'image/jpeg' });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function pickWaDirectPhoto(e) {
+  const file = e.target?.files?.[0];
+  if (!file) return;
+  if (!/^image\//i.test(file.type || '')) {
+    return toast(tr('اختر ملف صورة صالحًا', 'Choisissez une image valide', 'Please choose a valid image'));
+  }
+  try {
+    const { dataUrl, mime } = await compressDirectImageFile(file);
+    S.WA.direct_img = dataUrl;
+    S.WA.direct_img_mime = mime;
+    window.render();
+  } catch (err) {
+    toast(err.message || tr('تعذر تجهيز الصورة', 'Échec du traitement de l’image', 'Failed to process photo'));
+  }
+}
+
+export function clearWaDirectPhoto() {
+  S.WA.direct_img = '';
+  const inp = document.getElementById('waDirectPhotoInput');
+  if (inp) inp.value = '';
+  window.render();
+}
+
+export async function sendWaDirect(e) {
+  e.preventDefault();
+  if (S.WA.direct_sending) return;
+  if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
+    return toast(tr('الإرسال عبر واتساب يتطلب اتصالًا بالإنترنت.', 'L’envoi WhatsApp nécessite Internet.', 'Sending via WhatsApp requires internet.'));
+  }
+  if (!isPro() && !hasProTrial()) {
+    return showUpgrade(
+      tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+      tr('انتهت مدة تجربتك المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!')
+    );
+  }
+
+  const fd = new FormData(e.target);
+  const phone = String(fd.get('customer_phone') || '').trim();
+  const cName = String(fd.get('customer_name') || '').trim();
+  const message = String(fd.get('message') || '').trim();
+  const link = String(fd.get('link') || '').trim();
+  const invNum = String(fd.get('invoice_num') || '').trim();
+  const templateName = String(fd.get('template_name') || '').trim();
+
+  S.WA.direct_phone = phone;
+  S.WA.direct_client_name = cName;
+
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 8) {
+    S.WA.direct_result = {
+      ok: false,
+      text: tr('رقم واتساب غير صالح — أدخل 8 أرقام موريتانية (أو 222 + 8 أرقام).', 'Numéro WhatsApp invalide (8 chiffres ou 222 + 8 chiffres).', 'Invalid WhatsApp number (enter 8 digits or 222 + 8 digits).')
+    };
+    window.render();
+    return;
+  }
+
+  if (!message && !link && !S.WA.direct_img && !invNum && !templateName) {
+    S.WA.direct_result = {
+      ok: false,
+      text: tr('اكتب رسالة أو رابطًا أو أرفق صورة أو فاتورة أولًا.', 'Saisissez un message, un lien, une photo ou une facture.', 'Enter a message, link, photo, or invoice first.')
+    };
+    window.render();
+    return;
+  }
+
+  if (S.DEMO) {
+    const targetLabel = cName || ('+' + (digits.length === 8 ? '222' + digits : digits));
+    const summary = [message, link, S.WA.direct_img ? tr('[صورة]', '[Photo]', '[Photo]') : '', invNum ? `[${invNum}]` : ''].filter(Boolean).join(' — ');
+    S.WA.messages = [
+      { direction: 'out', body: `${tr('[إرسال مباشر]', '[Envoi direct]', '[Direct send]')} ${summary}`, png_data_url: S.WA.direct_img || null, customer_name: targetLabel, created_at: new Date().toISOString() },
+      ...(S.WA.messages || [])
+    ];
+    S.WA.monthly_used = (S.WA.monthly_used || 0) + 1;
+    S.WA.direct_img = '';
+    S.WA.direct_result = {
+      ok: true,
+      text: tr(`تم الإرسال إلى ${targetLabel} ✓`, `Envoyé à ${targetLabel} ✓`, `Sent to ${targetLabel} ✓`)
+    };
+    e.target.reset();
+    window.render();
+    toast(S.WA.direct_result.text);
+    return;
+  }
+
+  let invoicePayload = null;
+  if (invNum) {
+    const inv = getInv(invNum);
+    if (inv) {
+      invoicePayload = {
+        invoice_number: inv.n,
+        customer_name: cName || clientName(inv.c),
+        items: (inv.items && inv.items.length) ? inv.items : [{ description: inv.desc || t('product_lbl'), unit_price: inv.t }],
+        total: inv.t,
+        date: inv.created_at || day(0),
+        due_date: inv.due,
+        is_draft: Boolean(inv.draft),
+        format: getWaTraining().invoice_media === 'none' ? 'image' : getWaTraining().invoice_media
+      };
+    }
+  }
+
+  const imgBase64 = S.WA.direct_img ? String(S.WA.direct_img).split(',')[1] || '' : '';
+
+  S.WA.direct_sending = true;
+  S.WA.direct_result = null;
+  window.render();
+
+  try {
+    const resp = await postWaApi('/api/whatsapp/send-direct', {
+      workspace_id: S.WS,
+      customer_phone: phone,
+      customer_name: cName,
+      message,
+      link,
+      image_base64: imgBase64,
+      image_mime: S.WA.direct_img_mime || 'image/jpeg',
+      invoice_data: invoicePayload,
+      template_name: templateName
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(data.error || tr('تعذر الإرسال عبر الوكيل', 'Échec de l’envoi via l’agent', 'Failed to send via Agent'));
+    }
+    const confirmText = data.confirmation
+      ? `${data.confirmation} ✓`
+      : tr(`تم الإرسال إلى ${cName || ('+' + (data.phone || phone))} ✓`, `Envoyé à ${cName || ('+' + (data.phone || phone))} ✓`, `Sent to ${cName || ('+' + (data.phone || phone))} ✓`);
+    S.WA.direct_img = '';
+    S.WA.direct_result = { ok: true, text: confirmText };
+    if (typeof data.quota_used === 'number') S.WA.monthly_used = data.quota_used;
+    const summary = [message, link, imgBase64 ? tr('[صورة]', '[Photo]', '[Photo]') : '', invNum ? `[${invNum}]` : ''].filter(Boolean).join(' — ');
+    S.WA.messages = [
+      { direction: 'out', body: `${tr('[إرسال مباشر]', '[Envoi direct]', '[Direct send]')} ${summary}`, customer_name: cName || ('+' + (data.phone || phone)), created_at: new Date().toISOString() },
+      ...(S.WA.messages || [])
+    ];
+    toast(confirmText);
+  } catch (err) {
+    S.WA.direct_result = {
+      ok: false,
+      text: err.message || tr('تعذر الإرسال عبر الوكيل', 'Échec de l’envoi', 'Failed to send')
+    };
+    toast(S.WA.direct_result.text);
+  } finally {
+    S.WA.direct_sending = false;
+    window.render();
+  }
+}

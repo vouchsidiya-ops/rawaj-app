@@ -57,6 +57,7 @@ export const S = {
     brand_agent_ready: false,
     connection_mode: 'qr',
     qr_connected: false,
+    qr_anti_ban: true,
     qr_status: 'idle',
     qr_data_url: null,
     qr_pairing_code: null,
@@ -70,7 +71,14 @@ export const S = {
     greeting: '',
     monthly_used: 0,
     monthly_limit: 100,
-    messages: []
+    messages: [],
+    alerts: [],
+    direct_phone: '',
+    direct_client_name: '',
+    direct_img: '',
+    direct_img_mime: 'image/jpeg',
+    direct_sending: false,
+    direct_result: null
   },
   WA_ADM: {}
 };
@@ -143,6 +151,7 @@ export function resetApp() {
     brand_agent_ready: false,
     connection_mode: 'qr',
     qr_connected: false,
+    qr_anti_ban: true,
     qr_status: 'idle',
     qr_data_url: null,
     qr_pairing_code: null,
@@ -156,7 +165,14 @@ export function resetApp() {
     greeting: '',
     monthly_used: 0,
     monthly_limit: 100,
-    messages: []
+    messages: [],
+    alerts: [],
+    direct_phone: '',
+    direct_client_name: '',
+    direct_img: '',
+    direct_img_mime: 'image/jpeg',
+    direct_sending: false,
+    direct_result: null
   };
   S.WA_ADM = {};
   S.tab = 0;
@@ -787,6 +803,7 @@ function populateDemoData(startPlan) {
     brand_agent_ready: false,
     connection_mode: 'qr',
     qr_connected: false,
+    qr_anti_ban: true,
     qr_status: 'idle',
     qr_data_url: null,
     qr_pairing_code: null,
@@ -797,6 +814,13 @@ function populateDemoData(startPlan) {
     admin_enabled: true,
     shop_enabled: true,
     auto_issue: false,
+    alerts: [],
+    direct_phone: '',
+    direct_client_name: '',
+    direct_img: '',
+    direct_img_mime: 'image/jpeg',
+    direct_sending: false,
+    direct_result: null,
     greeting: tr(
       `مرحبًا بك في ${shopName}! التوصيل والتسليم متاح داخل نواكشوط.`,
       `Bienvenue chez ${shopName} ! Livraison disponible à Nouakchott.`,

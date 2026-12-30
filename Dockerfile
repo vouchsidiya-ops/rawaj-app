@@ -9,6 +9,7 @@ COPY index.html sw.js manifest.webmanifest icon.png icon-192.png server.js ./
 COPY css ./css
 COPY js ./js
 COPY assets ./assets
+COPY vendor ./vendor
 COPY lib ./lib
 
 ENV NODE_ENV=production

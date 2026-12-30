@@ -14,6 +14,7 @@ create table if not exists public.whatsapp_configs (
   auto_issue boolean not null default false, -- false = ask merchant (Draft), true = auto-issue
   connection_mode text not null default 'qr' check (connection_mode in ('qr', 'cloud_api')),
   qr_connected boolean not null default false,
+  qr_anti_ban boolean not null default true,
   greeting text not null default '',
   updated_at timestamptz not null default now()
 );
@@ -21,9 +22,10 @@ create table if not exists public.whatsapp_configs (
 -- Safe additive column upgrades if re-running on an existing database
 alter table public.whatsapp_configs add column if not exists connection_mode text not null default 'qr';
 alter table public.whatsapp_configs add column if not exists qr_connected boolean not null default false;
+alter table public.whatsapp_configs add column if not exists qr_anti_ban boolean not null default true;
 alter table public.whatsapp_configs add column if not exists training_data jsonb not null default '{}'::jsonb;
 
--- 2. Incoming & outgoing WhatsApp messages log + monthly quota tracking (40 out/month/shop)
+-- 2. Incoming & outgoing WhatsApp messages log + monthly quota tracking (100 out/month/shop)
 create table if not exists public.whatsapp_messages (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces(id) on delete cascade,
@@ -76,7 +78,7 @@ create policy "wa_messages_member_select"
     or public.is_admin()
   );
 
--- 4. Merchant safe RPC: read own workspace WhatsApp status, quota (40/month for Pro, 2-day free trial for Basic), and recent log
+-- 4. Merchant safe RPC: read own workspace WhatsApp status, quota (100/month for Pro, 30-day free trial for Basic), and recent log
 create or replace function public.get_whatsapp_status(w uuid)
 returns jsonb
 language plpgsql
@@ -113,15 +115,15 @@ begin
     elsif ws_ta ? '_trial_started_at' and coalesce(ws_ta->>'_trial_started_at', '') <> '' then
       begin
         trial_start := (ws_ta->>'_trial_started_at')::timestamptz;
-        trial_expired := (now() >= trial_start + interval '2 days');
+        trial_expired := (now() >= trial_start + interval '30 days');
       exception when others then
         trial_expired := false;
       end;
     end if;
   end if;
-  quota_lim := 40;
+  quota_lim := 100;
 
-  select workspace_id, phone_number_id, display_phone, has_token, admin_enabled, shop_enabled, auto_issue, connection_mode, qr_connected, greeting, updated_at
+  select workspace_id, phone_number_id, display_phone, has_token, admin_enabled, shop_enabled, auto_issue, connection_mode, qr_connected, qr_anti_ban, greeting, updated_at
   into cfg
   from public.whatsapp_configs
   where workspace_id = w;
@@ -151,10 +153,11 @@ begin
     'auto_issue', coalesce(cfg.auto_issue, false),
     'connection_mode', coalesce(cfg.connection_mode, 'qr'),
     'qr_connected', coalesce(cfg.qr_connected, false),
+    'qr_anti_ban', coalesce(cfg.qr_anti_ban, true),
     'greeting', coalesce(cfg.greeting, ''),
     'is_trial', is_trial,
     'trial_expired', trial_expired,
-    'trial_days', 2,
+    'trial_days', 30,
     'monthly_used', used_cnt,
     'monthly_limit', quota_lim,
     'messages', recent_msgs

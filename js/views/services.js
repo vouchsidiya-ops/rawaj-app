@@ -19,8 +19,8 @@ function hasConfiguredBackend() {
   return Boolean(getApiBase()) || !/\.github\.io$/i.test(location.hostname);
 }
 
-/** Compress uploaded/captured product image to lightweight crisp JPEG data URL (~15-25KB). */
-function compressImageFile(file, maxDim = 320, quality = 0.74) {
+/** Compress uploaded/captured product image to crisp JPEG (<=1024px, quality ~0.75, strictly <500KB). */
+function compressImageFile(file, maxDim = 1024, quality = 0.75, maxBytes = 480 * 1024) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const done = (fn, val) => {
@@ -30,31 +30,60 @@ function compressImageFile(file, maxDim = 320, quality = 0.74) {
       fn(val);
     };
     const timer = setTimeout(() => done(reject, new Error(tr('استغرقت قراءة الصورة وقتًا طويلًا، حاول بصورة أخرى', 'Lecture de l’image trop longue, réessayez', 'Image loading timed out, try another photo'))), 15000);
-    const reader = new FileReader();
-    reader.onerror = () => done(reject, new Error(tr('تعذر قراءة الصورة', 'Impossible de lire l’image', 'Failed to read image')));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => done(reject, new Error(tr('ملف الصورة غير صالح', 'Fichier image invalide', 'Invalid image file')));
-      img.onload = () => {
-        try {
-          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-          const w = Math.max(1, Math.round(img.width * scale));
-          const h = Math.max(1, Math.round(img.height * scale));
+
+    const encodeSource = (src, origW, origH) => {
+      try {
+        const attempts = [
+          { edge: maxDim, q: quality },
+          { edge: maxDim, q: Math.max(0.55, quality - 0.12) },
+          { edge: Math.min(maxDim, 768), q: 0.62 },
+          { edge: Math.min(maxDim, 640), q: 0.52 }
+        ];
+        const maxB64Len = Math.floor((maxBytes * 4) / 3) + 64;
+        let out = '';
+        for (const step of attempts) {
+          const scale = Math.min(1, step.edge / Math.max(origW || 1, origH || 1));
+          const w = Math.max(1, Math.round((origW || step.edge) * scale));
+          const h = Math.max(1, Math.round((origH || step.edge) * scale));
           const cv = document.createElement('canvas');
           cv.width = w;
           cv.height = h;
           const ctx = cv.getContext('2d');
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          done(resolve, cv.toDataURL('image/jpeg', quality));
-        } catch (err) {
-          done(reject, err);
+          ctx.drawImage(src, 0, 0, w, h);
+          out = cv.toDataURL('image/jpeg', step.q);
+          if (out.length <= maxB64Len) break;
         }
-      };
-      img.src = reader.result;
+        done(resolve, out);
+      } catch (err) {
+        done(reject, err);
+      }
     };
-    reader.readAsDataURL(file);
+
+    if (typeof createImageBitmap === 'function') {
+      createImageBitmap(file).then(bmp => {
+        try {
+          encodeSource(bmp, bmp.width, bmp.height);
+        } finally {
+          bmp.close?.();
+        }
+      }).catch(() => fallbackRead());
+      return;
+    }
+
+    function fallbackRead() {
+      const reader = new FileReader();
+      reader.onerror = () => done(reject, new Error(tr('تعذر قراءة الصورة', 'Impossible de lire l’image', 'Failed to read image')));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => done(reject, new Error(tr('ملف الصورة غير صالح', 'Fichier image invalide', 'Invalid image file')));
+        img.onload = () => encodeSource(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+    fallbackRead();
   });
 }
 
@@ -400,7 +429,7 @@ export async function pickProdPhoto(input, target = 'form') {
   if (!file) return;
   try {
     toast(tr('جارٍ تجهيز الصورة…', 'Préparation de l’image…', 'Preparing image…'));
-    const dataUrl = await compressImageFile(file, target === 'ai' ? 512 : 300, 0.76);
+    const dataUrl = await compressImageFile(file, target === 'ai' ? 1024 : 360, 0.75, 480 * 1024);
     if (target === 'ai') {
       S.INV_AI.pendingImg = dataUrl;
       S.INV_AI.pendingMime = 'image/jpeg';
@@ -520,7 +549,7 @@ async function executeInvAi(userContent, photoDataUrl, imageMime, isRetry = fals
   }
 
   S.INV_AI.lastReq = { userContent, photoDataUrl, imageMime };
-  const prevHistory = S.INV_AI.chat.filter(m => !m.isError).slice(-8).map(m => ({ role: m.role, content: m.content }));
+  const prevHistory = S.INV_AI.chat.filter(m => !m.isError).slice(-6).map(m => ({ role: m.role, content: m.content }));
   if (!isRetry) {
     S.INV_AI.chat.push({ role: 'user', content: userContent, photo: photoDataUrl });
   } else if (S.INV_AI.chat.length && S.INV_AI.chat[S.INV_AI.chat.length - 1]?.isError) {
@@ -577,7 +606,10 @@ async function executeInvAi(userContent, photoDataUrl, imageMime, isRetry = fals
         messages: prevHistory,
         image_base64: imageBase64,
         image_mime: imageMime || 'image/jpeg',
-        context: { business: S.BIZ, products: S.P.map(p => ({ name: p.name, cat: p.cat, qty: p.qty, cost: p.cost, price: p.price, minQty: p.minQty, soldQty: p.soldQty })) }
+        context: {
+          business: S.BIZ,
+          products: S.P.slice(0, 50).map(p => ({ name: p.name, cat: p.cat, qty: p.qty, cost: p.cost, price: p.price }))
+        }
       };
       const ctrl = new AbortController();
       const hardTimeout = setTimeout(() => ctrl.abort(), 58000);
@@ -601,7 +633,16 @@ async function executeInvAi(userContent, photoDataUrl, imageMime, isRetry = fals
       }
       const data = await resp.json().catch(() => ({}));
       if (resp.status === 403) throw new Error(data.error || tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'));
-      if (!resp.ok) throw new Error(data.error || tr('تعذّر تحليل الصورة، تحقق من الاتصال ومفتاح الذكاء الاصطناعي وحاول مجدداً.', 'Impossible d’analyser la photo — vérifiez la connexion et la clé IA puis réessayez.', 'Could not analyze image — check connection and AI key, then retry.'));
+      if (!resp.ok) {
+        const detailParts = [];
+        if (data.gemini_status) detailParts.push(`HTTP ${data.gemini_status}`);
+        if (data.model) detailParts.push(data.model);
+        const realErr = data.error || tr('تعذّر تحليل الصورة، تحقق من الاتصال ومفتاح الذكاء الاصطناعي وحاول مجدداً.', 'Impossible d’analyser la photo — vérifiez la connexion et la clé IA puis réessayez.', 'Could not analyze image — check connection and AI key, then retry.');
+        const err = new Error(detailParts.length && !realErr.includes(String(data.gemini_status)) ? `${realErr} [${detailParts.join(' · ')}]` : realErr);
+        err.status = resp.status;
+        err.isRealServerErr = resp.status !== 504;
+        throw err;
+      }
       if (!isPro()) consumeProTrial(tr('وكيل المنتجات الذكي', 'Agent Produits', 'Product AI'));
       S.INV_AI.chat.push({
         role: 'assistant',
@@ -625,9 +666,11 @@ async function executeInvAi(userContent, photoDataUrl, imageMime, isRetry = fals
       'Impossible d’analyser l’image — vérifiez votre connexion et la clé IA puis réessayez.',
       'Could not analyze the image — check your connection and AI key, then try again.'
     );
-    const displayMsg = rawMsg && !/^Failed to fetch|NetworkError|Load failed/i.test(rawMsg)
-      ? (rawMsg.includes('تعذّر تحليل الصورة') ? rawMsg : `${friendly}\n(${rawMsg})`)
-      : friendly;
+    const displayMsg = err?.isRealServerErr && rawMsg
+      ? rawMsg
+      : (rawMsg && !/^Failed to fetch|NetworkError|Load failed/i.test(rawMsg)
+          ? (rawMsg.includes('تعذّر تحليل الصورة') ? rawMsg : `${friendly}\n(${rawMsg})`)
+          : friendly);
     S.INV_AI.chat.push({ role: 'assistant', content: displayMsg, actions: [], isError: true });
   } finally {
     clearInterval(waitTimer);

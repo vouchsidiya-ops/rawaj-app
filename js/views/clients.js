@@ -142,6 +142,7 @@ export function clientSheet(i) {
     <div class="sheet-action-grid">
       <a class="btn sheet-act-btn acc" target="_blank" rel="noopener" href="${esc(clientReminderHref(i))}" style="text-decoration:none">${ico('whatsapp', 17)}<span>${remindLbl}</span></a>
       <button type="button" class="sheet-act-btn p" onclick="dlg.close();newForm(${i})">${ico('receipt', 17)}<span>${t('btn_add_inv')}</span></button>
+      <button type="button" class="sheet-act-btn" onclick="openWaDirectForClient(${i})">${ico('whatsapp', 17)}<span>${tr('أرسل عبر الوكيل', 'Envoyer via agent', 'Send via Agent')}</span></button>
       <button type="button" class="sheet-act-btn" onclick="statement(${i})">${ico('file', 17)}<span>${t('btn_statement')}</span></button>
       <button type="button" class="sheet-act-btn" onclick="clientForm(${i})">${ico('edit', 17)}<span>${t('btn_edit')}</span></button>
     </div>
