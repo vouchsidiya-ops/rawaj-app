@@ -71,12 +71,12 @@ Deno.serve(async req => {
     const isClaude = apiKey.startsWith('sk-ant-');
     const models = isClaude
       ? ['claude-haiku-4-5', 'claude-3-5-haiku-latest']
-      : ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+      : ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'];
 
     let lastStatus = 500;
     let lastMsg = 'الخدمة مزدحمة مؤقتًا';
 
-    const fetchT = async (url: string, init: RequestInit, ms = 22000) => {
+    const fetchT = async (url: string, init: RequestInit, ms = 14000) => {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), ms);
       try { return await fetch(url, { ...init, signal: ctrl.signal }); }

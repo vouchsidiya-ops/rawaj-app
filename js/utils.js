@@ -1,6 +1,6 @@
 import { t, tr, fmtMoney, payMethodLabel, statusLabel } from './i18n.js';
 
-export const APP_VERSION = 'v45';
+export const APP_VERSION = 'v46';
 
 export const FONTS = [
   'Cairo', 'Tajawal', 'Almarai', 'El Messiri',

@@ -790,7 +790,7 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v45',
+      version: 'v46',
       cors: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(aiKey),
@@ -799,6 +799,8 @@ export function createApp(opts = {}) {
       ai_configured: Boolean(aiKey),
       ai_key_valid_format: aiKeyValidFormat,
       ai_primary_model: 'gemini-3.8-flash',
+      ai_hedge_model: 'gemini-3.5-flash-lite',
+      ai_hedged_fallback: true,
       ai_timeout_ms: 55000,
       ai_in_flight: aiInFlight,
       service_role_configured: Boolean(opts.serviceSupabaseFactory || (srk && !srk.startsWith('sb_publishable_'))),

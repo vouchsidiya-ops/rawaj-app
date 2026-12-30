@@ -293,8 +293,10 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v45');
+    assert.equal(hj.version, 'v46');
     assert.equal(hj.ai_primary_model, 'gemini-3.8-flash');
+    assert.equal(hj.ai_hedge_model, 'gemini-3.5-flash-lite');
+    assert.equal(hj.ai_hedged_fallback, true);
     assert.equal(hj.ai_timeout_ms, 55000);
 
     const opt = await fetch(`${base}/api/whatsapp/qr/start`, {
@@ -636,8 +638,8 @@ test('Inventory AI enforces timeout fallback, rejects malformed keys, and handle
       });
     }
   });
-  assert.deepEqual(tried, ['gemini-3.8-flash', 'gemini-3.6-flash']);
-  assert.equal(fbRes.model, 'gemini-3.6-flash');
+  assert.deepEqual(tried, ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+  assert.equal(fbRes.model, 'gemini-3.5-flash-lite');
   assert.equal(fbRes.actions[0].name, 'هاتف ردمي 12');
 
   // 3. 6 concurrent requests run completely in parallel (not serialized)
@@ -800,6 +802,53 @@ test('Zero-bounce regression guard: no codebase path triggers Supabase emails to
   const srvSrc = await fs.readFile(path.resolve('server.js'), 'utf8');
   assert.ok(/createUser\s*\(\{[\s\S]*?email_confirm:\s*true/m.test(srvSrc), 'server.js createUser must set email_confirm: true');
 });
+
+test('Smart hedged parallel AI racing launches gemini-3.5-flash-lite when gemini-3.8-flash stalls and aborts the slower call', async () => {
+  // 1) When primary stalls (600ms) and hedge replies in 25ms after 60ms delay -> returns hedge in ~85ms and aborts primary!
+  let primaryAborted = false;
+  const t0 = Date.now();
+  const slowRace = await generateInventoryReply({
+    apiKey: 'AIzaSyTestDummyKeyForUnitTest12345',
+    message: 'هاتف ردمي 12 السعر 3000',
+    hedgeDelayMs: 60,
+    caller: async (_key, model, _msgs, _sys, _img, _mime, _ms, signal) => {
+      if (model === 'gemini-3.8-flash') {
+        await new Promise((resolve, reject) => {
+          const tm = setTimeout(resolve, 600);
+          signal?.addEventListener('abort', () => {
+            primaryAborted = true;
+            clearTimeout(tm);
+            reject(Object.assign(new Error('Cancelled'), { status: 499, code: 'CANCELLED' }));
+          }, { once: true });
+        });
+        return JSON.stringify({ text: 'بطيء', actions: [] });
+      }
+      await new Promise(r => setTimeout(r, 25));
+      return JSON.stringify({ text: 'سريع عبر 3.5-flash-lite ✓', actions: [] });
+    }
+  });
+  const elapsed = Date.now() - t0;
+  assert.equal(slowRace.model, 'gemini-3.5-flash-lite');
+  assert.equal(primaryAborted, true);
+  assert.ok(elapsed < 350, `Hedged race should finish fast (<350ms), took ${elapsed}ms`);
+
+  // 2) When primary replies fast (15ms < 200ms hedgeDelayMs) -> hedge is NEVER even invoked!
+  const calledModels = [];
+  const fastRace = await generateInvoiceReply({
+    apiKey: 'AIzaSyTestDummyKeyForUnitTest12345',
+    messages: [{ role: 'user', content: 'جاهز' }],
+    context: { business: 'رواج', invoices: [] },
+    hedgeDelayMs: 200,
+    caller: async (_key, model) => {
+      calledModels.push(model);
+      await new Promise(r => setTimeout(r, 15));
+      return JSON.stringify({ text: 'جاهز ✓', actions: [] });
+    }
+  });
+  assert.equal(fastRace.model, 'gemini-3.8-flash');
+  assert.deepEqual(calledModels, ['gemini-3.8-flash']);
+});
+
 
 
 
