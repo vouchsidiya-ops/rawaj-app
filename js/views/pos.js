@@ -1,4 +1,5 @@
 import { S, isPro, payLines, run, getGoal, setGoalVal, deductStockForItems, getBrandIdentity } from '../state.js';
+import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, day, open_, ok, pal, font, logoURL, toast } from '../utils.js';
 import { t, tr } from '../i18n.js';
 import { ico } from '../icons.js';
@@ -146,6 +147,7 @@ export function posCheckout(e) {
 
   const walkinName = tr('عميل نقدي', 'Client comptant', 'Walk-in client');
   let createdNum = '';
+  const offlineMode = !S.DEMO && (isOfflineNow() || S.OFFLINE);
   run(async () => {
     let clientIdx = rawC === '__walkin__' ? S.C.findIndex(c => c[0] === walkinName || c[0] === 'عميل نقدي') : +rawC;
     let dbClientId = clientIdx >= 0 ? S.C[clientIdx]?.[4] : null;
@@ -155,6 +157,12 @@ export function posCheckout(e) {
         S.C.push([walkinName, '', '', '', cid]);
         clientIdx = S.C.length - 1;
         dbClientId = cid;
+      } else if (isOfflineNow() || S.OFFLINE) {
+        const cid = makeTempId('tmp_c');
+        S.C.push([walkinName, '', '', '', cid]);
+        clientIdx = S.C.length - 1;
+        dbClientId = cid;
+        enqueueOfflineAction(S.WS, 'add_client', { tempId: cid, name: walkinName, whatsapp: '', business: '', notes: '' });
       } else {
         const ins = ok(await S.db.from('clients').insert({ workspace_id: S.WS, name: walkinName, whatsapp: '', business: '', notes: '' }).select('id').single());
         dbClientId = ins.id;
@@ -170,6 +178,7 @@ export function posCheckout(e) {
       unit_price: it.qty * it.price
     }));
     const cartSnapshot = S.posCart.map(it => ({ service_id: it.id, description: it.name, qty: it.qty }));
+    const dueStr = pmode === 'credit' ? day(7) : day(0);
 
     if (S.DEMO) {
       S.V.push({
@@ -180,7 +189,7 @@ export function posCheckout(e) {
         desc: lines[0].description,
         items: lines.map((l, idx) => ({ id: 'i-' + Date.now() + '-' + idx, ...l })),
         t: total,
-        due: pmode === 'credit' ? day(7) : day(0),
+        due: dueStr,
         created_at: day(0),
         draft: false,
         pay: payAmt > 0 ? [{ id: 'pay-' + Date.now(), a: payAmt, m: method, d: day(0), r: 'POS' }] : []
@@ -190,9 +199,41 @@ export function posCheckout(e) {
       return;
     }
 
+    if (isOfflineNow() || S.OFFLINE) {
+      const tempInvId = makeTempId('tmp_v');
+      S.V.push({
+        id: tempInvId,
+        n: createdNum,
+        c: clientIdx,
+        p: S.posCart[0].idx,
+        desc: lines[0].description,
+        items: lines.map((l, idx) => ({ id: makeTempId('tmp_i') + idx, ...l })),
+        t: total,
+        due: dueStr,
+        created_at: day(0),
+        draft: false,
+        pay: payAmt > 0 ? [{ id: makeTempId('tmp_pay'), a: payAmt, m: method, d: day(0), r: 'POS' }] : []
+      });
+      await deductStockForItems(cartSnapshot);
+      enqueueOfflineAction(S.WS, 'add_invoice', {
+        tempId: tempInvId,
+        number: createdNum,
+        clientId: dbClientId,
+        clientTempId: String(dbClientId || '').startsWith('tmp_') ? dbClientId : '',
+        clientName: S.C[clientIdx]?.[0] || walkinName,
+        clientWa: S.C[clientIdx]?.[1] || '',
+        dueDate: dueStr,
+        isDraft: false,
+        items: lines,
+        initPayment: payAmt > 0 ? { amount: payAmt, method, ref: 'POS', paidAt: day(0) } : null
+      });
+      S.posCart = [];
+      return;
+    }
+
     const inv = ok(
       await S.db.from('invoices')
-        .insert({ workspace_id: S.WS, client_id: dbClientId, number: createdNum, due_date: pmode === 'credit' ? day(7) : day(0) })
+        .insert({ workspace_id: S.WS, client_id: dbClientId, number: createdNum, due_date: dueStr })
         .select()
         .single()
     );
@@ -214,9 +255,11 @@ export function posCheckout(e) {
     }
     await deductStockForItems(cartSnapshot);
     S.posCart = [];
-  }, pmode === 'credit'
-    ? tr('تم تسجيل الفاتورة الآجلة ✓', 'Facture à crédit enregistrée ✓', 'Credit invoice saved ✓')
-    : tr('تم إتمام البيع وإصدار الإيصال ✓', 'Vente validée et reçu créé ✓', 'Sale completed & receipt issued ✓')).then(() => {
+  }, offlineMode
+    ? tr('تم تسجيل البيع بدون إنترنت وسيُزامَن تلقائيًا ✓', 'Vente enregistrée hors ligne (sync auto) ✓', 'Sale saved offline (auto-sync ready) ✓')
+    : pmode === 'credit'
+      ? tr('تم تسجيل الفاتورة الآجلة ✓', 'Facture à crédit enregistrée ✓', 'Credit invoice saved ✓')
+      : tr('تم إتمام البيع وإصدار الإيصال ✓', 'Vente validée et reçu créé ✓', 'Sale completed & receipt issued ✓')).then(() => {
     if (createdNum && window.show) setTimeout(() => window.show(createdNum), 180);
   });
 }

@@ -129,6 +129,10 @@
             <button class="sm" id="demoExitBtn" onclick="exitDemo()">دخول لحسابك</button>
           </div>
         </div>
+        <div id="offlineBanner" class="offline-banner" hidden role="status" aria-live="polite">
+          <span id="offlineBannerTxt">وضع بدون إنترنت</span>
+          <button type="button" class="sm acc" id="offlineSyncBtn" hidden onclick="syncOfflineNow()">مزامنة الآن</button>
+        </div>
         <div id="view"></div>
       </main>
     </div>
@@ -155,7 +159,7 @@
 
   <dialog id="dlg"></dialog>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+  <script src="vendor/supabase.js"></script>
   <script type="module" src="js/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

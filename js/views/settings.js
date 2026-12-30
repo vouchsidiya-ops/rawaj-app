@@ -1,4 +1,5 @@
 import { S, isPro, run, resetApp, brand, getOwnerName, getLoginWhatsApp, getBrandIdentity, getOwnerInitials, avatarBadgeHTML, BRAND_PRESETS } from '../state.js';
+import { isOfflineNow, enqueueOfflineAction, clearOfflineWorkspace } from '../offline.js';
 import { esc, f, L, PAYK, payKeyLabel, open_, fail, ok, sum, toast, SITE_URL, APP_VERSION, getApiBase, apiUrl, pwInput, IMG_OK, compressAvatarFile, svgToPngDataUrl } from '../utils.js';
 import { t, tr, getLang, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
@@ -333,11 +334,22 @@ export function saveOwnerProfile(e) {
     ...(cleanPhone ? { phone: cleanPhone } : {})
   };
 
+  const offlineMode = !S.DEMO && (isOfflineNow() || S.OFFLINE);
   run(async () => {
     S.BIZ = cleanShop;
     S.BZ = nextBz;
     S.USER = { ...(S.USER || {}), ownerName: cleanOwner, ...(cleanPhone ? { phone: cleanPhone } : {}) };
     if (S.DEMO) {
+      brand();
+      return;
+    }
+    if (isOfflineNow() || S.OFFLINE) {
+      enqueueOfflineAction(S.WS, 'update_owner_profile', {
+        transferAccounts: nextBz,
+        shopName: cleanShop,
+        ownerName: cleanOwner,
+        phone: cleanPhone
+      });
       brand();
       return;
     }
@@ -350,7 +362,9 @@ export function saveOwnerProfile(e) {
       });
     } catch (_) {}
     brand();
-  }, tr('تم حفظ بيانات صاحب المحل والهوية البصرية ✓', 'Profil et identité enregistrés ✓', 'Profile & visual identity saved ✓'));
+  }, offlineMode
+    ? tr('تم حفظ بيانات صاحب المحل بدون إنترنت وستُزامَن تلقائيًا ✓', 'Profil enregistré hors ligne (sync auto) ✓', 'Profile saved offline (auto-sync ready) ✓')
+    : tr('تم حفظ بيانات صاحب المحل والهوية البصرية ✓', 'Profil et identité enregistrés ✓', 'Profile & visual identity saved ✓'));
 }
 
 export function siteLinkModal() {
@@ -470,13 +484,19 @@ export function saveBiz(e) {
   for (const [k, v] of Object.entries(S.BZ || {})) {
     if (k.startsWith('_')) x[k] = v;
   }
+  const offlineMode = !S.DEMO && (isOfflineNow() || S.OFFLINE);
   run(async () => {
     if (S.DEMO) {
       S.BZ = x;
       return;
     }
+    if (isOfflineNow() || S.OFFLINE) {
+      S.BZ = x;
+      enqueueOfflineAction(S.WS, 'update_biz', { transferAccounts: x });
+      return;
+    }
     ok(await S.db.from('workspaces').update({ transfer_accounts: x }).eq('id', S.WS));
-  });
+  }, offlineMode ? tr('تم حفظ حسابات الدفع بدون إنترنت وستُزامَن تلقائيًا ✓', 'Comptes enregistrés hors ligne (sync auto) ✓', 'Payment accounts saved offline (auto-sync ready) ✓') : null);
 }
 
 /* Admin Panel */
@@ -1080,7 +1100,11 @@ export async function savePass(e) {
 }
 
 export async function logout() {
-  if (S.db) await S.db.auth.signOut();
+  const prevWs = S.WS;
+  clearOfflineWorkspace(prevWs);
+  try {
+    if (S.db && !isOfflineNow()) await S.db.auth.signOut();
+  } catch (_) {}
   resetApp();
   window.login();
 }

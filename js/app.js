@@ -1,4 +1,5 @@
-import { S, st, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner, refreshDemoLocale } from './state.js';
+import { S, st, brand, load, resetApp, enterDemo, exitDemo, updateDemoBanner, refreshDemoLocale, persistOfflineState, restoreOfflineState, updateOfflineBanner } from './state.js';
+import { isOfflineNow, isNetworkError, getLastOfflineSession, getOfflineQueue, syncOfflineQueue } from './offline.js';
 import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, APP_VERSION, esc, apiUrl, pwInput, togglePw, compressAvatarFile, IMG_OK } from './utils.js';
 import { t, tr, setLang, applyLangToShell } from './i18n.js';
 import { ico } from './icons.js';
@@ -174,6 +175,7 @@ export function goBack() {
 export function render() {
   applyLangToShell();
   syncTopbar(false);
+  updateOfflineBanner();
   const view = document.getElementById('view');
   view.innerHTML = VIEWS[S.tab]();
   syncInstallBtn();
@@ -227,6 +229,7 @@ export function login() {
   brand(true);
   syncTopbar(true);
   syncInstallBtn();
+  updateOfflineBanner();
   document.getElementById('nav').hidden = true;
   document.getElementById('sidebar').hidden = true;
   document.getElementById('quickInvBtn').hidden = true;
@@ -408,6 +411,10 @@ export async function sendWaLoginOtp(e) {
   const btn = document.getElementById('sendOtpBtn');
   if (errEl) errEl.textContent = '';
   if (fbBox) fbBox.hidden = true;
+  if (isOfflineNow()) {
+    if (errEl) errEl.textContent = tr('إرسال رمز واتساب يتطلب اتصالًا بالإنترنت.', 'L’envoi du code WhatsApp nécessite Internet.', 'Sending a WhatsApp code requires internet.');
+    return;
+  }
   if (phone.length < 8) {
     if (errEl) errEl.textContent = tr('أدخل رقم واتساب صحيحًا (8 أرقام على الأقل).', 'Entrez un numéro WhatsApp valide (8 chiffres min.).', 'Enter a valid WhatsApp number (min 8 digits).');
     return;
@@ -532,6 +539,10 @@ export async function sendWaResetOtp(e) {
   const btn = document.getElementById('resetSendBtn');
   if (errEl) errEl.textContent = '';
   if (fbBox) fbBox.hidden = true;
+  if (isOfflineNow()) {
+    if (errEl) errEl.textContent = tr('استعادة كلمة السر تتطلب اتصالًا بالإنترنت.', 'La réinitialisation du mot de passe nécessite Internet.', 'Password reset requires internet.');
+    return;
+  }
   if (phone.length < 8) {
     if (errEl) errEl.textContent = tr('أدخل رقم واتساب صحيحًا (8 أرقام على الأقل).', 'Entrez un numéro WhatsApp valide (8 chiffres min.).', 'Enter a valid WhatsApp number (min 8 digits).');
     return;
@@ -759,6 +770,15 @@ export async function signup(e) {
   const btn = document.getElementById('signupBtn');
   if (errEl) errEl.textContent = '';
 
+  if (isOfflineNow()) {
+    if (errEl) errEl.textContent = tr(
+      'إنشاء حساب جديد يتطلب اتصالًا بالإنترنت. بعد التسجيل يعمل التطبيق بدون إنترنت.',
+      'La création d’un compte nécessite Internet. Une fois inscrit, l’application fonctionne hors ligne.',
+      'Creating a new account requires internet. Once registered, the app works offline.'
+    );
+    return;
+  }
+
   const ownerName = String(x.owner_name || '').trim().slice(0, 80);
   const shopName = String(x.shop_name || '').trim();
   const phone = normWaDigits(x.whatsapp || '');
@@ -922,6 +942,15 @@ async function auth(e) {
   const errEl = document.getElementById('authErr');
   if (errEl) errEl.textContent = '';
 
+  if (isOfflineNow()) {
+    if (errEl) errEl.textContent = tr(
+      'تسجيل الدخول لأول مرة يتطلب اتصالًا بالإنترنت. بعد الدخول مرة واحدة يعمل التطبيق بدون إنترنت.',
+      'La première connexion nécessite Internet. Une fois connecté, l’application fonctionne hors ligne.',
+      'First-time sign-in requires internet. Once signed in, the app works offline.'
+    );
+    return;
+  }
+
   const loginEmail = rawId.includes('@') ? rawId.toLowerCase() : waSynthEmail(rawId);
   if (!loginEmail) {
     if (errEl) errEl.textContent = tr('أدخل رقم واتساب أو بريدًا إلكترونيًا صحيحًا.', 'Entrez un numéro WhatsApp ou un e-mail valide.', 'Enter a valid WhatsApp number or email.');
@@ -947,7 +976,97 @@ async function auth(e) {
   enter();
 }
 
+function openOfflineWorkspace(last) {
+  if (!last?.wsId || !restoreOfflineState(last.wsId)) return false;
+  S.OFFLINE = isOfflineNow();
+  S.tab = 0;
+  document.getElementById('nav').hidden = false;
+  document.getElementById('sidebar').hidden = false;
+  document.getElementById('quickInvBtn').hidden = false;
+  updateOfflineBanner();
+  brand();
+  render();
+  return true;
+}
+
+export async function syncOfflineNow(silentIfEmpty = false) {
+  if (S.DEMO || !S.WS || !S.db) return;
+  if (isOfflineNow()) {
+    S.OFFLINE = true;
+    updateOfflineBanner();
+    if (!silentIfEmpty) {
+      toast(tr('لا يوجد اتصال بالإنترنت حاليًا — ستتم المزامنة تلقائيًا فور عودة الشبكة', 'Hors ligne — synchronisation automatique dès le retour du réseau', 'Still offline — will auto-sync once internet returns'));
+    }
+    return;
+  }
+  const pending = getOfflineQueue(S.WS);
+  if (!pending.length) {
+    S.OFFLINE = false;
+    updateOfflineBanner();
+    if (!silentIfEmpty) {
+      toast(tr('كل البيانات متزامنة مع السحابة ✓', 'Toutes les données sont synchronisées ✓', 'All data is synced to the cloud ✓'));
+    }
+    return;
+  }
+  S.SYNCING = true;
+  updateOfflineBanner();
+  try {
+    const res = await syncOfflineQueue({ db: S.db, wsId: S.WS, isAdmin: S.ADM });
+    S.SYNCING = false;
+    if (res.synced > 0) {
+      await load();
+      toast(tr(
+        `تمت مزامنة ${res.synced} عملية مع السحابة بنجاح ✓`,
+        `${res.synced} opération(s) synchronisée(s) avec succès ✓`,
+        `Synced ${res.synced} saved change(s) to the cloud ✓`
+      ));
+    } else if (res.errors?.length) {
+      toast(tr(
+        `تعذرت مزامنة بعض العمليات: ${res.errors[0].message}`,
+        `Erreur de synchronisation : ${res.errors[0].message}`,
+        `Sync issue: ${res.errors[0].message}`
+      ));
+    }
+  } catch (err) {
+    S.SYNCING = false;
+    if (isNetworkError(err)) S.OFFLINE = true;
+    else fail(err);
+  } finally {
+    S.SYNCING = false;
+    updateOfflineBanner();
+  }
+}
+
+window.addEventListener('online', () => {
+  S.OFFLINE = false;
+  updateOfflineBanner();
+  if (!S.DEMO && S.WS && S.db) {
+    if (getOfflineQueue(S.WS).length > 0) {
+      syncOfflineNow(true);
+    } else {
+      load().catch(() => {});
+    }
+  }
+});
+
+window.addEventListener('offline', () => {
+  S.OFFLINE = true;
+  if (!S.DEMO && S.WS) persistOfflineState();
+  updateOfflineBanner();
+  if (!S.DEMO && S.WS) {
+    toast(tr(
+      'انقطع الإنترنت — يعمل رواج الآن بدون إنترنت وستُزامَن عملياتك تلقائيًا عند العودة ✓',
+      'Mode hors ligne activé — vos opérations se synchroniseront automatiquement ✓',
+      'Offline mode active — your changes will auto-sync once back online ✓'
+    ));
+  }
+});
+
 async function enter() {
+  if (isOfflineNow()) {
+    const last = getLastOfflineSession();
+    if (openOfflineWorkspace(last)) return;
+  }
   try {
     try {
       const { data: { user } } = await S.db.auth.getUser();
@@ -988,10 +1107,24 @@ async function enter() {
     S.ADM = ok(await S.db.rpc('is_admin')) === true;
     S.BIZ = S.ADM ? t('brand') : w[0].name;
     S.PLAN = w[0].plan;
+    S.OFFLINE = false;
     brand();
     await reloadSet();
     checkServerHealth().catch(() => {});
     S.tab = 0;
+    if (getOfflineQueue(S.WS).length > 0) {
+      S.SYNCING = true;
+      updateOfflineBanner();
+      const syncRes = await syncOfflineQueue({ db: S.db, wsId: S.WS, isAdmin: S.ADM }).catch(() => ({ synced: 0 }));
+      S.SYNCING = false;
+      if (syncRes?.synced > 0) {
+        toast(tr(
+          `تمت مزامنة ${syncRes.synced} عملية كانت محفوظة بدون إنترنت ✓`,
+          `${syncRes.synced} opération(s) hors ligne synchronisée(s) ✓`,
+          `Synced ${syncRes.synced} offline change(s) ✓`
+        ));
+      }
+    }
     await load();
     if (S.ADM) {
       await loadAcc();
@@ -1001,6 +1134,13 @@ async function enter() {
     document.getElementById('sidebar').hidden = false;
     document.getElementById('quickInvBtn').hidden = false;
   } catch (e) {
+    if (isNetworkError(e)) {
+      const last = getLastOfflineSession();
+      if (openOfflineWorkspace(last)) {
+        toast(tr('تم فتح بيانات متجرك المحفوظة في الوضع بدون إنترنت ✓', 'Données locales ouvertes en mode hors ligne ✓', 'Opened your saved shop data in offline mode ✓'));
+        return;
+      }
+    }
     fail(e);
     login();
     try {
@@ -1013,7 +1153,7 @@ async function enter() {
 }
 
 Object.assign(window, {
-  S, brand, setLang, render, go, goBack, openNotifications, dismissOnboarding, togglePw, supportWaLink, refreshDemoLocale,
+  S, brand, setLang, render, go, goBack, openNotifications, dismissOnboarding, togglePw, supportWaLink, refreshDemoLocale, syncOfflineNow,
   login, setAuthMode, setLoginMethod, resetWaOtpFlow, sendWaLoginOtp, verifyWaLoginOtp,
   installApp, triggerNativeInstall, copyInstallLink, auth, signup, onSignupAvatarPick, clearSignupAvatar, forgotPassForm, sendWaResetOtp, submitWaResetPass, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
   showUpgrade, requirePro, toggleDemoPlan, runProTrialAction, setBillingCycle, proSubscribeModal, submitProPayment,
@@ -1041,6 +1181,8 @@ Object.assign(window, {
     return;
   }
   if (!window.supabase) {
+    const last = getLastOfflineSession();
+    if (openOfflineWorkspace(last)) return;
     login();
     toast(tr('تعذر تحميل مكتبة Supabase — يمكنك استخدام المعاينة التجريبية.', 'Supabase indisponible — utilisez le mode démo.', 'Supabase unavailable — you can use Demo Mode.'));
     return;
@@ -1051,17 +1193,29 @@ Object.assign(window, {
       recoveryPassForm();
     }
   });
+  if (isOfflineNow()) {
+    const last = getLastOfflineSession();
+    if (openOfflineWorkspace(last)) return;
+  }
   checkServerHealth().catch(() => {});
   const isRecovery = /type=recovery/i.test(location.hash || '');
-  const { data } = await S.db.auth.getSession();
+  let session = null;
+  try {
+    const { data } = await S.db.auth.getSession();
+    session = data?.session || null;
+  } catch (_) {
+    session = null;
+  }
   const tok = location.hash.match(/^#t=([\w-]+)$/);
-  if (isRecovery && data.session) {
+  if (isRecovery && session) {
     await enter();
     recoveryPassForm();
   } else if (tok) {
     welcome(tok[1]);
-  } else if (data.session) {
+  } else if (session) {
     enter();
+  } else if (isOfflineNow() && openOfflineWorkspace(getLastOfflineSession())) {
+    return;
   } else {
     login();
   }

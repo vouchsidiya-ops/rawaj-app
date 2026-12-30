@@ -1,4 +1,5 @@
 import { S, isPro, clientName, clientWa, get as getInv, load } from '../state.js';
+import { isOfflineNow } from '../offline.js';
 import { esc, f, day, toast, apiUrl, getApiBase, setApiBase, formatChatHTML, waNum, pwInput } from '../utils.js';
 import { LIMITS, TRIAL_MS, showUpgrade, getTrialStatus, proTrialLabel, hasProTrial, consumeProTrial, upgradeWaLink } from '../plans.js';
 import { t, tr } from '../i18n.js';
@@ -111,6 +112,12 @@ function demoQrSvgDataUrl() {
 }
 
 export async function checkServerHealth() {
+  if (isOfflineNow()) {
+    S.WA.server_online = false;
+    S.WA.server_checked = true;
+    S.WA.brand_agent_ready = false;
+    return false;
+  }
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 20000);
@@ -210,6 +217,12 @@ export async function loadWhatsApp() {
   getWaTraining();
   if (S.DEMO) return;
   if (!S.db || !S.WS) return;
+  if (isOfflineNow() || S.OFFLINE) {
+    S.WA.server_online = false;
+    S.WA.server_checked = true;
+    S.WA.loaded = true;
+    return;
+  }
 
   await checkServerHealth();
 
@@ -278,6 +291,9 @@ async function fetchQrStart(bodyPayload) {
 }
 
 export async function startWaQr(force = false) {
+  if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
+    return toast(tr('ربط واتساب يتطلب اتصالًا بالإنترنت — الفواتير والعملاء والدفعات تعمل بدون إنترنت ✓', 'La connexion WhatsApp nécessite Internet — factures, clients et paiements fonctionnent hors ligne ✓', 'Linking WhatsApp requires internet — invoices, clients & payments work offline ✓'));
+  }
   if (!S.WA.admin_enabled) return toast(tr('تم إيقاف الوكيل لهذا الحساب من الإدارة', 'Agent désactivé pour ce compte par l’administration', 'Agent disabled for this account by admin'));
   if (!isPro() && !hasProTrial()) {
     return showUpgrade(
@@ -331,6 +347,9 @@ export async function startWaQr(force = false) {
 
 export async function startWaPairing(e) {
   e.preventDefault();
+  if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
+    return toast(tr('ربط واتساب يتطلب اتصالًا بالإنترنت — الفواتير والعملاء والدفعات تعمل بدون إنترنت ✓', 'La connexion WhatsApp nécessite Internet — factures, clients et paiements fonctionnent hors ligne ✓', 'Linking WhatsApp requires internet — invoices, clients & payments work offline ✓'));
+  }
   if (!S.WA.admin_enabled) return toast(tr('تم إيقاف الوكيل لهذا الحساب من الإدارة', 'Agent désactivé par l’administration', 'Agent disabled by admin'));
   if (!isPro() && !hasProTrial()) {
     return showUpgrade(
@@ -1174,6 +1193,9 @@ export async function runWaSim(e) {
   e.preventDefault();
   const msg = e.target.msg.value.trim();
   if (!msg) return;
+  if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
+    return toast(tr('تجربة وكيل واتساب الذكي تتطلب اتصالًا بالإنترنت.', 'Le simulateur d’agent WhatsApp nécessite Internet.', 'Testing the WhatsApp AI agent requires internet.'));
+  }
   if (!S.WA.admin_enabled) return toast(tr('الوكيل موقوف لهذا الحساب من الإدارة', 'Agent désactivé par l’admin', 'Agent disabled by admin'));
 
   if (!isPro()) {
@@ -1508,6 +1530,9 @@ function localParseTraining(msg) {
 export async function sendWaTrain(e) {
   e.preventDefault();
   if (S.WA.train_wait) return;
+  if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
+    return toast(tr('تدريب وكيل واتساب الذكي يتطلب اتصالًا بالإنترنت.', 'L’entraînement de l’agent WhatsApp nécessite Internet.', 'Training the WhatsApp AI agent requires internet.'));
+  }
   if (!isPro() && !hasProTrial()) {
     return showUpgrade(
       tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),

@@ -790,8 +790,9 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v46',
+      version: 'v47',
       cors: true,
+      offline_pwa_supported: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(aiKey),
       whatsapp_webhook_configured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.META_APP_SECRET),
@@ -2025,6 +2026,7 @@ export function createApp(opts = {}) {
     setHeaders: res => res.setHeader('Cache-Control', 'no-cache')
   }));
   app.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: '7d' }));
+  app.use('/vendor', express.static(path.join(__dirname, 'vendor'), { maxAge: '7d' }));
 
   const publicFiles = ['index.html', 'sw.js', 'manifest.webmanifest', 'icon.png', 'icon-192.png'];
   for (const fname of publicFiles) {

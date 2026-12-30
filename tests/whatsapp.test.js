@@ -9,6 +9,15 @@ import { buildInvoiceSvg, renderInvoicePng, renderInvoicePdf } from '../lib/invo
 import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext, generateInvoiceReply } from '../lib/invoice-ai.js';
 import { extractInventoryResponse, compactInventoryContext, sanitizeInventoryMessages, generateInventoryReply } from '../lib/inventory-ai.js';
 import { createApp, getPlanQuotaLimit, TRIAL_DAYS, TRIAL_MS, evaluateTrial, MONTHLY_WA_LIMIT } from '../server.js';
+import {
+  saveOfflineSnapshot,
+  loadOfflineSnapshot,
+  getLastOfflineSession,
+  getOfflineQueue,
+  enqueueOfflineAction,
+  clearOfflineWorkspace,
+  syncOfflineQueue
+} from '../js/offline.js';
 
 const SECRET = 'rawaj-test-encryption-key-32-chars-min';
 const META_SECRET = 'meta-app-secret-for-unit-tests';
@@ -293,7 +302,8 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v46');
+    assert.equal(hj.version, 'v47');
+    assert.equal(hj.offline_pwa_supported, true);
     assert.equal(hj.ai_primary_model, 'gemini-3.8-flash');
     assert.equal(hj.ai_hedge_model, 'gemini-3.5-flash-lite');
     assert.equal(hj.ai_hedged_fallback, true);
@@ -308,6 +318,17 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
 
     const idx = await fetch(`${base}/`);
     assert.equal(idx.status, 200);
+    const idxHtml = await idx.text();
+    assert.ok(idxHtml.includes('vendor/supabase.js'), 'index.html must load local bundled vendor/supabase.js');
+    assert.ok(!idxHtml.includes('cdn.jsdelivr.net'), 'index.html must not rely on external CDN for offline PWA');
+
+    const supaBundle = await fetch(`${base}/vendor/supabase.js`);
+    assert.equal(supaBundle.status, 200);
+    const supaTxt = await supaBundle.text();
+    assert.ok(supaTxt.length > 50000 && supaTxt.includes('supabase'), 'vendor/supabase.js must serve valid UMD bundle');
+
+    const offlineJs = await fetch(`${base}/js/offline.js`);
+    assert.equal(offlineJs.status, 200);
     const assistantJs = await fetch(`${base}/js/views/assistant.js`);
     assert.equal(assistantJs.status, 200);
     const ico = await fetch(`${base}/assets/ico-whatsapp.jpg`);
@@ -848,6 +869,180 @@ test('Smart hedged parallel AI racing launches gemini-3.5-flash-lite when gemini
   assert.equal(fastRace.model, 'gemini-3.8-flash');
   assert.deepEqual(calledModels, ['gemini-3.8-flash']);
 });
+
+test('Offline-first snapshot, chained FIFO auto-sync with tempId->UUID remapping, partial-drop recovery, and logout wipe', async () => {
+  // In-memory localStorage mock
+  const map = new Map();
+  const storage = {
+    getItem: k => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: k => { map.delete(k); }
+  };
+
+  const wsId = 'ws-offline-test-1';
+  // Demo workspace is never persisted as an offline account snapshot
+  assert.equal(saveOfflineSnapshot('demo-ws', { biz: 'Demo' }, storage), false);
+
+  // Save & restore merchant snapshot
+  assert.equal(saveOfflineSnapshot(wsId, {
+    biz: 'متجر الشنقيطي',
+    plan: 'pro',
+    adm: false,
+    user: { email: 'wa22246123456@rawaj.app', phone: '22246123456', ownerName: 'محمد' },
+    bz: { bankily: '46123456', _owner_name: 'محمد' },
+    clients: [['أحمد', '22245112233', '', '', 'existing-c-1']],
+    products: [],
+    invoices: [],
+    expenses: []
+  }, storage), true);
+
+  const last = getLastOfflineSession(storage);
+  assert.equal(last.wsId, wsId);
+  assert.equal(last.biz, 'متجر الشنقيطي');
+  const restored = loadOfflineSnapshot(wsId, storage);
+  assert.equal(restored.clients.length, 1);
+  assert.equal(restored.bz.bankily, '46123456');
+
+  // Enqueue chained offline mutations: client -> product -> invoice (referencing both tempIds) -> payment (referencing tempInvId) -> expense
+  enqueueOfflineAction(wsId, 'add_client', { tempId: 'tmp_c_1', name: 'زبون بدون نت', whatsapp: '22241000001' }, storage);
+  enqueueOfflineAction(wsId, 'add_product', { tempId: 'tmp_p_1', name: 'عطر عود', cat: 'عطور', price: 5000, cost: 3000, qty: 10, minQty: 2 }, storage);
+  enqueueOfflineAction(wsId, 'add_invoice', {
+    tempId: 'tmp_v_1',
+    number: 'RW-501',
+    clientTempId: 'tmp_c_1',
+    dueDate: '2027-01-10',
+    isDraft: false,
+    items: [{ service_id: 'tmp_p_1', description: 'عطر عود (×2)', unit_price: 10000 }],
+    initPayment: { amount: 4000, method: 'bankily', ref: 'BNK-77', paidAt: '2026-12-30' }
+  }, storage);
+  enqueueOfflineAction(wsId, 'add_payment', {
+    invoiceTempId: 'tmp_v_1',
+    amount: 6000,
+    method: 'sedad',
+    ref: 'SD-88',
+    paidAt: '2026-12-30'
+  }, storage);
+  enqueueOfflineAction(wsId, 'add_expense', {
+    title: '[إيجار] إيجار المحل',
+    amount: 1500,
+    spentOn: '2026-12-30'
+  }, storage);
+  assert.equal(getOfflineQueue(wsId, storage).length, 5);
+
+  // Mock Supabase DB that drops connection ONCE when inserting the 5th item (expenses)
+  const dbLog = { clients: [], products: [], invoices: [], invoice_items: [], payments: [], expenses: [], wsTransferAccounts: { bankily: '46123456' } };
+  let failExpenseOnce = true;
+
+  const mockDb = {
+    from(table) {
+      return {
+        select() {
+          const chain = {
+            eq() { return chain; },
+            limit: async () => ({ data: [], error: null }),
+            maybeSingle: async () => {
+              if (table === 'workspaces') return { data: { transfer_accounts: dbLog.wsTransferAccounts }, error: null };
+              return { data: null, error: null };
+            }
+          };
+          return chain;
+        },
+        insert(row) {
+          if (table === 'clients') {
+            const id = `real-c-${dbLog.clients.length + 1}`;
+            dbLog.clients.push({ id, ...row });
+            return { select: () => ({ single: async () => ({ data: { id }, error: null }) }) };
+          }
+          if (table === 'services_or_pages') {
+            const id = `real-p-${dbLog.products.length + 1}`;
+            dbLog.products.push({ id, ...row });
+            return { select: () => ({ single: async () => ({ data: { id }, error: null }) }) };
+          }
+          if (table === 'invoices') {
+            const id = `real-v-${dbLog.invoices.length + 1}`;
+            dbLog.invoices.push({ id, ...row });
+            return { select: () => ({ single: async () => ({ data: { id }, error: null }) }) };
+          }
+          if (table === 'invoice_items') {
+            const rows = Array.isArray(row) ? row : [row];
+            dbLog.invoice_items.push(...rows);
+            return Promise.resolve({ data: rows, error: null });
+          }
+          if (table === 'payments') {
+            dbLog.payments.push(row);
+            return Promise.resolve({ data: row, error: null });
+          }
+          if (table === 'expenses') {
+            if (failExpenseOnce) {
+              failExpenseOnce = false;
+              return Promise.resolve({ data: null, error: new Error('Failed to fetch') });
+            }
+            dbLog.expenses.push(row);
+            return Promise.resolve({ data: row, error: null });
+          }
+          return Promise.resolve({ data: row, error: null });
+        },
+        update(patch) {
+          return {
+            eq: async (_col, id) => {
+              if (table === 'invoices') {
+                const inv = dbLog.invoices.find(x => x.id === id);
+                if (inv) Object.assign(inv, patch);
+              }
+              if (table === 'workspaces' && patch.transfer_accounts) {
+                dbLog.wsTransferAccounts = patch.transfer_accounts;
+              }
+              return { data: null, error: null };
+            }
+          };
+        },
+        delete() {
+          return { eq: async () => ({ data: null, error: null }) };
+        }
+      };
+    }
+  };
+
+  // Pass 1: syncs first 4 items, stops cleanly on network drop at item #5 (expense)
+  const r1 = await syncOfflineQueue({ db: mockDb, wsId, storage });
+  assert.equal(r1.synced, 4);
+  assert.equal(r1.remaining, 1);
+  assert.equal(dbLog.clients.length, 1);
+  assert.equal(dbLog.products.length, 1);
+  assert.equal(dbLog.products[0].category, 'عطور');
+  assert.equal(dbLog.products[0].default_price, 5000);
+  assert.equal(dbLog.wsTransferAccounts._inventory.items['real-p-1'].cost, 3000);
+  assert.equal(dbLog.wsTransferAccounts._inventory.items['real-p-1'].qty, 10);
+  assert.equal(dbLog.invoices.length, 1);
+  assert.equal(dbLog.invoices[0].client_id, 'real-c-1');
+  assert.equal(dbLog.invoices[0].is_draft, false);
+  assert.equal(dbLog.invoice_items[0].service_id, 'real-p-1');
+  assert.equal(dbLog.invoice_items[0].workspace_id, wsId);
+  assert.equal(dbLog.payments.length, 2);
+  assert.equal(dbLog.payments[0].invoice_id, 'real-v-1');
+  assert.equal(dbLog.payments[0].amount, 4000);
+  assert.equal(dbLog.payments[1].invoice_id, 'real-v-1');
+  assert.equal(dbLog.payments[1].amount, 6000);
+  assert.equal(dbLog.expenses.length, 0);
+
+  // Pass 2: internet returns -> syncs ONLY the remaining expense with ZERO duplicates!
+  const r2 = await syncOfflineQueue({ db: mockDb, wsId, storage });
+  assert.equal(r2.synced, 1);
+  assert.equal(r2.remaining, 0);
+  assert.equal(dbLog.clients.length, 1);
+  assert.equal(dbLog.invoices.length, 1);
+  assert.equal(dbLog.payments.length, 2);
+  assert.equal(dbLog.expenses.length, 1);
+  assert.equal(dbLog.expenses[0].amount, 1500);
+  assert.equal(getOfflineQueue(wsId, storage).length, 0);
+
+  // Logout wipes snapshot, queue, and last-session metadata cleanly
+  clearOfflineWorkspace(wsId, storage);
+  assert.equal(loadOfflineSnapshot(wsId, storage), null);
+  assert.equal(getLastOfflineSession(storage), null);
+  assert.equal(getOfflineQueue(wsId, storage).length, 0);
+});
+
 
 
 

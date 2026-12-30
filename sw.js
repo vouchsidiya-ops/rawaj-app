@@ -1,9 +1,11 @@
-const CACHE = 'rawaj-v46';
+const CACHE = 'rawaj-v47';
 const ASSETS = [
   './',
   './index.html',
   './css/styles.css',
+  './vendor/supabase.js',
   './js/app.js',
+  './js/offline.js',
   './js/i18n.js',
   './js/icons.js',
   './js/state.js',
@@ -52,26 +54,66 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
+
+function fetchWithFastFallback(request, timeoutMs = 3500) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      caches.match(request, { ignoreSearch: true }).then(hit => {
+        if (hit && !done) {
+          done = true;
+          resolve(hit);
+        }
+      }).catch(() => {});
+    }, timeoutMs);
+
+    fetch(request, { cache: 'no-cache' })
+      .then(res => {
+        clearTimeout(timer);
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE).then(c => c.put(request, clone)).catch(() => {});
+        }
+        if (!done) {
+          done = true;
+          if (res && res.ok) resolve(res);
+          else caches.match(request, { ignoreSearch: true }).then(hit => resolve(hit || res));
+        }
+      })
+      .catch(err => {
+        clearTimeout(timer);
+        if (!done) {
+          done = true;
+          caches.match(request, { ignoreSearch: true }).then(hit => {
+            if (hit) resolve(hit);
+            else reject(err);
+          });
+        }
+      });
+  });
+}
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
-  // Never intercept or cache Cloud Run API endpoints or health checks
   if (url.pathname.startsWith('/api/') || url.pathname === '/health') return;
 
-  if (/\.(png|jpg|jpeg|webp|svg|ico)$/i.test(url.pathname)) {
+  // Cache-first for static images & local vendor bundle (instant offline startup)
+  if (/\.(png|jpg|jpeg|webp|svg|ico)$/i.test(url.pathname) || url.pathname.startsWith('/vendor/')) {
     e.respondWith(
       caches.match(e.request).then(hit => {
         if (hit) return hit;
         return fetch(e.request).then(res => {
           if (res && res.ok) {
             const clone = res.clone();
-            caches.open(CACHE).then(c => c.put(e.request, clone));
+            caches.open(CACHE).then(c => c.put(e.request, clone)).catch(() => {});
           }
           return res;
         });
@@ -80,16 +122,16 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  e.respondWith(
-    fetch(e.request, { cache: 'no-cache' })
-      .then(res => {
-        if (res && res.ok) {
-          const clone = res.clone();
-          caches.open(CACHE).then(c => c.put(e.request, clone));
-          return res;
-        }
-        return caches.match(e.request).then(hit => hit || res);
-      })
-      .catch(() => caches.match(e.request))
-  );
+  // App navigation fallback: always return cached index.html when offline
+  if (e.request.mode === 'navigate') {
+    e.respondWith(
+      fetchWithFastFallback(e.request, 3500).catch(() =>
+        caches.match('./index.html').then(hit => hit || caches.match('./'))
+      )
+    );
+    return;
+  }
+
+  // JS / CSS / Manifest: network with fast 3.5s cache fallback for flaky 3G / offline
+  e.respondWith(fetchWithFastFallback(e.request, 3500));
 });

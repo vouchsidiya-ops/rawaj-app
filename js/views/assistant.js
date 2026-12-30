@@ -1,4 +1,5 @@
 import { S, isPro, run, get, rem, paid, st, pn, clientName, clientWa, due as clientDue } from '../state.js';
+import { isOfflineNow } from '../offline.js';
 import { esc, f, M, day, wa, open_, ok, fail, toast, sum, apiUrl, formatChatHTML } from '../utils.js';
 import { t, tr, statusLabel, payMethodLabel } from '../i18n.js';
 import { LIMITS, proTrialLeft, proTrialLabel, hasProTrial, consumeProTrial } from '../plans.js';
@@ -169,7 +170,7 @@ function localAnswer(q) {
 
 /* ---------- Chat persistence (ai_chats table) ---------- */
 export async function loadAssistant() {
-  if (S.DEMO || S.CHATLOADED) return;
+  if (S.DEMO || S.CHATLOADED || isOfflineNow() || S.OFFLINE) return;
   S.CHATLOADED = true;
   try {
     const r = await S.db.from('ai_chats').select('*').eq('workspace_id', S.WS).order('updated_at', { ascending: false }).limit(1);
@@ -420,11 +421,12 @@ async function callAgent(history) {
 
 async function sendPrompt(q) {
   if (S.WAIT) return;
+  const offlineNow = !S.DEMO && (isOfflineNow() || S.OFFLINE);
   if (!isPro() && proTrialLeft() <= 0) {
     window.render();
     return open_(`<p class="overdue">${tr('انتهى الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.', 'Mois gratuit terminé sans frais. Passez à Pro pour continuer.', 'Free month ended with zero charges. Upgrade to Pro to continue.')}</p><p class="mt-2"><button class="acc" onclick="dlg.close();proSubscribeModal('monthly')">${t('pay_in_app_btn')}</button></p>`);
   }
-  if (isPro() && !S.DEMO && await monthMsgCount() >= 100) {
+  if (isPro() && !S.DEMO && !offlineNow && await monthMsgCount() >= 100) {
     return open_(`<p class="overdue">${tr('وصلت إلى حد 100 رسالة للمساعد هذا الشهر. يتجدد الحد بداية الشهر القادم.', 'Limite de 100 messages atteinte ce mois-ci. Elle se renouvelle le mois prochain.', 'Reached 100 assistant messages this month. Resets next month.')}</p>`);
   }
 
@@ -451,9 +453,12 @@ async function sendPrompt(q) {
 
   try {
     let out;
-    if (S.DEMO) {
-      await sleep(350);
+    if (S.DEMO || offlineNow) {
+      await sleep(180);
       out = localAnswer(q);
+      if (offlineNow) {
+        out.text += `\n\n*(${tr('📡 وضع بدون إنترنت — تحليل محلي فوري لفواتيرك الحالية', '📡 Mode hors ligne — analyse locale immédiate de vos factures', '📡 Offline mode — instant local analysis of your invoices')})*`;
+      }
     } else {
       let lastErr = null;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -481,7 +486,7 @@ async function sendPrompt(q) {
     if (mine !== S.CHAT) return;
     mine.push({ role: 'assistant', content: out.text || '…', actions: Array.isArray(out.actions) ? out.actions : [] });
     if (!isPro()) consumeProTrial(aiName());
-    if (!S.DEMO) await saveChat(mine);
+    if (!S.DEMO && !offlineNow) await saveChat(mine);
   } catch (x) {
     mine.pop();
     S.LAST_Q = q;

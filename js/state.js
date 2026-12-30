@@ -1,9 +1,12 @@
 import { day, ok, fail, toast, PAYK, payKeyLabel, logoURL, IMG_OK, hex, pal, esc } from './utils.js';
 import { t, tr, applyLangToShell } from './i18n.js';
+import { isOfflineNow, isNetworkError, saveOfflineSnapshot, loadOfflineSnapshot, getOfflineQueue } from './offline.js';
 
 export const S = {
   DEMO: false,
   ADM: false,
+  OFFLINE: false,
+  SYNCING: false,
   BIZ: 'رواج',
   USER: { email: '', phone: '', ownerName: '' },
   PLAN: 'basic',
@@ -116,6 +119,8 @@ export function resetApp() {
   S.LAST_Q = '';
   S.PLAN = 'basic';
   S.ADM = false;
+  S.OFFLINE = false;
+  S.SYNCING = false;
   S.BIZ = 'رواج';
   S.USER = { email: '', phone: '', ownerName: '' };
   S.A = [];
@@ -192,7 +197,8 @@ export async function persistInventoryMeta() {
   if (!S.BZ || typeof S.BZ !== 'object') S.BZ = {};
   S.BZ._inventory = payload;
   try { localStorage.setItem(invStoreKey(), JSON.stringify(payload)); } catch (_) {}
-  if (S.DEMO || !S.db || !S.WS) return;
+  if (!S.DEMO && S.WS) persistOfflineState();
+  if (S.DEMO || !S.db || !S.WS || isOfflineNow() || S.OFFLINE) return;
   try {
     await S.db.from('workspaces').update({ transfer_accounts: S.BZ }).eq('id', S.WS);
   } catch (_) {}
@@ -393,6 +399,110 @@ export function updateDemoBanner() {
   brand();
 }
 
+export function persistOfflineState() {
+  if (S.DEMO || !S.WS) return false;
+  return saveOfflineSnapshot(S.WS, {
+    biz: S.BIZ,
+    plan: S.PLAN,
+    adm: S.ADM,
+    user: S.USER,
+    bz: S.BZ,
+    br: S.BR,
+    clients: S.C,
+    products: S.P,
+    invoices: S.V,
+    expenses: S.EX,
+    stockInvs: S.STOCK_INVS
+  });
+}
+
+export function restoreOfflineState(wsId) {
+  const snap = loadOfflineSnapshot(wsId);
+  if (!snap || !snap.wsId) return false;
+  S.WS = snap.wsId;
+  S.BIZ = snap.biz || 'رواج';
+  S.PLAN = snap.plan || 'basic';
+  S.ADM = Boolean(snap.adm);
+  S.USER = snap.user || { email: '', phone: '', ownerName: '' };
+  S.BZ = snap.bz || {};
+  S.BR = snap.br || null;
+  S.C = Array.isArray(snap.clients) ? snap.clients : [];
+  S.P = Array.isArray(snap.products) ? snap.products : [];
+  S.V = Array.isArray(snap.invoices) ? snap.invoices : [];
+  S.EX = Array.isArray(snap.expenses) ? snap.expenses : [];
+  S.STOCK_INVS = Array.isArray(snap.stockInvs) ? snap.stockInvs : [];
+  S.OFFLINE = isOfflineNow();
+  return true;
+}
+
+export function updateOfflineBanner() {
+  const b = document.getElementById('offlineBanner');
+  if (!b) return;
+  const txt = document.getElementById('offlineBannerTxt');
+  const btn = document.getElementById('offlineSyncBtn');
+  const qCount = (!S.DEMO && S.WS) ? getOfflineQueue(S.WS).length : 0;
+  const offline = isOfflineNow() || S.OFFLINE;
+
+  if (!offline && !qCount && !S.SYNCING) {
+    b.hidden = true;
+    b.classList.remove('is-pending', 'is-syncing');
+    return;
+  }
+
+  b.hidden = false;
+  b.classList.toggle('is-syncing', Boolean(S.SYNCING));
+  b.classList.toggle('is-pending', !S.SYNCING && !offline && qCount > 0);
+
+  if (S.SYNCING) {
+    if (txt) txt.textContent = tr(
+      '🔄 جارٍ مزامنة العمليات المحفوظة مع السحابة…',
+      '🔄 Synchronisation des opérations enregistrées…',
+      '🔄 Syncing saved changes to the cloud…'
+    );
+    if (btn) btn.hidden = true;
+    return;
+  }
+
+  if (offline) {
+    if (txt) {
+      if (qCount > 0) {
+        txt.textContent = tr(
+          `📡 وضع بدون إنترنت — لديك ${qCount} عمليات محفوظة على جهازك وستُزامَن تلقائيًا عند عودة الشبكة`,
+          `📡 Hors ligne — ${qCount} opération(s) enregistrée(s) localement, synchronisation auto dès le retour du réseau`,
+          `📡 Offline mode — ${qCount} saved change(s) on your device; will auto-sync once back online`
+        );
+      } else if (S.WS && !S.DEMO) {
+        txt.textContent = tr(
+          '📡 وضع بدون إنترنت — بيانات متجرك متاحة، ويمكنك إضافة الفواتير والعملاء والدفعات وستُحفَظ تلقائيًا',
+          '📡 Hors ligne — vos données sont disponibles ; factures, clients et paiements seront enregistrés et synchronisés',
+          '📡 Offline mode — your shop data is ready; new invoices, clients & payments save locally and auto-sync'
+        );
+      } else {
+        txt.textContent = tr(
+          '📡 لا يوجد اتصال بالإنترنت — جرّب المعاينة التجريبية أو أعد المحاولة عند عودة الشبكة',
+          '📡 Aucune connexion Internet — utilisez le mode démo ou réessayez une fois connecté',
+          '📡 No internet connection — try Demo Mode or retry once back online'
+        );
+      }
+    }
+    if (btn) btn.hidden = true;
+    return;
+  }
+
+  // Online with pending queued actions
+  if (txt) {
+    txt.textContent = tr(
+      `✅ عاد الإنترنت — لديك ${qCount} عمليات محفوظة بانتظار المزامنة`,
+      `✅ Connexion rétablie — ${qCount} opération(s) prête(s) à synchroniser`,
+      `✅ Back online — ${qCount} saved change(s) ready to sync`
+    );
+  }
+  if (btn) {
+    btn.hidden = false;
+    btn.textContent = tr('مزامنة الآن', 'Synchroniser', 'Sync now');
+  }
+}
+
 export async function run(fn, msg = null) {
   if (S.busy) return;
   S.busy = true;
@@ -400,7 +510,26 @@ export async function run(fn, msg = null) {
     await fn();
     const dlg = document.getElementById('dlg');
     if (dlg.open) dlg.close();
-    await load();
+    if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
+      persistOfflineState();
+      updateOfflineBanner();
+      brand();
+      window.render();
+    } else {
+      try {
+        await load();
+      } catch (loadErr) {
+        if (!S.DEMO && isNetworkError(loadErr)) {
+          S.OFFLINE = true;
+          persistOfflineState();
+          updateOfflineBanner();
+          brand();
+          window.render();
+        } else {
+          throw loadErr;
+        }
+      }
+    }
     toast(msg || tr('تم الحفظ', 'Enregistré ✓', 'Saved ✓'));
   } catch (e) {
     const dlg = document.getElementById('dlg');
@@ -417,18 +546,40 @@ export async function load() {
     window.render();
     return;
   }
-  const [c, p, v, it, pay, ex, wsRows] = await Promise.all([
-    ...([
-      ['clients', 'created_at'],
-      ['services_or_pages', 'name'],
-      ['invoice_summary', 'number'],
-      ['invoice_items', 'id'],
-      ['payments', 'paid_at'],
-      ['expenses', 'spent_on']
-    ].map(async ([tbl, o]) => ok(await S.db.from(tbl).select('*').order(o)))),
-    (async () => ok(await S.db.from('workspaces').select('name,transfer_accounts,brand').eq('id', S.WS)))()
-  ]);
+  if (isOfflineNow()) {
+    if (S.C.length || S.V.length || S.P.length || restoreOfflineState(S.WS)) {
+      S.OFFLINE = true;
+      updateOfflineBanner();
+      brand();
+      window.render();
+      return;
+    }
+  }
+  let c, p, v, it, pay, ex, wsRows;
+  try {
+    [c, p, v, it, pay, ex, wsRows] = await Promise.all([
+      ...([
+        ['clients', 'created_at'],
+        ['services_or_pages', 'name'],
+        ['invoice_summary', 'number'],
+        ['invoice_items', 'id'],
+        ['payments', 'paid_at'],
+        ['expenses', 'spent_on']
+      ].map(async ([tbl, o]) => ok(await S.db.from(tbl).select('*').order(o)))),
+      (async () => ok(await S.db.from('workspaces').select('name,transfer_accounts,brand').eq('id', S.WS)))()
+    ]);
+  } catch (err) {
+    if (isNetworkError(err) && (S.C.length || S.V.length || S.P.length || restoreOfflineState(S.WS))) {
+      S.OFFLINE = true;
+      updateOfflineBanner();
+      brand();
+      window.render();
+      return;
+    }
+    throw err;
+  }
 
+  S.OFFLINE = false;
   const wsRow = wsRows?.[0];
   S.BR = wsRow?.brand || null;
   S.BIZ = (S.BR?.name && isPro()) ? S.BR.name : (S.ADM ? t('brand') : wsRow?.name || S.BIZ);
@@ -500,6 +651,8 @@ export async function load() {
   });
 
   S.EX = ex;
+  persistOfflineState();
+  updateOfflineBanner();
   brand();
   window.render();
 }

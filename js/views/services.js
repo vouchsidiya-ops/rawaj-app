@@ -1,4 +1,5 @@
 import { S, isPro, clientName, pst, run, persistInventoryMeta } from '../state.js';
+import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, PS, CY, psLabel, cyLabel, day, open_, ok, opts, kv, toast, apiUrl, getApiBase, formatChatHTML } from '../utils.js';
 import { LIMITS, canAddService, showUpgrade, hasProTrial, consumeProTrial } from '../plans.js';
 import { t, tr } from '../i18n.js';
@@ -545,6 +546,28 @@ async function executeInvAi(userContent, photoDataUrl, imageMime, isRetry = fals
   }, 1000);
 
   try {
+    if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
+      if (photoDataUrl) {
+        S.INV_AI.chat.push({
+          role: 'assistant',
+          content: tr(
+            '📡 تحليل صور المنتجات بالذكاء الاصطناعي يتطلب اتصالًا بالإنترنت.\nيمكنك إضافة المنتج وصورته يدويًا الآن من زر «+ إضافة منتج» وسيُحفظ ويُزامَن تلقائيًا عند عودة الشبكة ✓',
+            '📡 L’analyse photo par IA nécessite Internet.\nVous pouvez ajouter le produit et sa photo manuellement via « + Ajouter produit » — il sera enregistré et synchronisé automatiquement ✓',
+            '📡 AI photo analysis requires internet.\nYou can add the product and photo manually via "+ Add Product" right now — it will save offline and auto-sync ✓'
+          ),
+          actions: []
+        });
+        return;
+      }
+      const local = localInventoryAiFallback(userContent, false);
+      S.INV_AI.chat.push({
+        role: 'assistant',
+        content: local.text + `\n\n*(${tr('وضع بدون إنترنت — تحليل محلي مباشر لمخزونك', 'Mode hors ligne — analyse locale directe', 'Offline mode — instant local stock analysis')})*`,
+        actions: local.actions
+      });
+      return;
+    }
+
     if (!S.DEMO && hasConfiguredBackend()) {
       const { data: { session } } = await S.db.auth.getSession();
       const imageBase64 = photoDataUrl && photoDataUrl.includes(',') ? photoDataUrl.split(',')[1] : '';
@@ -649,7 +672,20 @@ export async function runInvAiAction(msgIdx, actIdx) {
     const row = { workspace_id: S.WS, name: a.name, default_price: +a.price || 0, category: a.cat || tr('منتجات', 'Produits', 'Products') };
     try {
       let newId = 'p-' + Date.now();
-      if (!S.DEMO && S.db && S.WS) {
+      const offlineAdd = !S.DEMO && (isOfflineNow() || S.OFFLINE);
+      if (offlineAdd) {
+        newId = makeTempId('tmp_p');
+        enqueueOfflineAction(S.WS, 'add_product', {
+          tempId: newId,
+          name: row.name,
+          cat: row.category || 'منتجات',
+          price: row.default_price,
+          cost: +a.cost || 0,
+          qty: Math.max(0, Math.round(+a.qty || 0)),
+          minQty: Math.max(0, Math.round(+a.min_qty || 3)),
+          photo: a.photo || ''
+        });
+      } else if (!S.DEMO && S.db && S.WS) {
         const res = ok(await S.db.from('services_or_pages').insert(row).select('id').single());
         newId = res.id;
       }
@@ -672,7 +708,9 @@ export async function runInvAiAction(msgIdx, actIdx) {
       await persistInventoryMeta();
       a.done = true;
       window.render();
-      toast(tr(`تم حفظ «${a.name}» في المخزون ✓`, `« ${a.name} » ajouté au stock ✓`, `"${a.name}" saved to stock ✓`));
+      toast(offlineAdd
+        ? tr(`تم حفظ «${a.name}» بدون إنترنت وسيُزامَن تلقائيًا ✓`, `« ${a.name} » enregistré hors ligne (sync auto) ✓`, `"${a.name}" saved offline (auto-sync ready) ✓`)
+        : tr(`تم حفظ «${a.name}» في المخزون ✓`, `« ${a.name} » ajouté au stock ✓`, `"${a.name}" saved to stock ✓`));
     } catch (err) {
       toast(err.message || tr('تعذر حفظ المنتج', 'Échec de l’enregistrement', 'Failed to save product'));
     }
@@ -1006,6 +1044,9 @@ export function delService(i, btn) {
       await persistInventoryMeta();
       return;
     }
+    if (isOfflineNow() || S.OFFLINE) {
+      throw new Error(tr('حذف منتج يتطلب اتصالًا بالإنترنت.', 'La suppression d’un produit nécessite Internet.', 'Deleting a product requires internet.'));
+    }
     if (id) {
       try {
         await S.db.from('invoice_items').update({ service_id: null }).eq('service_id', id);
@@ -1046,6 +1087,7 @@ export function saveItem(e, i) {
     minQty: Math.max(0, Math.round(+x.minQty || 0)),
     photo: FORM_PHOTO_DRAFT || ''
   };
+  const offlineNew = !S.DEMO && i < 0 && (isOfflineNow() || S.OFFLINE);
   run(async () => {
     if (S.DEMO) {
       if (i < 0) {
@@ -1068,6 +1110,38 @@ export function saveItem(e, i) {
       await persistInventoryMeta();
       return;
     }
+    if (isOfflineNow() || S.OFFLINE) {
+      if (i < 0) {
+        const tempId = makeTempId('tmp_p');
+        S.P.push({
+          id: tempId,
+          name: row.name,
+          price: row.default_price,
+          cat: row.category,
+          ...extra,
+          soldQty: 0,
+          url: '',
+          cycle: 'campaign',
+          status: 'available',
+          client: '',
+          end: ''
+        });
+        await persistInventoryMeta();
+        enqueueOfflineAction(S.WS, 'add_product', {
+          tempId,
+          name: row.name,
+          cat: row.category || 'منتجات',
+          price: row.default_price,
+          ...extra
+        });
+        return;
+      }
+      throw new Error(tr(
+        'تعديل منتج محفوظ يتطلب اتصالًا بالإنترنت — يمكنك إضافة منتجات جديدة بدون إنترنت.',
+        'La modification d’un produit existant nécessite Internet — vous pouvez ajouter de nouveaux produits hors ligne.',
+        'Editing an existing product requires internet — you can add new products offline.'
+      ));
+    }
     if (i < 0) {
       const inserted = ok(await S.db.from('services_or_pages').insert(row).select('id').single());
       S.P.push({ id: inserted.id, name: row.name, price: row.default_price, cat: row.category, ...extra, soldQty: 0 });
@@ -1076,7 +1150,9 @@ export function saveItem(e, i) {
       Object.assign(S.P[i], { name: row.name, price: row.default_price, cat: row.category, ...extra });
     }
     await persistInventoryMeta();
-  }, tr('تم حفظ المنتج في المخزون ✓', 'Produit enregistré dans le stock ✓', 'Product saved to stock ✓'));
+  }, offlineNew
+    ? tr('تم حفظ المنتج بدون إنترنت وسيُزامَن تلقائيًا ✓', 'Produit enregistré hors ligne (sync auto) ✓', 'Product saved offline (auto-sync ready) ✓')
+    : tr('تم حفظ المنتج في المخزون ✓', 'Produit enregistré dans le stock ✓', 'Product saved to stock ✓'));
 }
 
 /* ---------- Admin Pages Mode (Preserved for Admin) ---------- */

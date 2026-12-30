@@ -959,6 +959,49 @@ input[type="color"] {
   font-weight: 700;
 }
 
+/* Offline-First Status Banner (Brand v2 Flat) */
+.offline-banner {
+  background: #FFF4DB;
+  border: 1.5px solid #F5A623;
+  color: #13232A;
+  padding: 9px 14px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.offline-banner.is-pending {
+  background: #E8F5F1;
+  border-color: #0B3A46;
+  color: #0B3A46;
+}
+
+.offline-banner.is-syncing {
+  background: #EAF2F5;
+  border-color: #0B3A46;
+  color: #0B3A46;
+}
+
+:root[data-theme="dark"] .offline-banner {
+  background: #352810;
+  border-color: #F5A623;
+  color: #F7F4EE;
+}
+
+:root[data-theme="dark"] .offline-banner.is-pending,
+:root[data-theme="dark"] .offline-banner.is-syncing {
+  background: #12313B;
+  border-color: #469EB3;
+  color: #F7F4EE;
+}
+
 /* Status Tags */
 .tag {
   display: inline-flex;
@@ -2470,7 +2513,7 @@ dialog::backdrop {
 
 /* Print */
 @media print {
-  .sidebar, .topbar, .mobile-nav, .noprint, .demo-banner {
+  .sidebar, .topbar, .mobile-nav, .noprint, .demo-banner, .offline-banner {
     display: none !important;
   }
   body {

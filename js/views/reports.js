@@ -1,4 +1,5 @@
 import { S, isPro, clientName, paid, rem, run } from '../state.js';
+import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, M, day, sum, open_, ok, head } from '../utils.js';
 import { t, tr, payMethodLabel } from '../i18n.js';
 import { requirePro, getTrialStatus } from '../plans.js';
@@ -205,13 +206,19 @@ export function saveExp(e) {
   e.preventDefault();
   const x = Object.fromEntries(new FormData(e.target));
   const fullTitle = `[${x.cat}] ${x.title.trim()}`;
+  const offlineMode = !S.DEMO && (isOfflineNow() || S.OFFLINE);
   run(async () => {
     if (S.DEMO) {
       S.EX.push({ id: 'e-' + Date.now(), title: fullTitle, amount: +x.amount, spent_on: x.spent_on });
       return;
     }
+    if (isOfflineNow() || S.OFFLINE) {
+      S.EX.push({ id: makeTempId('tmp_e'), title: fullTitle, amount: +x.amount, spent_on: x.spent_on });
+      enqueueOfflineAction(S.WS, 'add_expense', { title: fullTitle, amount: +x.amount, spentOn: x.spent_on });
+      return;
+    }
     ok(await S.db.from('expenses').insert({ title: fullTitle, amount: +x.amount, spent_on: x.spent_on, workspace_id: S.WS }));
-  });
+  }, offlineMode ? tr('تم حفظ المصروف بدون إنترنت وسيُزامَن تلقائيًا ✓', 'Dépense enregistrée hors ligne (sync auto) ✓', 'Expense saved offline (auto-sync ready) ✓') : null);
 }
 
 export function delExp(id, b) {
@@ -224,6 +231,9 @@ export function delExp(id, b) {
     if (S.DEMO) {
       S.EX = S.EX.filter(x => x.id !== id);
       return;
+    }
+    if (isOfflineNow() || S.OFFLINE) {
+      throw new Error(tr('حذف مصروف يتطلب اتصالًا بالإنترنت.', 'La suppression d’une dépense nécessite Internet.', 'Deleting an expense requires internet.'));
     }
     ok(await S.db.from('expenses').delete().eq('id', id));
   }, tr('تم حذف المصروف', 'Dépense supprimée', 'Expense deleted'));

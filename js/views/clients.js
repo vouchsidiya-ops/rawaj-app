@@ -1,4 +1,5 @@
 import { S, isPro, clientName, clientWa, clientNotes, paid, rem, st, due, payLines, run } from '../state.js';
+import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, wa, open_, ok, sum } from '../utils.js';
 import { t, tr, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
@@ -359,6 +360,9 @@ export function doDelClient(i) {
       S.C.splice(i, 1);
       return;
     }
+    if (isOfflineNow() || S.OFFLINE) {
+      throw new Error(tr('حذف عميل يتطلب اتصالًا بالإنترنت.', 'La suppression d’un client nécessite Internet.', 'Deleting a client requires an internet connection.'));
+    }
     if (!id) return;
 
     try {
@@ -424,6 +428,7 @@ export function saveClient(e, i) {
   let w = String(x.w || '').replace(/\D/g, '');
   if (w.length === 8) w = '222' + w;
   const row = { workspace_id: S.WS, name: x.n.trim(), whatsapp: w, business: (x.b || '').trim(), notes: (x.o || '').trim() };
+  const offlineNew = !S.DEMO && i < 0 && (isOfflineNow() || S.OFFLINE);
 
   run(async () => {
     if (S.DEMO) {
@@ -431,6 +436,25 @@ export function saveClient(e, i) {
       else S.C[i] = [row.name, row.whatsapp, row.business, row.notes, S.C[i][4]];
       return;
     }
+    if (isOfflineNow() || S.OFFLINE) {
+      if (i < 0) {
+        const tempId = makeTempId('tmp_c');
+        S.C.push([row.name, row.whatsapp, row.business, row.notes, tempId]);
+        enqueueOfflineAction(S.WS, 'add_client', {
+          tempId,
+          name: row.name,
+          whatsapp: row.whatsapp,
+          business: row.business,
+          notes: row.notes
+        });
+        return;
+      }
+      throw new Error(tr(
+        'تعديل عميل محفوظ يتطلب اتصالًا بالإنترنت — يمكنك إضافة عملاء وفواتير جديدة بدون إنترنت.',
+        'La modification d’un client existant nécessite Internet — vous pouvez ajouter de nouveaux clients hors ligne.',
+        'Editing an existing client requires internet — you can add new clients and invoices offline.'
+      ));
+    }
     ok(await (i < 0 ? S.db.from('clients').insert(row) : S.db.from('clients').update(row).eq('id', S.C[i][4])));
-  });
+  }, offlineNew ? tr('تم حفظ العميل بدون إنترنت وسيُزامَن تلقائيًا ✓', 'Client enregistré hors ligne (sync auto) ✓', 'Client saved offline (auto-sync ready) ✓') : null);
 }

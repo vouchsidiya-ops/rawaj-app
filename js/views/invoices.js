@@ -1,4 +1,5 @@
 import { S, isPro, clientName, clientWa, paid, rem, st, pn, payLines, get, run, deductStockForItems, getBrandIdentity } from '../state.js';
+import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, sum, toast } from '../utils.js';
 import { t, tr, statusLabel, payMethodLabel } from '../i18n.js';
 import { ico } from '../icons.js';
@@ -38,7 +39,7 @@ export function invHead() {
 
 export async function nextInvoiceNumber() {
   let maxN = Math.max(100, ...S.V.map(v => parseInt(String(v.n || '').replace(/^\D+/, ''), 10) || 0));
-  if (!S.DEMO && S.db) {
+  if (!S.DEMO && S.db && !isOfflineNow() && !S.OFFLINE) {
     try {
       const { data } = await S.db.from('invoices').select('number').order('created_at', { ascending: false }).limit(60);
       if (Array.isArray(data)) {
@@ -728,8 +729,11 @@ export function addInv(e) {
   let waTargetPhone = isQuickClient ? qcPhone : clientWa(finalClientIdx);
   let waTargetName = isQuickClient ? qcName : clientName(finalClientIdx);
 
+  const offlineNew = !S.DEMO && !editNum && (isOfflineNow() || S.OFFLINE);
+
   const openWaAfterSave = () => {
     if (!sendWa || !createdInvNum) return;
+    if (isOfflineNow()) return;
     const chosenMethodLbl = payMethodLabel(initMethod);
     const chosenAcc = S.BZ?.[initMethod] ? ` (${S.BZ[initMethod]})` : '';
     const msg = [
@@ -755,6 +759,12 @@ export function addInv(e) {
         S.C.push([qcName, qcPhone, '', '', cid]);
         finalClientIdx = S.C.length - 1;
         dbClientId = cid;
+      } else if (isOfflineNow() || S.OFFLINE) {
+        const cid = makeTempId('tmp_c');
+        S.C.push([qcName, qcPhone || '', '', '', cid]);
+        finalClientIdx = S.C.length - 1;
+        dbClientId = cid;
+        enqueueOfflineAction(S.WS, 'add_client', { tempId: cid, name: qcName, whatsapp: qcPhone || '', business: '', notes: '' });
       } else {
         const insertedC = ok(
           await S.db.from('clients')
@@ -816,6 +826,9 @@ export function addInv(e) {
         S.tab = 1;
         return;
       }
+      if (isOfflineNow() || S.OFFLINE) {
+        throw new Error(tr('تعديل مسودة محفوظة يتطلب اتصالًا بالإنترنت — يمكنك إنشاء فاتورة جديدة بدون إنترنت.', 'La modification d’un brouillon nécessite Internet — vous pouvez créer une nouvelle facture hors ligne.', 'Editing an existing draft requires internet — you can create a new invoice offline.'));
+      }
       ok(await S.db.from('invoices').update({ client_id: dbClientId, due_date: dueDate }).eq('id', v.id));
       ok(await S.db.from('invoice_items').delete().eq('invoice_id', v.id));
       ok(await insertDbItems(v.id));
@@ -850,6 +863,50 @@ export function addInv(e) {
         pay: initialPayments
       });
       if (mode !== 'draft') await deductStockForItems(newItems);
+      S.tab = 1;
+      S.flt = 'all';
+      S.newInvCfg = null;
+      return;
+    }
+
+    if (isOfflineNow() || S.OFFLINE) {
+      const tempInvId = makeTempId('tmp_v');
+      const initialPayments = initPay > 0
+        ? [{ id: makeTempId('tmp_pay'), a: initPay, m: initMethod, d: day(0), r: initRef }]
+        : [];
+      const newItems = lines.map((l, idx) => ({
+        id: makeTempId('tmp_i') + idx,
+        service_id: l.svcIdx >= 0 && S.P[l.svcIdx] ? S.P[l.svcIdx].id : null,
+        description: l.desc,
+        qty: l.qty || 1,
+        unit_price: l.price
+      }));
+      S.V.push({
+        id: tempInvId,
+        n: createdInvNum,
+        c: finalClientIdx,
+        p: lines[0].svcIdx,
+        desc: lines[0].desc,
+        items: newItems,
+        t: total,
+        due: dueDate,
+        created_at: day(0),
+        draft: mode === 'draft',
+        pay: initialPayments
+      });
+      if (mode !== 'draft') await deductStockForItems(newItems);
+      enqueueOfflineAction(S.WS, 'add_invoice', {
+        tempId: tempInvId,
+        number: createdInvNum,
+        clientId: dbClientId,
+        clientTempId: String(dbClientId || '').startsWith('tmp_') ? dbClientId : '',
+        clientName: waTargetName,
+        clientWa: waTargetPhone,
+        dueDate,
+        isDraft: mode === 'draft',
+        items: newItems.map(it => ({ service_id: it.service_id, description: it.description, unit_price: it.unit_price })),
+        initPayment: initPay > 0 ? { amount: initPay, method: initMethod, ref: initRef, paidAt: day(0) } : null
+      });
       S.tab = 1;
       S.flt = 'all';
       S.newInvCfg = null;
@@ -892,7 +949,9 @@ export function addInv(e) {
     S.tab = 1;
     S.flt = 'all';
     S.newInvCfg = null;
-  }, sendWa ? t('saved_and_wa') : editNum ? t('saved_inv') : mode === 'partial' ? t('saved_partial') : mode === 'draft' ? t('saved_draft') : t('saved_inv')).then(() => {
+  }, offlineNew
+    ? tr('تم حفظ الفاتورة بدون إنترنت وستُزامَن تلقائيًا ✓', 'Facture enregistrée hors ligne (sync auto) ✓', 'Invoice saved offline (auto-sync ready) ✓')
+    : sendWa ? t('saved_and_wa') : editNum ? t('saved_inv') : mode === 'partial' ? t('saved_partial') : mode === 'draft' ? t('saved_draft') : t('saved_inv')).then(() => {
     openWaAfterSave();
   });
 }
@@ -936,6 +995,9 @@ export function doDelDraft(n) {
       S.V = S.V.filter(x => x.n !== n);
       return;
     }
+    if (isOfflineNow() || S.OFFLINE) {
+      throw new Error(tr('حذف مسودة يتطلب اتصالًا بالإنترنت.', 'La suppression d’un brouillon nécessite Internet.', 'Deleting a draft requires internet.'));
+    }
     try {
       const rpcRes = await S.db.rpc('delete_invoice_cascade', { p_invoice_id: v.id });
       if (!rpcRes.error) return;
@@ -971,6 +1033,9 @@ export function doDelInv(n) {
     if (S.DEMO) {
       S.V = S.V.filter(x => x.n !== n);
       return;
+    }
+    if (isOfflineNow() || S.OFFLINE) {
+      throw new Error(tr('حذف فاتورة يتطلب اتصالًا بالإنترنت.', 'La suppression d’une facture nécessite Internet.', 'Deleting an invoice requires internet.'));
     }
     try {
       const rpcRes = await S.db.rpc('delete_invoice_cascade', { p_invoice_id: v.id });
@@ -1016,6 +1081,9 @@ export function doIssue(n) {
       v.draft = false;
       await deductStockForItems(v.items || []);
       return;
+    }
+    if (isOfflineNow() || S.OFFLINE) {
+      throw new Error(tr('اعتماد مسودة محفوظة يتطلب اتصالًا بالإنترنت.', 'La validation d’un brouillon nécessite Internet.', 'Issuing an existing draft requires internet.'));
     }
     ok(await S.db.from('invoices').update({ is_draft: false }).eq('id', v.id));
     await deductStockForItems(v.items || []);
@@ -1184,9 +1252,20 @@ export function doPay(n) {
   const v = get(n);
   const x = S.pendingPay;
   const left = Math.max(0, rem(v) - x.a);
+  const offlineMode = !S.DEMO && (isOfflineNow() || S.OFFLINE);
   run(async () => {
     if (S.DEMO) {
       v.pay.push({ id: 'pay-' + Date.now(), a: x.a, m: x.m, d: x.d, r: x.r || '' });
+    } else if (isOfflineNow() || S.OFFLINE) {
+      v.pay.push({ id: makeTempId('tmp_pay'), a: x.a, m: x.m, d: x.d, r: x.r || '' });
+      enqueueOfflineAction(S.WS, 'add_payment', {
+        invoiceId: v.id,
+        invoiceTempId: String(v.id || '').startsWith('tmp_') ? v.id : '',
+        amount: x.a,
+        method: x.m,
+        ref: x.r || '',
+        paidAt: x.d
+      });
     } else {
       ok(await S.db.from('payments').insert({
         workspace_id: S.WS,
@@ -1197,9 +1276,11 @@ export function doPay(n) {
         paid_at: x.d
       }));
     }
-  }, left > 0
-    ? tr('تم تسجيل الدفعة الجزئية بنجاح ✓', 'Acompte enregistré ✓', 'Partial payment recorded ✓')
-    : tr('تم سداد الفاتورة بالكامل ✓', 'Facture réglée entièrement ✓', 'Invoice fully paid ✓'));
+  }, offlineMode
+    ? tr('تم تسجيل الدفعة بدون إنترنت وستُزامَن تلقائيًا ✓', 'Paiement enregistré hors ligne (sync auto) ✓', 'Payment saved offline (auto-sync ready) ✓')
+    : left > 0
+      ? tr('تم تسجيل الدفعة الجزئية بنجاح ✓', 'Acompte enregistré ✓', 'Partial payment recorded ✓')
+      : tr('تم سداد الفاتورة بالكامل ✓', 'Facture réglée entièrement ✓', 'Invoice fully paid ✓'));
 }
 
 export function delPay(n, payIdx, btn) {
@@ -1214,6 +1295,8 @@ export function delPay(n, payIdx, btn) {
   run(async () => {
     if (S.DEMO) {
       v.pay.splice(payIdx, 1);
+    } else if (isOfflineNow() || S.OFFLINE) {
+      throw new Error(tr('حذف دفعة يتطلب اتصالًا بالإنترنت.', 'La suppression d’un paiement nécessite Internet.', 'Deleting a payment requires internet.'));
     } else if (p.id) {
       ok(await S.db.from('payments').delete().eq('id', p.id));
     }
