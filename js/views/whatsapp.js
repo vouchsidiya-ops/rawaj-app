@@ -1,4 +1,4 @@
-import { S, isPro, clientName, clientWa, get as getInv, load } from '../state.js';
+import { S, isPro, clientName, clientWa, get as getInv, load, rem } from '../state.js';
 import { isOfflineNow } from '../offline.js';
 import { esc, f, day, toast, apiUrl, getApiBase, setApiBase, formatChatHTML, waNum, pwInput } from '../utils.js';
 import { LIMITS, TRIAL_MS, showUpgrade, getTrialStatus, proTrialLabel, hasProTrial, consumeProTrial, upgradeWaLink } from '../plans.js';
@@ -23,6 +23,13 @@ function getTrainChips() {
 }
 
 let QR_POLL = null;
+
+function invPayState(v) {
+  if (v.draft) return { payment_status: 'draft', payment_ref: '' };
+  if (rem(v) > 0) return { payment_status: 'unpaid', payment_ref: '' };
+  const p = (v.pay || [])[v.pay?.length - 1];
+  return { payment_status: 'paid', payment_ref: p ? [p.m, p.d].filter(Boolean).join(' · ') : '' };
+}
 const WA_REC = { active: false, mode: null, recorder: null, stream: null, chunks: [] };
 
 function trainStorageKey() {
@@ -1794,6 +1801,7 @@ export async function sendInvViaAgent(invNum, format = 'image') {
         date: v.created_at || day(0),
         due_date: v.due,
         is_draft: Boolean(v.draft),
+        ...invPayState(v),
         format,
         send_to_whatsapp: Boolean(S.WA.qr_connected)
       })
@@ -2042,6 +2050,7 @@ export async function sendWaDirect(e) {
         date: inv.created_at || day(0),
         due_date: inv.due,
         is_draft: Boolean(inv.draft),
+        ...invPayState(inv),
         format: getWaTraining().invoice_media === 'none' ? 'image' : getWaTraining().invoice_media
       };
     }
