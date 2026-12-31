@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
+import { resolveInvoiceState } from './lib/invoice-state.js';
 import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } from './lib/crypto.js';
 import { generateWhatsAppReply, trainWhatsAppAgent, normalizeTraining, transcribeVoiceNote, pickVariedGreeting } from './lib/whatsapp-ai.js';
 import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
@@ -1300,7 +1301,7 @@ export function createApp(opts = {}) {
       for (const w of (wsRows || [])) {
         const ta = w.transfer_accounts || {};
         if (normalizePhone(ta.phone) === phone && ta._signup_email) {
-          candidateEmails.unshift(String(ta._signup_email).trim().toLowerCase());
+          candidateEmails.push(String(ta._signup_email).trim().toLowerCase());
         }
       }
     } catch (_) {}
@@ -2644,6 +2645,8 @@ export function createApp(opts = {}) {
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 
+      const state = await resolveInvoiceState(db, workspace_id, invoice_number, { is_draft, payment_status, payment_ref });
+
       const invoiceData = {
         shopName: ws.name || 'رَواج',
         invoiceNumber: String(invoice_number || 'RW-101').slice(0, 20),
@@ -2653,9 +2656,7 @@ export function createApp(opts = {}) {
         customerPhone: String(customer_phone || '').slice(0, 24),
         items: Array.isArray(items) && items.length ? items : [{ description: 'خدمة', unit_price: Number(total || 0) }],
         total: Number(total || 0),
-        isDraft: Boolean(is_draft),
-        paymentStatus: payment_status || (is_draft ? 'draft' : 'unpaid'),
-        paymentRef: String(payment_ref || '').slice(0, 60),
+        ...state,
         transferAccounts: ws.transfer_accounts || {}
       };
 
@@ -2770,6 +2771,7 @@ export function createApp(opts = {}) {
       if (hasInvoice) {
         invNum = String(invoice_data.invoice_number || invoice_data.number || 'RW-101').slice(0, 20);
         const invFmt = invoice_data.format || 'image';
+        const state = await resolveInvoiceState(db, workspace_id, invNum, invoice_data);
         invMedia = await buildInvoiceMedia({
           invoiceData: {
             shopName: ws.name || 'رَواج',
@@ -2782,8 +2784,7 @@ export function createApp(opts = {}) {
               ? invoice_data.items
               : [{ description: 'خدمة / منتج', unit_price: Number(invoice_data.total || 0) }],
             total: Number(invoice_data.total || 0),
-            isDraft: Boolean(invoice_data.is_draft),
-            paymentStatus: invoice_data.payment_status || (invoice_data.is_draft ? 'draft' : 'unpaid'),
+            ...state,
             transferAccounts: ws.transfer_accounts || {}
           },
           mediaMode: invFmt,
