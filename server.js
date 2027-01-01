@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
+import { resolveInvoiceState } from './lib/invoice-state.js';
 import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } from './lib/crypto.js';
 import { generateWhatsAppReply, trainWhatsAppAgent, normalizeTraining, transcribeVoiceNote, pickVariedGreeting } from './lib/whatsapp-ai.js';
 import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
@@ -1441,7 +1442,7 @@ export function createApp(opts = {}) {
       for (const w of (wsRows || [])) {
         const ta = w.transfer_accounts || {};
         if (normalizePhone(ta.phone) === phone && ta._signup_email) {
-          candidateEmails.unshift(String(ta._signup_email).trim().toLowerCase());
+          candidateEmails.push(String(ta._signup_email).trim().toLowerCase());
         }
       }
     } catch (_) {}
@@ -1469,7 +1470,7 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v49',
+      version: 'v50',
       cors: true,
       offline_pwa_supported: true,
       whatsapp_qr_supported: true,
@@ -2831,7 +2832,7 @@ export function createApp(opts = {}) {
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 
       const invNum = String(invoice_number || 'RW-101').slice(0, 20);
-      const truth = await resolveInvoicePaymentTruth({
+      let truth = await resolveInvoicePaymentTruth({
         db,
         workspaceId: workspace_id,
         invoiceNumber: invNum,
@@ -2840,6 +2841,17 @@ export function createApp(opts = {}) {
         fallbackPaymentStatus: payment_status,
         fallbackPaymentRef: payment_ref
       });
+      if (!truth.found) {
+        const summaryState = await resolveInvoiceState(db, workspace_id, invNum, { is_draft, payment_status, payment_ref });
+        if (summaryState && summaryState.paymentStatus) {
+          truth = {
+            ...truth,
+            isDraft: Boolean(summaryState.isDraft),
+            paymentStatus: summaryState.paymentStatus,
+            paymentRef: summaryState.paymentRef || truth.paymentRef
+          };
+        }
+      }
 
       const invoiceData = {
         shopName: ws.name || 'رَواج',
@@ -2984,6 +2996,17 @@ export function createApp(opts = {}) {
           fallbackPaymentStatus: invoice_data.payment_status,
           fallbackPaymentRef: invoice_data.payment_ref
         });
+        if (!invTruth.found) {
+          const summaryState = await resolveInvoiceState(db, workspace_id, invNum, invoice_data);
+          if (summaryState && summaryState.paymentStatus) {
+            invTruth = {
+              ...invTruth,
+              isDraft: Boolean(summaryState.isDraft),
+              paymentStatus: summaryState.paymentStatus,
+              paymentRef: summaryState.paymentRef || invTruth.paymentRef
+            };
+          }
+        }
         const invFmt = invoice_data.format || 'image';
         const effTotal = Number(invTruth.total || invoice_data.total || 0);
         const invStatusText = invTruth.paymentStatus === 'paid'

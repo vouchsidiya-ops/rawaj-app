@@ -16,7 +16,7 @@ import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQr
 
 const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView, newInvoiceView];
 let AUTH_MODE = 'login';
-let LOGIN_METHOD = 'otp';
+let LOGIN_METHOD = 'password';
 let LOGIN_OTP_PHONE = '';
 let RESET_OTP_PHONE = '';
 let DEFERRED_INSTALL_PROMPT = null;

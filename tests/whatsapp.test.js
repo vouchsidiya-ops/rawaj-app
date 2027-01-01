@@ -305,7 +305,7 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v49');
+    assert.equal(hj.version, 'v50');
     assert.equal(hj.offline_pwa_supported, true);
     assert.equal(hj.bankily_verify_supported, true);
     assert.equal(hj.invoice_truth_check_supported, true);
@@ -1196,7 +1196,7 @@ test('v48 Section 2: Bankily 4-rule verification, inventory stock selling, and M
     customerName: 'سيدي', customerPhone: '22236112233', items: [{ description: 'هاتف', unit_price: 3000 }],
     total: 3000, isDraft: false, paymentStatus: 'paid', paymentRef: 'BNK-99001', transferAccounts: { bankily: '46123456' }
   });
-  assert.ok(paidSvg.includes('مدفوعة ✓') && paidSvg.includes('BNK-99001'));
+  assert.ok(paidSvg.includes('مدفوعة') && paidSvg.includes('BNK-99001') && paidSvg.includes('M68 242'));
 
   process.env.WHATSAPP_VERIFY_TOKEN = VERIFY_TOKEN;
   process.env.META_APP_SECRET = META_SECRET;
@@ -1752,9 +1752,11 @@ test('v49 Section 5: Authoritative DB payment truth for paid/unpaid/draft invoic
     paymentRef: 'Bankily · 2026-12-30',
     transferAccounts: { bankily: '22227690914' }
   });
-  assert.ok(paidSvg.includes('مدفوعة ✓ (Bankily · 2026-12-30)'), 'Paid SVG must show full green paid badge with Bankily and date');
-  assert.ok(paidSvg.includes('الإجمالي المدفوع ✓'), 'Paid SVG total label must indicate paid');
+  assert.ok(paidSvg.includes('مدفوعة (Bankily · 2026-12-30)'), 'Paid SVG must show full green paid badge with Bankily and date');
+  assert.ok(paidSvg.includes('M68 242'), 'Paid SVG must render crisp vector green checkmark');
+  assert.ok(paidSvg.includes('الإجمالي المدفوع'), 'Paid SVG total label must indicate paid');
   assert.ok(paidSvg.includes('#dcfce7'), 'Paid SVG must use green pill background');
+  assert.ok(!paidSvg.includes('✓'), 'Paid SVG must not include Unicode U+2713 (renders as tofu box in Tajawal TTF)');
   assert.ok(!paidSvg.includes('لم يتم الدفع بعد'), 'Paid SVG must NEVER show unpaid text');
 
   const unpaidSvg = buildInvoiceSvg({
@@ -1772,7 +1774,7 @@ test('v49 Section 5: Authoritative DB payment truth for paid/unpaid/draft invoic
   });
   assert.ok(unpaidSvg.includes('لم يتم الدفع بعد'), 'Unpaid SVG must show red unpaid badge');
   assert.ok(unpaidSvg.includes('#fee2e2'), 'Unpaid SVG must use red pill background');
-  assert.ok(!unpaidSvg.includes('M126 242'), 'Unpaid SVG must not draw stray green checkmark');
+  assert.ok(!unpaidSvg.includes('M68 242') && !unpaidSvg.includes('M126 242'), 'Unpaid SVG must not draw green checkmark');
 
   const draftSvg = buildInvoiceSvg({
     shopName: 'متجر رواج',
