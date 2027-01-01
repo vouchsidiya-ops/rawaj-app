@@ -1,8 +1,35 @@
-import { S, isPro, clientName, clientWa, get as getInv, load } from '../state.js';
+import { S, isPro, clientName, clientWa, get as getInv, paid, rem, load } from '../state.js';
 import { isOfflineNow } from '../offline.js';
 import { esc, f, day, toast, apiUrl, getApiBase, setApiBase, formatChatHTML, waNum, pwInput } from '../utils.js';
 import { LIMITS, TRIAL_MS, showUpgrade, getTrialStatus, proTrialLabel, hasProTrial, consumeProTrial, upgradeWaLink } from '../plans.js';
 import { t, tr } from '../i18n.js';
+
+const WA_PAY_METHOD_NAMES = {
+  bankily: 'Bankily',
+  sedad: 'Sedad',
+  masrvi: 'Masrvi',
+  cash: 'نقداً'
+};
+
+function computeLocalInvPayMeta(v) {
+  const isDraft = Boolean(v?.draft);
+  const total = Number(v?.t || 0);
+  const isPaid = !isDraft && total > 0 && rem(v) <= 0.009;
+  const paymentStatus = isPaid ? 'paid' : (isDraft ? 'draft' : 'unpaid');
+  let paymentRef = '';
+  if (isPaid && Array.isArray(v?.pay) && v.pay.length) {
+    const sorted = v.pay.slice().sort((a, b) => String(a?.d || '').localeCompare(String(b?.d || '')));
+    const last = sorted[sorted.length - 1];
+    const mKey = String(last?.m || '').trim().toLowerCase();
+    const mLabel = WA_PAY_METHOD_NAMES[mKey] || String(last?.m || '').trim();
+    const pDate = String(last?.d || '').trim().slice(0, 10);
+    const ref = String(last?.r || '').trim();
+    if (mLabel && pDate) paymentRef = `${mLabel} · ${pDate}`;
+    else if (mLabel && ref) paymentRef = `${mLabel} · ${ref}`;
+    else paymentRef = mLabel || ref || pDate || '';
+  }
+  return { isDraft, isPaid, paymentStatus, paymentRef };
+}
 
 function getBaseSimChips() {
   return [
@@ -227,10 +254,13 @@ export function waOwnerAlertsHTML() {
       ${alerts.slice(0, 6).map(al => `
         <div class="wa-owner-alert-item">
           <div>
-            <strong>${al.type === 'out_of_stock' ? '📦 ' : al.type === 'bankily_draft' ? '💳 ' : '⚠️ '}${esc(al.customer_name || al.customer_phone || '')}</strong>
+            <strong>${al.type === 'out_of_stock' ? '📦 ' : al.type === 'bankily_manual_confirm' ? '🧾 ' : al.type === 'bankily_draft' ? '💳 ' : '⚠️ '}${esc(al.customer_name || al.customer_phone || '')}</strong>
             <div class="mut">${esc(al.message || '')}</div>
           </div>
-          <button type="button" class="sm" onclick="clearWaOwnerAlert('${esc(al.id || '')}')" aria-label="${esc(tr('إخفاء', 'Fermer', 'Dismiss'))}">✕</button>
+          <div class="row-start" style="gap:6px">
+            ${al.invoice_number ? `<button type="button" class="sm p" onclick="show('${esc(al.invoice_number)}')">${esc(tr('فتح الفاتورة', 'Ouvrir', 'Open'))}</button>` : ''}
+            <button type="button" class="sm" onclick="clearWaOwnerAlert('${esc(al.id || '')}')" aria-label="${esc(tr('إخفاء', 'Fermer', 'Dismiss'))}">✕</button>
+          </div>
         </div>
       `).join('')}
     </div>
@@ -241,6 +271,9 @@ export async function loadWhatsApp() {
   getWaTraining();
   if (S.BZ && typeof S.BZ._wa_qr_anti_ban === 'boolean') {
     S.WA.qr_anti_ban = S.BZ._wa_qr_anti_ban;
+  }
+  if (S.BZ && typeof S.BZ._wa_auto_mark_paid === 'boolean') {
+    S.WA.auto_mark_paid = S.BZ._wa_auto_mark_paid;
   }
   if (Array.isArray(S.BZ?._wa_alerts)) {
     S.WA.alerts = S.BZ._wa_alerts;
@@ -262,7 +295,10 @@ export async function loadWhatsApp() {
       const nextAntiBan = typeof r.data.qr_anti_ban === 'boolean'
         ? r.data.qr_anti_ban
         : (typeof S.BZ?._wa_qr_anti_ban === 'boolean' ? S.BZ._wa_qr_anti_ban : true);
-      S.WA = { ...S.WA, ...r.data, qr_anti_ban: nextAntiBan, loaded: true };
+      const nextAutoMarkPaid = typeof r.data.auto_mark_paid === 'boolean'
+        ? r.data.auto_mark_paid
+        : (typeof S.BZ?._wa_auto_mark_paid === 'boolean' ? S.BZ._wa_auto_mark_paid : true);
+      S.WA = { ...S.WA, ...r.data, qr_anti_ban: nextAntiBan, auto_mark_paid: nextAutoMarkPaid, loaded: true };
     }
   } catch (_) {
     S.WA.loaded = true;
@@ -290,6 +326,7 @@ export async function loadWhatsApp() {
         const tRes = await tResp.json();
         if (tRes?.training) cacheTrainingLocal(tRes.training);
         if (typeof tRes?.qr_anti_ban === 'boolean') S.WA.qr_anti_ban = tRes.qr_anti_ban;
+        if (typeof tRes?.auto_mark_paid === 'boolean') S.WA.auto_mark_paid = tRes.auto_mark_paid;
         if (Array.isArray(tRes?.alerts)) S.WA.alerts = tRes.alerts;
       }
     } catch (_) {}
@@ -610,6 +647,15 @@ export function whatsappView() {
       <div class="seg-tabs" id="waIssueTabs">
         <button type="button" class="${!waCfg.auto_issue ? 'on' : ''}" onclick="setWaAutoIssue(false)">${tr('يسألني أولًا (مسودة)', 'Brouillon d’abord', 'Draft first')}</button>
         <button type="button" class="${waCfg.auto_issue ? 'on' : ''}" onclick="setWaAutoIssue(true)">${tr('يعتمدها فورًا', 'Auto-valider', 'Auto-issue')}</button>
+      </div>
+
+      <strong style="display:block;margin:12px 0 4px">${tr('تعليم الفاتورة مدفوعة', 'Marquage facture payée', 'Mark invoice as paid')}</strong>
+      <p class="mut" style="margin:0 0 8px">${waCfg.auto_mark_paid !== false
+        ? tr('تلقائي: عند التحقق من إيصال بانكيلي يعلّم الوكيل الفاتورة مدفوعة ويرسل نسخة «مدفوعة ✓» للعميل فورًا.', 'Auto : dès vérification du reçu Bankily, l’agent marque la facture payée et l’envoie.', 'Auto: once a Bankily receipt is verified, the agent marks it paid and sends the paid invoice.')
+        : tr('يدوي: يبقي الوكيل الفاتورة غير مدفوعة وينبّهك لتأكيد الدفع وتعليمها مدفوعة بنفسك.', 'Manuel : l’agent garde la facture impayée et vous alerte pour la confirmer manuellement.', 'Manual: the agent keeps the invoice unpaid and alerts you to confirm and mark it paid yourself.')}</p>
+      <div class="seg-tabs" id="waMarkPaidTabs">
+        <button type="button" class="${waCfg.auto_mark_paid !== false ? 'on' : ''}" onclick="setWaAutoMarkPaid(true)">${tr('تلقائي من الوكيل', 'Automatique (Agent)', 'Automatic (Agent)')}</button>
+        <button type="button" class="${waCfg.auto_mark_paid === false ? 'on' : ''}" onclick="setWaAutoMarkPaid(false)">${tr('يدوي مني', 'Manuel (Moi)', 'Manual (Me)')}</button>
       </div>
 
       <div class="row mt-2" style="padding-top:10px;border-top:1px solid var(--line)">
@@ -1091,6 +1137,7 @@ export async function saveWaConfig(e) {
         access_token: x.access_token.trim(),
         shop_enabled: S.WA.shop_enabled || Boolean(x.phone_number_id.trim()),
         auto_issue: Boolean(S.WA.auto_issue),
+        auto_mark_paid: S.WA.auto_mark_paid !== false,
         greeting: x.greeting.trim()
       })
     });
@@ -1126,6 +1173,14 @@ function normAr(s) {
 
 function demoInvoiceSvgUrl(inv) {
   const escX = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const pm = computeLocalInvPayMeta(inv);
+  const badgeBg = pm.paymentStatus === 'paid' ? '#e7f7ef' : pm.paymentStatus === 'draft' ? '#fff3da' : '#fdecec';
+  const badgeStroke = pm.paymentStatus === 'paid' ? '#137a4b' : pm.paymentStatus === 'draft' ? '#b06b00' : '#c0392b';
+  const badgeText = pm.paymentStatus === 'paid'
+    ? (pm.paymentRef ? tr(`مدفوعة ✓ (${pm.paymentRef})`, `Payée ✓ (${pm.paymentRef})`, `Paid ✓ (${pm.paymentRef})`) : tr('مدفوعة ✓', 'Payée ✓', 'Paid ✓'))
+    : (pm.paymentStatus === 'draft'
+      ? tr('مسودة بانتظار موافقة المتجر', 'Brouillon en attente de validation', 'Draft awaiting shop approval')
+      : tr('لم يتم الدفع بعد', 'Non payée', 'Not paid yet'));
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="320" viewBox="0 0 540 320">
     <rect width="540" height="320" rx="18" fill="#ffffff" stroke="#d8e3e7" stroke-width="2"/>
     <rect width="540" height="78" rx="18" fill="#0b3a46"/>
@@ -1135,9 +1190,10 @@ function demoInvoiceSvgUrl(inv) {
     <text x="515" y="122" text-anchor="end" font-family="Tajawal,sans-serif" font-size="16" font-weight="700" fill="#0b3a46">${escX(inv.desc || t('product_lbl'))}</text>
     <text x="515" y="154" text-anchor="end" font-family="Tajawal,sans-serif" font-size="14" fill="#5c767e">${escX(t('due_lbl'))}: ${escX(inv.due || day(3))}</text>
     <rect x="24" y="196" width="492" height="58" rx="14" fill="#0b3a46"/>
-    <text x="496" y="232" text-anchor="end" font-family="Tajawal,sans-serif" font-size="18" fill="#cbe1e6">${escX(t('total_lbl'))}</text>
+    <text x="496" y="232" text-anchor="end" font-family="Tajawal,sans-serif" font-size="18" fill="#cbe1e6">${escX(pm.paymentStatus === 'paid' ? tr('الإجمالي المدفوع ✓', 'Total payé ✓', 'Total paid ✓') : t('total_lbl'))}</text>
     <text x="44" y="233" font-family="Tajawal,sans-serif" font-size="22" font-weight="700" fill="#ffca63">${escX(f(inv.t))}</text>
-    <text x="270" y="294" text-anchor="middle" font-family="Tajawal,sans-serif" font-size="12" fill="#6b838a">${escX(inv.draft ? tr('مسودة بانتظار موافقة المتجر', 'Brouillon en attente de validation', 'Draft awaiting shop approval') : tr('فاتورة معتمدة ✓', 'Facture validée ✓', 'Issued invoice ✓'))}</text>
+    <rect x="70" y="268" width="400" height="36" rx="18" fill="${badgeBg}" stroke="${badgeStroke}" stroke-width="1.5"/>
+    <text x="270" y="291" text-anchor="middle" font-family="Tajawal,sans-serif" font-size="13" font-weight="700" fill="${badgeStroke}">${escX(badgeText)}</text>
   </svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
@@ -1781,6 +1837,7 @@ export async function sendInvViaAgent(invNum, format = 'image') {
   try {
     const { data: { session } } = await S.db.auth.getSession();
     const items = (v.items && v.items.length) ? v.items : [{ description: v.desc || t('product_lbl'), unit_price: v.t }];
+    const pm = computeLocalInvPayMeta(v);
     const resp = await fetch(apiUrl('/api/whatsapp/send-invoice'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
@@ -1793,7 +1850,9 @@ export async function sendInvViaAgent(invNum, format = 'image') {
         total: v.t,
         date: v.created_at || day(0),
         due_date: v.due,
-        is_draft: Boolean(v.draft),
+        is_draft: pm.isDraft,
+        payment_status: pm.paymentStatus,
+        payment_ref: pm.paymentRef,
         format,
         send_to_whatsapp: Boolean(S.WA.qr_connected)
       })
@@ -1829,7 +1888,7 @@ export async function sendSelectedInvViaAgent(e) {
   return sendInvViaAgent(invNum, fmt);
 }
 
-/* ---------- v48: QR Anti-Ban Toggle, Owner Alerts & Merchant Direct Send (Sections 3 & 4) ---------- */
+/* ---------- v48/v49: QR Anti-Ban Toggle, Auto Mark-Paid Mode, Owner Alerts & Merchant Direct Send ---------- */
 export async function toggleWaAntiBan(enabled) {
   const next = Boolean(enabled);
   S.WA.qr_anti_ban = next;
@@ -1861,6 +1920,42 @@ export async function toggleWaAntiBan(enabled) {
       : tr('تم إيقاف وضع الحماية من الحظر فوراً', 'Mode anti-blocage désactivé immédiatement', 'Anti-Ban Protection disabled immediately'));
   } catch (err) {
     toast(err.message || tr('تعذر تحديث وضع الحماية', 'Échec de la mise à jour', 'Failed to update Anti-Ban'));
+  }
+}
+
+export async function setWaAutoMarkPaid(enabled) {
+  const next = Boolean(enabled);
+  S.WA.auto_mark_paid = next;
+  if (S.BZ && typeof S.BZ === 'object') S.BZ._wa_auto_mark_paid = next;
+  window.render();
+
+  if (S.DEMO || !S.WS) {
+    toast(next
+      ? tr('تعليم الفاتورة مدفوعة: تلقائي من الوكيل ✓', 'Marquage payé : Automatique (Agent) ✓', 'Mark paid: Automatic (Agent) ✓')
+      : tr('تعليم الفاتورة مدفوعة: يدوي مني ✓', 'Marquage payé : Manuel (Moi) ✓', 'Mark paid: Manual (Me) ✓'));
+    return;
+  }
+
+  if (isOfflineNow() || S.OFFLINE) {
+    toast(tr('تم حفظ الإعداد محليًا — سيتزامن عند توفر الإنترنت', 'Enregistré localement', 'Saved locally'));
+    return;
+  }
+
+  try {
+    const resp = await postWaApi('/api/whatsapp/config', {
+      workspace_id: S.WS,
+      auto_mark_paid: next,
+      auto_mark_paid_only: true
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || tr('تعذر حفظ إعداد تعليم الدفع', 'Impossible d’enregistrer', 'Could not save setting'));
+    S.WA.auto_mark_paid = typeof data.auto_mark_paid === 'boolean' ? data.auto_mark_paid : next;
+    window.render();
+    toast(S.WA.auto_mark_paid
+      ? tr('تم الحفظ: تعليم الفاتورة مدفوعة تلقائي من الوكيل ✓', 'Enregistré : marquage automatique par l’agent ✓', 'Saved: automatic mark-paid by agent ✓')
+      : tr('تم الحفظ: تعليم الفاتورة مدفوعة يدوي مني ✓', 'Enregistré : marquage manuel par vous ✓', 'Saved: manual mark-paid by you ✓'));
+  } catch (err) {
+    toast(err.message || tr('تعذر حفظ الإعداد', 'Échec de la mise à jour', 'Failed to save setting'));
   }
 }
 
@@ -2034,6 +2129,7 @@ export async function sendWaDirect(e) {
   if (invNum) {
     const inv = getInv(invNum);
     if (inv) {
+      const pm = computeLocalInvPayMeta(inv);
       invoicePayload = {
         invoice_number: inv.n,
         customer_name: cName || clientName(inv.c),
@@ -2041,7 +2137,9 @@ export async function sendWaDirect(e) {
         total: inv.t,
         date: inv.created_at || day(0),
         due_date: inv.due,
-        is_draft: Boolean(inv.draft),
+        is_draft: pm.isDraft,
+        payment_status: pm.paymentStatus,
+        payment_ref: pm.paymentRef,
         format: getWaTraining().invoice_media === 'none' ? 'image' : getWaTraining().invoice_media
       };
     }

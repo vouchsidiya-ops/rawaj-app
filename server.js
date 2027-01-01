@@ -449,6 +449,116 @@ export function createApp(opts = {}) {
     return true; // Default ON (recommended)
   }
 
+  function resolveWorkspaceAutoMarkPaid(ws, cfg) {
+    if (cfg && cfg.auto_mark_paid !== undefined && cfg.auto_mark_paid !== null) {
+      return Boolean(cfg.auto_mark_paid);
+    }
+    const ta = ws?.transfer_accounts || {};
+    if (ta._wa_auto_mark_paid !== undefined && ta._wa_auto_mark_paid !== null) {
+      return Boolean(ta._wa_auto_mark_paid);
+    }
+    return true; // Default: automatic by agent upon Bankily receipt verification (Section 6)
+  }
+
+  const PAY_METHOD_DISPLAY = {
+    bankily: 'Bankily',
+    sedad: 'Sedad',
+    masrvi: 'Masrvi',
+    cash: 'نقداً'
+  };
+
+  function formatPaymentRefBadge(payRow) {
+    if (!payRow || typeof payRow !== 'object') return '';
+    const mKey = String(payRow.method || payRow.m || '').trim().toLowerCase();
+    const mLabel = PAY_METHOD_DISPLAY[mKey] || String(payRow.method || payRow.m || '').trim();
+    const pDate = String(payRow.paid_at || payRow.d || '').trim().slice(0, 10);
+    const ref = String(payRow.reference || payRow.r || '').trim();
+    if (mLabel && pDate) return `${mLabel} · ${pDate}`;
+    if (mLabel && ref) return `${mLabel} · ${ref}`;
+    return mLabel || ref || pDate || '';
+  }
+
+  /**
+   * Section 5 — Authoritative server-side invoice payment truth lookup from Supabase.
+   * NEVER trusts client-omitted or stale payment_status: always re-fetches invoice,
+   * items, and payments from the shop's DB records to compute real paid/unpaid/draft state.
+   * Falls back defensively to client-supplied hints ONLY if the invoice isn't in DB.
+   */
+  async function resolveInvoicePaymentTruth({
+    db,
+    workspaceId,
+    invoiceNumber,
+    fallbackTotal = 0,
+    fallbackIsDraft = false,
+    fallbackPaymentStatus = '',
+    fallbackPaymentRef = ''
+  }) {
+    const cleanNum = String(invoiceNumber || '').trim();
+    const validFallbackStatus = ['paid', 'unpaid', 'draft'].includes(fallbackPaymentStatus)
+      ? fallbackPaymentStatus
+      : (fallbackIsDraft ? 'draft' : 'unpaid');
+    const cleanFallbackRef = String(fallbackPaymentRef || '').trim().slice(0, 60);
+
+    if (db && workspaceId && cleanNum) {
+      try {
+        const { data: invRow } = await db
+          .from('invoices')
+          .select('id, number, is_draft, due_date, created_at')
+          .eq('workspace_id', workspaceId)
+          .eq('number', cleanNum)
+          .maybeSingle();
+
+        if (invRow && invRow.id) {
+          const [itemsRes, payRes] = await Promise.all([
+            db.from('invoice_items').select('description, unit_price').eq('workspace_id', workspaceId).eq('invoice_id', invRow.id),
+            db.from('payments').select('amount, method, reference, paid_at').eq('workspace_id', workspaceId).eq('invoice_id', invRow.id)
+          ]);
+          const itemRows = Array.isArray(itemsRes?.data) ? itemsRes.data : [];
+          const payRows = Array.isArray(payRes?.data) ? payRes.data : [];
+
+          const itemsSum = itemRows.reduce((a, b) => a + Number(b.unit_price || 0), 0);
+          const effectiveTotal = itemsSum > 0 ? itemsSum : Number(fallbackTotal || 0);
+          const paidTotal = payRows.reduce((a, b) => a + Number(b.amount || 0), 0);
+          const remaining = Math.max(0, effectiveTotal - paidTotal);
+          const isDraft = Boolean(invRow.is_draft);
+          const isPaid = !isDraft && effectiveTotal > 0 && remaining <= 0.009;
+
+          const sortedPay = payRows.slice().sort((a, b) => String(a.paid_at || '').localeCompare(String(b.paid_at || '')));
+          const latestPay = sortedPay[sortedPay.length - 1] || null;
+          const dbPayRef = latestPay ? formatPaymentRefBadge(latestPay) : '';
+
+          return {
+            found: true,
+            id: invRow.id,
+            isDraft,
+            isPaid,
+            total: effectiveTotal,
+            paid: paidTotal,
+            remaining,
+            paymentStatus: isPaid ? 'paid' : (isDraft ? 'draft' : 'unpaid'),
+            paymentRef: isPaid ? (dbPayRef || cleanFallbackRef) : ''
+          };
+        }
+      } catch (err) {
+        console.warn('[wa-inv-truth-lookup]', err?.message || err);
+      }
+    }
+
+    const isDraftFb = validFallbackStatus === 'draft' || Boolean(fallbackIsDraft);
+    const isPaidFb = !isDraftFb && validFallbackStatus === 'paid';
+    return {
+      found: false,
+      id: null,
+      isDraft: isDraftFb,
+      isPaid: isPaidFb,
+      total: Number(fallbackTotal || 0),
+      paid: isPaidFb ? Number(fallbackTotal || 0) : 0,
+      remaining: isPaidFb ? 0 : Number(fallbackTotal || 0),
+      paymentStatus: isPaidFb ? 'paid' : (isDraftFb ? 'draft' : 'unpaid'),
+      paymentRef: isPaidFb ? cleanFallbackRef : ''
+    };
+  }
+
   function recordSeenPaymentRef(workspaceId, ref) {
     const clean = String(ref || '').trim().toLowerCase().replace(/\s+/g, '');
     if (!clean) return;
@@ -706,13 +816,18 @@ export function createApp(opts = {}) {
       try {
         const { data: allPay } = await sb
           .from('payments')
-          .select('invoice_id, amount, reference')
+          .select('invoice_id, amount, reference, method, paid_at')
           .eq('workspace_id', ws.id);
         const paidByInv = new Map();
+        const latestPayByInv = new Map();
         for (const p of allPay || []) {
           if (p.reference) existingRefs.add(String(p.reference).trim().toLowerCase().replace(/\s+/g, ''));
           if (p.invoice_id) {
             paidByInv.set(p.invoice_id, (paidByInv.get(p.invoice_id) || 0) + Number(p.amount || 0));
+            const prev = latestPayByInv.get(p.invoice_id);
+            if (!prev || String(p.paid_at || '') >= String(prev.paid_at || '')) {
+              latestPayByInv.set(p.invoice_id, p);
+            }
           }
         }
 
@@ -732,6 +847,7 @@ export function createApp(opts = {}) {
             const total = itemsArr.reduce((a, b) => a + Number(b.unit_price || 0), 0);
             const paid = paidByInv.get(row.id) || 0;
             const remaining = Math.max(0, total - paid);
+            const latestPay = latestPayByInv.get(row.id) || null;
             const normalized = {
               id: row.id,
               number: row.number,
@@ -741,6 +857,7 @@ export function createApp(opts = {}) {
               total,
               paid,
               remaining,
+              paymentRef: latestPay ? formatPaymentRefBadge(latestPay) : '',
               items: itemsArr.map(i => i.description).join(' + '),
               rawItems: itemsArr,
               customerName: customerName || 'عميل واتساب',
@@ -906,48 +1023,72 @@ export function createApp(opts = {}) {
 
       if (bankilyResult.outcome === 'paid_match') {
         const matchedInv = bankilyResult.invoice;
-        recordSeenPaymentRef(ws.id, bankilyResult.reference);
-
-        if (sb && matchedInv.id) {
-          try {
-            await sb.from('payments').insert({
-              workspace_id: ws.id,
-              invoice_id: matchedInv.id,
-              amount: bankilyResult.amount,
-              method: 'bankily',
-              reference: bankilyResult.reference,
-              paid_at: bankilyResult.date || today
-            });
-          } catch (payErr) {
-            console.error('[wa-bankily-pay-insert]', payErr?.message || payErr);
-          }
-        }
-
-        // Update cached invoice to PAID and deduct stock
-        const nextPaid = Number(matchedInv.paid || 0) + bankilyResult.amount;
-        pushOrderCache(ws.id, customerPhone, {
-          ...matchedInv,
-          paid: nextPaid,
-          remaining: Math.max(0, Number(matchedInv.total || 0) - nextPaid),
-          paymentStatus: 'paid',
-          paymentRef: bankilyResult.reference
+        const autoMarkPaid = resolveWorkspaceAutoMarkPaid(ws, cfg);
+        const payDate = bankilyResult.date || today;
+        const paidBadgeRef = formatPaymentRefBadge({
+          method: 'bankily',
+          paid_at: payDate,
+          reference: bankilyResult.reference
         });
-        await deductInventoryStock(db || sb, ws, matchedInv.rawItems || []);
 
-        invoiceForMedia = {
-          shopName: ws.name,
-          invoiceNumber: matchedInv.number,
-          date: matchedInv.date || today,
-          dueDate: matchedInv.due_date || today,
-          customerName: matchedInv.customerName || customerName || 'عميل واتساب',
-          customerPhone,
-          items: matchedInv.rawItems || [{ description: matchedInv.items || 'طلب', unit_price: matchedInv.total }],
-          total: matchedInv.total,
-          isDraft: false,
-          paymentStatus: 'paid',
-          paymentRef: bankilyResult.reference,
-          transferAccounts: ws.transfer_accounts || {}
-        };
+        if (autoMarkPaid) {
+          recordSeenPaymentRef(ws.id, bankilyResult.reference);
+
+          if (sb && matchedInv.id) {
+            try {
+              await sb.from('payments').insert({
+                workspace_id: ws.id,
+                invoice_id: matchedInv.id,
+                amount: bankilyResult.amount,
+                method: 'bankily',
+                reference: bankilyResult.reference,
+                paid_at: payDate
+              });
+            } catch (payErr) {
+              console.error('[wa-bankily-pay-insert]', payErr?.message || payErr);
+            }
+          }
+
+          // Update cached invoice to PAID and deduct stock
+          const nextPaid = Number(matchedInv.paid || 0) + bankilyResult.amount;
+          pushOrderCache(ws.id, customerPhone, {
+            ...matchedInv,
+            paid: nextPaid,
+            remaining: Math.max(0, Number(matchedInv.total || 0) - nextPaid),
+            paymentStatus: 'paid',
+            paymentRef: paidBadgeRef
+          });
+          await deductInventoryStock(db || sb, ws, matchedInv.rawItems || []);
+
+          invoiceForMedia = {
+            shopName: ws.name,
+            invoiceNumber: matchedInv.number,
+            date: matchedInv.date || today,
+            dueDate: matchedInv.due_date || today,
+            customerName: matchedInv.customerName || customerName || 'عميل واتساب',
+            customerPhone,
+            items: matchedInv.rawItems || [{ description: matchedInv.items || 'طلب', unit_price: matchedInv.total }],
+            total: matchedInv.total,
+            isDraft: false,
+            paymentStatus: 'paid',
+            paymentRef: paidBadgeRef,
+            transferAccounts: ws.transfer_accounts || {}
+          };
+        } else {
+          // Manual mode ("يدوي مني"): DO NOT insert into payments, DO NOT mark paid, DO NOT send PAID invoice.
+          bankilyResult = { ...bankilyResult, outcome: 'manual_confirm_pending', auto_mark_paid: false };
+          finalReply = `تم استلام إيصال الدفع بنجاح ✓ (مرجع: ${bankilyResult.reference || '—'}) للفاتورة رقم ${matchedInv.number} بمبلغ ${Number(bankilyResult.amount || 0).toLocaleString('en-US')} أوقية، وبانتظار تأكيد صاحب المحل لتعليمها مدفوعة وإرسال الفاتورة المؤكدة.`;
+          await appendOwnerAlert(db || sb, ws, {
+            type: 'bankily_manual_confirm',
+            customer_phone: customerPhone,
+            customer_name: customerName || 'عميل واتساب',
+            invoice_number: matchedInv.number,
+            amount: bankilyResult.amount,
+            reference: bankilyResult.reference,
+            date: payDate,
+            message: `استلام إيصال بانكيلي مطابق للفاتورة ${matchedInv.number} (${bankilyResult.amount} أوقية — مرجع ${bankilyResult.reference}) — وضع التعليم اليدوي مفعّل، راجع الفاتورة وعلّمها مدفوعة يدويًا.`
+          });
+        }
       } else if (bankilyResult.outcome === 'draft_payment') {
         recordSeenPaymentRef(ws.id, bankilyResult.reference);
         if (sb) {
@@ -1328,13 +1469,15 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v48',
+      version: 'v49',
       cors: true,
       offline_pwa_supported: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(aiKey),
       whatsapp_vision_supported: Boolean(aiKey),
       bankily_verify_supported: true,
+      invoice_truth_check_supported: true,
+      auto_mark_paid_toggle_supported: true,
       merchant_direct_send_supported: true,
       qr_anti_ban_supported: true,
       whatsapp_webhook_configured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.META_APP_SECRET),
@@ -2001,7 +2144,7 @@ export function createApp(opts = {}) {
     }
   });
 
-  // 3. Authenticated Merchant: Save Meta credentials, preferences, AND live qr_anti_ban toggle
+  // 3. Authenticated Merchant: Save Meta credentials, preferences, live qr_anti_ban & auto_mark_paid toggles
   app.post('/api/whatsapp/config', async (req, res) => {
     try {
       const {
@@ -2013,7 +2156,9 @@ export function createApp(opts = {}) {
         auto_issue,
         greeting,
         qr_anti_ban,
-        qr_anti_ban_only
+        qr_anti_ban_only,
+        auto_mark_paid,
+        auto_mark_paid_only
       } = req.body || {};
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
 
@@ -2032,13 +2177,22 @@ export function createApp(opts = {}) {
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);
 
-      // Handle Anti-Ban persistence + immediate live QR session update without re-scanning
+      // Handle Anti-Ban & Auto-Mark-Paid persistence (+ live QR session update without re-scanning)
       const hasAntiBan = typeof qr_anti_ban === 'boolean';
       const nextAntiBan = hasAntiBan ? qr_anti_ban : resolveWorkspaceAntiBan(ws, null);
+      const hasAutoMarkPaid = typeof auto_mark_paid === 'boolean';
+      const nextAutoMarkPaid = hasAutoMarkPaid ? auto_mark_paid : resolveWorkspaceAutoMarkPaid(ws, null);
+
       if (hasAntiBan) {
         qrManager.setAntiBan(workspace_id, nextAntiBan);
+      }
+      if (hasAntiBan || hasAutoMarkPaid) {
         try {
-          const nextTa = { ...(ws.transfer_accounts || {}), _wa_qr_anti_ban: nextAntiBan };
+          const nextTa = {
+            ...(ws.transfer_accounts || {}),
+            ...(hasAntiBan ? { _wa_qr_anti_ban: nextAntiBan } : {}),
+            ...(hasAutoMarkPaid ? { _wa_auto_mark_paid: nextAutoMarkPaid } : {})
+          };
           await db.from('workspaces').update({ transfer_accounts: nextTa }).eq('id', workspace_id);
           ws.transfer_accounts = nextTa;
           const cached = wsCache.get(workspace_id);
@@ -2054,7 +2208,16 @@ export function createApp(opts = {}) {
             .from('whatsapp_configs')
             .upsert({ workspace_id, qr_anti_ban: nextAntiBan, updated_at: new Date().toISOString() }, { onConflict: 'workspace_id' });
         } catch {}
-        return res.json({ ok: true, qr_anti_ban: nextAntiBan });
+        return res.json({ ok: true, qr_anti_ban: nextAntiBan, auto_mark_paid: nextAutoMarkPaid });
+      }
+      if (auto_mark_paid_only && hasAutoMarkPaid) {
+        // Persist auto_mark_paid in whatsapp_configs without overwriting Meta settings; ignore if column not migrated yet
+        try {
+          await writeSb
+            .from('whatsapp_configs')
+            .upsert({ workspace_id, auto_mark_paid: nextAutoMarkPaid, updated_at: new Date().toISOString() }, { onConflict: 'workspace_id' });
+        } catch {}
+        return res.json({ ok: true, auto_mark_paid: nextAutoMarkPaid, qr_anti_ban: nextAntiBan });
       }
 
       const cleanPhoneId = String(phone_number_id || '').trim();
@@ -2069,6 +2232,7 @@ export function createApp(opts = {}) {
         auto_issue: Boolean(auto_issue),
         greeting: String(greeting || '').trim().slice(0, 400),
         qr_anti_ban: nextAntiBan,
+        auto_mark_paid: nextAutoMarkPaid,
         updated_at: new Date().toISOString()
       };
       if (cleanPhoneId) patch.phone_number_id = cleanPhoneId;
@@ -2085,9 +2249,9 @@ export function createApp(opts = {}) {
       let { error: upErr } = await writeSb
         .from('whatsapp_configs')
         .upsert(patch, { onConflict: 'workspace_id' });
-      // Graceful fallback if qr_anti_ban column hasn't been added via SQL yet (already saved in transfer_accounts._wa_qr_anti_ban)
-      if (upErr && /qr_anti_ban/i.test(String(upErr.message || ''))) {
-        const { qr_anti_ban: _omit, ...fallbackPatch } = patch;
+      // Graceful fallback if qr_anti_ban / auto_mark_paid columns haven't been added via SQL yet (already saved in transfer_accounts)
+      if (upErr && /(qr_anti_ban|auto_mark_paid)/i.test(String(upErr.message || ''))) {
+        const { qr_anti_ban: _omitAb, auto_mark_paid: _omitMp, ...fallbackPatch } = patch;
         const retry = await writeSb
           .from('whatsapp_configs')
           .upsert(fallbackPatch, { onConflict: 'workspace_id' });
@@ -2095,7 +2259,7 @@ export function createApp(opts = {}) {
       }
       if (upErr) throw upErr;
 
-      return res.json({ ok: true, qr_anti_ban: nextAntiBan });
+      return res.json({ ok: true, qr_anti_ban: nextAntiBan, auto_mark_paid: nextAutoMarkPaid });
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'تعذر حفظ الإعدادات' });
     }
@@ -2211,21 +2375,33 @@ export function createApp(opts = {}) {
         bankilyOutcome = ver.outcome;
         finalReply = ver.reply;
         if (ver.outcome === 'paid_match' && ver.invoice) {
-          recordSeenPaymentRef(workspace_id, ver.reference);
-          invoiceForMedia = {
-            shopName: ws.name,
-            invoiceNumber: ver.invoice.number,
-            date: ver.invoice.date || today,
-            dueDate: ver.invoice.due_date || today,
-            customerName: ver.invoice.customerName || customer_name || 'زبون تجريبي',
-            customerPhone: simPhone,
-            items: ver.invoice.rawItems || [{ description: ver.invoice.items || 'طلب', unit_price: ver.invoice.total }],
-            total: ver.invoice.total,
-            isDraft: false,
-            paymentStatus: 'paid',
-            paymentRef: ver.reference,
-            transferAccounts: ws.transfer_accounts || {}
-          };
+          const autoMarkPaid = resolveWorkspaceAutoMarkPaid(ws, cfg);
+          const payDate = ver.date || today;
+          const paidBadgeRef = formatPaymentRefBadge({
+            method: 'bankily',
+            paid_at: payDate,
+            reference: ver.reference
+          });
+          if (autoMarkPaid) {
+            recordSeenPaymentRef(workspace_id, ver.reference);
+            invoiceForMedia = {
+              shopName: ws.name,
+              invoiceNumber: ver.invoice.number,
+              date: ver.invoice.date || today,
+              dueDate: ver.invoice.due_date || today,
+              customerName: ver.invoice.customerName || customer_name || 'زبون تجريبي',
+              customerPhone: simPhone,
+              items: ver.invoice.rawItems || [{ description: ver.invoice.items || 'طلب', unit_price: ver.invoice.total }],
+              total: ver.invoice.total,
+              isDraft: false,
+              paymentStatus: 'paid',
+              paymentRef: paidBadgeRef,
+              transferAccounts: ws.transfer_accounts || {}
+            };
+          } else {
+            bankilyOutcome = 'manual_confirm_pending';
+            finalReply = `تم استلام إيصال الدفع بنجاح ✓ (مرجع: ${ver.reference || '—'}) للفاتورة رقم ${ver.invoice.number} بمبلغ ${Number(ver.amount || 0).toLocaleString('en-US')} أوقية، وبانتظار تأكيد صاحب المحل لتعليمها مدفوعة وإرسال الفاتورة المؤكدة.`;
+          }
         }
       } else if (aiRes.verifiedItems.length) {
         const stockCheck = checkStockAvailability(aiRes.verifiedItems, stockServices);
@@ -2292,6 +2468,7 @@ export function createApp(opts = {}) {
           total: target.total,
           isDraft: target.is_draft,
           paymentStatus: isPaid ? 'paid' : (target.is_draft ? 'draft' : 'unpaid'),
+          paymentRef: isPaid ? (target.paymentRef || '') : '',
           transferAccounts: ws.transfer_accounts || {}
         };
       }
@@ -2339,6 +2516,7 @@ export function createApp(opts = {}) {
         ai_used: Boolean(aiRes.aiUsed),
         items: aiRes.verifiedItems,
         bankily_outcome: bankilyOutcome,
+        auto_mark_paid: resolveWorkspaceAutoMarkPaid(ws, cfg),
         invoice,
         invoice_png_data_url,
         invoice_pdf_data_url,
@@ -2349,7 +2527,7 @@ export function createApp(opts = {}) {
     }
   });
 
-  // 4b. Authenticated Merchant: Read or Save WhatsApp Agent Training, Anti-Ban flag & owner alerts
+  // 4b. Authenticated Merchant: Read or Save WhatsApp Agent Training, Anti-Ban, Auto-Mark-Paid & owner alerts
   app.get('/api/whatsapp/training', async (req, res) => {
     try {
       const workspaceId = String(req.query.workspace_id || '');
@@ -2359,19 +2537,27 @@ export function createApp(opts = {}) {
       const { ws, db } = await loadWorkspace(serviceSb, workspaceId, userSb);
       let cfg = null;
       try {
-        const r = await db.from('whatsapp_configs').select('training_data, qr_anti_ban').eq('workspace_id', workspaceId).maybeSingle();
+        const r = await db.from('whatsapp_configs').select('training_data, qr_anti_ban, auto_mark_paid').eq('workspace_id', workspaceId).maybeSingle();
+        if (r.error) throw r.error;
         cfg = r.data || null;
       } catch {
         try {
-          const r = await db.from('whatsapp_configs').select('training_data').eq('workspace_id', workspaceId).maybeSingle();
+          const r = await db.from('whatsapp_configs').select('training_data, qr_anti_ban').eq('workspace_id', workspaceId).maybeSingle();
+          if (r.error) throw r.error;
           cfg = r.data || null;
-        } catch {}
+        } catch {
+          try {
+            const r = await db.from('whatsapp_configs').select('training_data').eq('workspace_id', workspaceId).maybeSingle();
+            cfg = r.data || null;
+          } catch {}
+        }
       }
       const training = await loadWorkspaceTraining(workspaceId, ws, cfg);
       const qr_anti_ban = resolveWorkspaceAntiBan(ws, cfg);
+      const auto_mark_paid = resolveWorkspaceAutoMarkPaid(ws, cfg);
       qrManager.setAntiBan(workspaceId, qr_anti_ban);
       const alerts = Array.isArray(ws?.transfer_accounts?._wa_alerts) ? ws.transfer_accounts._wa_alerts : [];
-      return res.json({ training, qr_anti_ban, alerts });
+      return res.json({ training, qr_anti_ban, auto_mark_paid, alerts });
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'تعذر جلب بيانات التدريب' });
     }
@@ -2644,18 +2830,29 @@ export function createApp(opts = {}) {
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 
+      const invNum = String(invoice_number || 'RW-101').slice(0, 20);
+      const truth = await resolveInvoicePaymentTruth({
+        db,
+        workspaceId: workspace_id,
+        invoiceNumber: invNum,
+        fallbackTotal: total,
+        fallbackIsDraft: Boolean(is_draft),
+        fallbackPaymentStatus: payment_status,
+        fallbackPaymentRef: payment_ref
+      });
+
       const invoiceData = {
         shopName: ws.name || 'رَواج',
-        invoiceNumber: String(invoice_number || 'RW-101').slice(0, 20),
+        invoiceNumber: invNum,
         date: String(date || todayISO(0)).slice(0, 10),
         dueDate: String(due_date || '').slice(0, 10),
         customerName: String(customer_name || 'عميل').slice(0, 60),
         customerPhone: String(customer_phone || '').slice(0, 24),
-        items: Array.isArray(items) && items.length ? items : [{ description: 'خدمة', unit_price: Number(total || 0) }],
-        total: Number(total || 0),
-        isDraft: Boolean(is_draft),
-        paymentStatus: payment_status || (is_draft ? 'draft' : 'unpaid'),
-        paymentRef: String(payment_ref || '').slice(0, 60),
+        items: Array.isArray(items) && items.length ? items : [{ description: 'خدمة', unit_price: Number(truth.total || total || 0) }],
+        total: Number(truth.total || total || 0),
+        isDraft: truth.isDraft,
+        paymentStatus: truth.paymentStatus,
+        paymentRef: truth.paymentRef,
         transferAccounts: ws.transfer_accounts || {}
       };
 
@@ -2665,17 +2862,21 @@ export function createApp(opts = {}) {
         formatOverride: format
       });
 
+      const statusCaption = truth.paymentStatus === 'paid'
+        ? (truth.paymentRef ? `مدفوعة ✓ (${truth.paymentRef})` : 'مدفوعة ✓')
+        : (truth.paymentStatus === 'draft' ? 'مسودة بانتظار موافقة المتجر' : 'لم يتم الدفع بعد');
+
       let sent = false;
       if (send_to_whatsapp) {
         const cleanPhone = normalizeMrPhoneStrict(customer_phone);
         if (!cleanPhone) return res.status(400).json({ error: 'رقم واتساب العميل غير صالح' });
         await qrManager.sendDirectToPhone(workspace_id, cleanPhone, {
-          text: `فاتورة رقم ${invoiceData.invoiceNumber} من ${invoiceData.shopName} — الإجمالي: ${invoiceData.total.toLocaleString('en-US')} أوقية`,
+          text: `فاتورة رقم ${invoiceData.invoiceNumber} من ${invoiceData.shopName} — الإجمالي: ${invoiceData.total.toLocaleString('en-US')} أوقية — ${statusCaption}`,
           imageBuffer: media.imageBuffer,
-          imageCaption: `فاتورة رقم ${invoiceData.invoiceNumber} من ${invoiceData.shopName}`,
+          imageCaption: `فاتورة رقم ${invoiceData.invoiceNumber} من ${invoiceData.shopName} — ${statusCaption}`,
           pdfBuffer: media.pdfBuffer,
           pdfFileName: `${invoiceData.invoiceNumber}.pdf`,
-          pdfCaption: `فاتورة ${invoiceData.invoiceNumber} — ${invoiceData.shopName}`
+          pdfCaption: `فاتورة ${invoiceData.invoiceNumber} — ${invoiceData.shopName} (${statusCaption})`
         });
         sent = true;
       }
@@ -2683,6 +2884,9 @@ export function createApp(opts = {}) {
       return res.json({
         ok: true,
         sent,
+        payment_status: truth.paymentStatus,
+        payment_ref: truth.paymentRef,
+        db_verified: truth.found,
         png_data_url: media.imageBuffer ? `data:image/png;base64,${media.imageBuffer.toString('base64')}` : null,
         pdf_data_url: media.pdfBuffer ? `data:application/pdf;base64,${media.pdfBuffer.toString('base64')}` : null,
         pdf_name: `${invoiceData.invoiceNumber}.pdf`
@@ -2764,12 +2968,28 @@ export function createApp(opts = {}) {
         photoMime = comp.mimeType || 'image/jpeg';
       }
 
-      // Optional invoice attachment rendering
+      // Optional invoice attachment rendering (Section 5: always resolve real paid/unpaid/draft state from DB)
       let invMedia = null;
       let invNum = '';
+      let invTruth = null;
+      let invCaption = '';
       if (hasInvoice) {
         invNum = String(invoice_data.invoice_number || invoice_data.number || 'RW-101').slice(0, 20);
+        invTruth = await resolveInvoicePaymentTruth({
+          db,
+          workspaceId: workspace_id,
+          invoiceNumber: invNum,
+          fallbackTotal: invoice_data.total,
+          fallbackIsDraft: Boolean(invoice_data.is_draft),
+          fallbackPaymentStatus: invoice_data.payment_status,
+          fallbackPaymentRef: invoice_data.payment_ref
+        });
         const invFmt = invoice_data.format || 'image';
+        const effTotal = Number(invTruth.total || invoice_data.total || 0);
+        const invStatusText = invTruth.paymentStatus === 'paid'
+          ? (invTruth.paymentRef ? `مدفوعة ✓ (${invTruth.paymentRef})` : 'مدفوعة ✓')
+          : (invTruth.paymentStatus === 'draft' ? 'مسودة بانتظار موافقة المتجر' : 'لم يتم الدفع بعد');
+        invCaption = `فاتورة ${invNum} — ${ws.name} (${invStatusText})`;
         invMedia = await buildInvoiceMedia({
           invoiceData: {
             shopName: ws.name || 'رَواج',
@@ -2780,10 +3000,11 @@ export function createApp(opts = {}) {
             customerPhone: phone,
             items: Array.isArray(invoice_data.items) && invoice_data.items.length
               ? invoice_data.items
-              : [{ description: 'خدمة / منتج', unit_price: Number(invoice_data.total || 0) }],
-            total: Number(invoice_data.total || 0),
-            isDraft: Boolean(invoice_data.is_draft),
-            paymentStatus: invoice_data.payment_status || (invoice_data.is_draft ? 'draft' : 'unpaid'),
+              : [{ description: 'خدمة / منتج', unit_price: effTotal }],
+            total: effTotal,
+            isDraft: invTruth.isDraft,
+            paymentStatus: invTruth.paymentStatus,
+            paymentRef: invTruth.paymentRef,
             transferAccounts: ws.transfer_accounts || {}
           },
           mediaMode: invFmt,
@@ -2886,7 +3107,7 @@ export function createApp(opts = {}) {
               buffer: invMedia.imageBuffer,
               mimeType: 'image/png',
               mediaType: 'image',
-              caption: `فاتورة ${invNum} — ${ws.name}`,
+              caption: invCaption || `فاتورة ${invNum} — ${ws.name}`,
               filename: `${invNum}.png`
             });
           }
@@ -2899,7 +3120,7 @@ export function createApp(opts = {}) {
               buffer: invMedia.pdfBuffer,
               mimeType: 'application/pdf',
               mediaType: 'document',
-              caption: `فاتورة ${invNum} — ${ws.name}`,
+              caption: invCaption || `فاتورة ${invNum} — ${ws.name}`,
               filename: `${invNum}.pdf`
             });
           }
@@ -2916,20 +3137,20 @@ export function createApp(opts = {}) {
           if (invMedia && (invMedia.imageBuffer || invMedia.pdfBuffer)) {
             await qrManager.sendDirectToPhone(workspace_id, phone, {
               imageBuffer: invMedia.imageBuffer,
-              imageCaption: `فاتورة ${invNum} — ${ws.name}`,
+              imageCaption: invCaption || `فاتورة ${invNum} — ${ws.name}`,
               pdfBuffer: invMedia.pdfBuffer,
               pdfFileName: `${invNum}.pdf`,
-              pdfCaption: `فاتورة ${invNum} — ${ws.name}`
+              pdfCaption: invCaption || `فاتورة ${invNum} — ${ws.name}`
             });
           }
         } else if (invMedia && (invMedia.imageBuffer || invMedia.pdfBuffer)) {
           await qrManager.sendDirectToPhone(workspace_id, phone, {
-            text: fullText || `فاتورة ${invNum} — ${ws.name}`,
+            text: fullText || invCaption || `فاتورة ${invNum} — ${ws.name}`,
             imageBuffer: invMedia.imageBuffer,
-            imageCaption: fullText || `فاتورة ${invNum} — ${ws.name}`,
+            imageCaption: fullText || invCaption || `فاتورة ${invNum} — ${ws.name}`,
             pdfBuffer: invMedia.pdfBuffer,
             pdfFileName: `${invNum}.pdf`,
-            pdfCaption: `فاتورة ${invNum} — ${ws.name}`
+            pdfCaption: invCaption || `فاتورة ${invNum} — ${ws.name}`
           });
         } else {
           await qrManager.sendDirectToPhone(workspace_id, phone, { text: fullText || `[قالب: ${cleanTemplate}]` });
@@ -2964,6 +3185,9 @@ export function createApp(opts = {}) {
         phone,
         customer_name: cleanName,
         confirmation: `تم الإرسال إلى ${cleanName || ('+' + phone)}`,
+        invoice_payment_status: invTruth?.paymentStatus || null,
+        invoice_payment_ref: invTruth?.paymentRef || null,
+        invoice_db_verified: Boolean(invTruth?.found),
         quota_used: allowance.used + 1,
         quota_limit: allowance.limit
       });

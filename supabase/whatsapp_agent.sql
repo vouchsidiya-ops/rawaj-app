@@ -15,6 +15,7 @@ create table if not exists public.whatsapp_configs (
   connection_mode text not null default 'qr' check (connection_mode in ('qr', 'cloud_api')),
   qr_connected boolean not null default false,
   qr_anti_ban boolean not null default true,
+  auto_mark_paid boolean not null default true,
   greeting text not null default '',
   updated_at timestamptz not null default now()
 );
@@ -23,6 +24,7 @@ create table if not exists public.whatsapp_configs (
 alter table public.whatsapp_configs add column if not exists connection_mode text not null default 'qr';
 alter table public.whatsapp_configs add column if not exists qr_connected boolean not null default false;
 alter table public.whatsapp_configs add column if not exists qr_anti_ban boolean not null default true;
+alter table public.whatsapp_configs add column if not exists auto_mark_paid boolean not null default true;
 alter table public.whatsapp_configs add column if not exists training_data jsonb not null default '{}'::jsonb;
 
 -- 2. Incoming & outgoing WhatsApp messages log + monthly quota tracking (100 out/month/shop)
@@ -123,7 +125,7 @@ begin
   end if;
   quota_lim := 100;
 
-  select workspace_id, phone_number_id, display_phone, has_token, admin_enabled, shop_enabled, auto_issue, connection_mode, qr_connected, qr_anti_ban, greeting, updated_at
+  select workspace_id, phone_number_id, display_phone, has_token, admin_enabled, shop_enabled, auto_issue, connection_mode, qr_connected, qr_anti_ban, auto_mark_paid, greeting, updated_at
   into cfg
   from public.whatsapp_configs
   where workspace_id = w;
@@ -154,6 +156,7 @@ begin
     'connection_mode', coalesce(cfg.connection_mode, 'qr'),
     'qr_connected', coalesce(cfg.qr_connected, false),
     'qr_anti_ban', coalesce(cfg.qr_anti_ban, true),
+    'auto_mark_paid', coalesce(cfg.auto_mark_paid, true),
     'greeting', coalesce(cfg.greeting, ''),
     'is_trial', is_trial,
     'trial_expired', trial_expired,

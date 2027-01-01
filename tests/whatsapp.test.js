@@ -305,9 +305,11 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v48');
+    assert.equal(hj.version, 'v49');
     assert.equal(hj.offline_pwa_supported, true);
     assert.equal(hj.bankily_verify_supported, true);
+    assert.equal(hj.invoice_truth_check_supported, true);
+    assert.equal(hj.auto_mark_paid_toggle_supported, true);
     assert.equal(hj.merchant_direct_send_supported, true);
     assert.equal(hj.qr_anti_ban_supported, true);
     assert.equal(hj.ai_primary_model, 'gemini-3.8-flash');
@@ -1733,6 +1735,507 @@ test('v48 Section 4: QR Anti-Ban Mode (all 6 rules + live toggle + persistent st
     await new Promise(resolve => toggleSrv.close(resolve));
   }
 });
+
+test('v49 Section 5: Authoritative DB payment truth for paid/unpaid/draft invoices across SVG renderer, /api/whatsapp/send-invoice, and /api/whatsapp/send-direct (RW-102 Bankily 450 MRU)', async () => {
+  // 1. Direct SVG badge verification (no red unpaid badge on paid invoice, no stray green checkmark on unpaid badge, wide pill fits Bankily · YYYY-MM-DD)
+  const paidSvg = buildInvoiceSvg({
+    shopName: 'متجر رواج',
+    invoiceNumber: 'RW-102',
+    date: '2026-12-30',
+    dueDate: '2027-01-02',
+    customerName: 'عزة',
+    customerPhone: '22238688272',
+    items: [{ description: 'طلب عزة', unit_price: 450 }],
+    total: 450,
+    isDraft: false,
+    paymentStatus: 'paid',
+    paymentRef: 'Bankily · 2026-12-30',
+    transferAccounts: { bankily: '22227690914' }
+  });
+  assert.ok(paidSvg.includes('مدفوعة ✓ (Bankily · 2026-12-30)'), 'Paid SVG must show full green paid badge with Bankily and date');
+  assert.ok(paidSvg.includes('الإجمالي المدفوع ✓'), 'Paid SVG total label must indicate paid');
+  assert.ok(paidSvg.includes('#dcfce7'), 'Paid SVG must use green pill background');
+  assert.ok(!paidSvg.includes('لم يتم الدفع بعد'), 'Paid SVG must NEVER show unpaid text');
+
+  const unpaidSvg = buildInvoiceSvg({
+    shopName: 'متجر رواج',
+    invoiceNumber: 'RW-103',
+    date: '2026-12-30',
+    dueDate: '2027-01-02',
+    customerName: 'سيدي',
+    customerPhone: '22246001122',
+    items: [{ description: 'عطر فاخر', unit_price: 1200 }],
+    total: 1200,
+    isDraft: false,
+    paymentStatus: 'unpaid',
+    transferAccounts: { bankily: '22227690914' }
+  });
+  assert.ok(unpaidSvg.includes('لم يتم الدفع بعد'), 'Unpaid SVG must show red unpaid badge');
+  assert.ok(unpaidSvg.includes('#fee2e2'), 'Unpaid SVG must use red pill background');
+  assert.ok(!unpaidSvg.includes('M126 242'), 'Unpaid SVG must not draw stray green checkmark');
+
+  const draftSvg = buildInvoiceSvg({
+    shopName: 'متجر رواج',
+    invoiceNumber: 'RW-104',
+    date: '2026-12-30',
+    customerName: 'فاطمة',
+    items: [{ description: 'مسودة', unit_price: 800 }],
+    total: 800,
+    isDraft: true,
+    paymentStatus: 'draft'
+  });
+  assert.ok(draftSvg.includes('مسودة بانتظار موافقة المتجر'), 'Draft SVG must show draft badge');
+
+  // 2. End-to-end DB truth mock (RW-102 PAID via Bankily 2026-12-30, RW-103 UNPAID, RW-104 DRAFT)
+  const wsId = 'ws-v49-sec5';
+  const dbState = {
+    workspaces: [{ id: wsId, name: 'متجر رواج', plan: 'pro', active: true, transfer_accounts: { bankily: '22227690914' } }],
+    invoices: [
+      { id: 'inv-102', workspace_id: wsId, number: 'RW-102', is_draft: false, due_date: '2027-01-02', created_at: '2026-12-30T10:00:00Z' },
+      { id: 'inv-103', workspace_id: wsId, number: 'RW-103', is_draft: false, due_date: '2027-01-02', created_at: '2026-12-30T11:00:00Z' },
+      { id: 'inv-104', workspace_id: wsId, number: 'RW-104', is_draft: true, due_date: '2027-01-02', created_at: '2026-12-30T12:00:00Z' }
+    ],
+    invoice_items: [
+      { id: 'it-102', workspace_id: wsId, invoice_id: 'inv-102', description: 'منتج عزة', unit_price: 450 },
+      { id: 'it-103', workspace_id: wsId, invoice_id: 'inv-103', description: 'عطر فاخر', unit_price: 1200 },
+      { id: 'it-104', workspace_id: wsId, invoice_id: 'inv-104', description: 'طلب مسودة', unit_price: 800 }
+    ],
+    payments: [
+      { id: 'pay-102', workspace_id: wsId, invoice_id: 'inv-102', amount: 450, method: 'bankily', reference: 'BNK-450', paid_at: '2026-12-30' }
+    ],
+    whatsapp_configs: [{ workspace_id: wsId, shop_enabled: true, qr_anti_ban: false, auto_mark_paid: true }],
+    whatsapp_messages: []
+  };
+
+  function makeQuery(table) {
+    const filters = [];
+    const q = {
+      select() { return q; },
+      eq(col, val) { filters.push([col, val]); return q; },
+      gte() { return q; },
+      order() { return q; },
+      limit() { return q; },
+      _run() {
+        const rows = (dbState[table] || []).filter(r => filters.every(([c, v]) => r[c] === v));
+        return rows;
+      },
+      async maybeSingle() {
+        const rows = q._run();
+        return { data: rows[0] || null, error: null };
+      },
+      async single() {
+        const rows = q._run();
+        return { data: rows[0] || null, error: rows[0] ? null : { message: 'not found' } };
+      },
+      async insert(row) {
+        if (dbState[table]) dbState[table].push(row);
+        return { data: row, error: null };
+      },
+      then(resolve) {
+        const rows = q._run();
+        return resolve({ data: rows, count: rows.length, error: null });
+      }
+    };
+    return q;
+  }
+
+  const mockSb = { from: (t) => makeQuery(t) };
+  const app = createApp({
+    serviceSupabaseFactory: () => mockSb,
+    authOverride: async () => ({ user: { id: 'u1' }, isAdmin: false, userSb: mockSb })
+  });
+  const sentQrPayloads = [];
+  app.locals.qrManager.sessions.set(wsId, {
+    status: 'connected',
+    phone: '22227690914',
+    sock: {
+      async sendMessage(jid, content) {
+        sentQrPayloads.push({ jid, content });
+      }
+    }
+  });
+  app.locals.qrManager.setAntiBan(wsId, false);
+
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    // A) /api/whatsapp/send-invoice with RW-102 when client OMITS payment_status (exact v48 bug trigger!)
+    const rPaidOmit = await fetch(`${base}/api/whatsapp/send-invoice`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: wsId,
+        invoice_number: 'RW-102',
+        customer_name: 'عزة',
+        customer_phone: '22238688272',
+        items: [{ description: 'منتج عزة', unit_price: 450 }],
+        total: 450,
+        is_draft: false,
+        format: 'image',
+        send_to_whatsapp: true
+      })
+    }).then(r => r.json());
+    assert.equal(rPaidOmit.ok, true);
+    assert.equal(rPaidOmit.sent, true);
+    assert.equal(rPaidOmit.db_verified, true);
+    assert.equal(rPaidOmit.payment_status, 'paid', 'DB truth MUST override omitted payment_status to paid for RW-102');
+    assert.equal(rPaidOmit.payment_ref, 'Bankily · 2026-12-30');
+    assert.ok(String(rPaidOmit.png_data_url || '').startsWith('data:image/png;base64,'));
+    assert.equal(sentQrPayloads.length, 1);
+    assert.ok(String(sentQrPayloads[0].content.caption || '').includes('مدفوعة ✓ (Bankily · 2026-12-30)'));
+    assert.ok(!String(sentQrPayloads[0].content.caption || '').includes('لم يتم الدفع بعد'));
+
+    // B) /api/whatsapp/send-invoice with RW-102 even if client passes stale payment_status: 'unpaid'
+    const rPaidStale = await fetch(`${base}/api/whatsapp/send-invoice`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: wsId,
+        invoice_number: 'RW-102',
+        customer_name: 'عزة',
+        customer_phone: '22238688272',
+        total: 450,
+        payment_status: 'unpaid',
+        format: 'image',
+        send_to_whatsapp: false
+      })
+    }).then(r => r.json());
+    assert.equal(rPaidStale.payment_status, 'paid', 'DB truth MUST override stale client unpaid status');
+    assert.equal(rPaidStale.payment_ref, 'Bankily · 2026-12-30');
+
+    // C) /api/whatsapp/send-invoice with RW-103 (unpaid) and RW-104 (draft)
+    const rUnpaid = await fetch(`${base}/api/whatsapp/send-invoice`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: wsId,
+        invoice_number: 'RW-103',
+        customer_name: 'سيدي',
+        customer_phone: '22246001122',
+        total: 1200,
+        format: 'image',
+        send_to_whatsapp: false
+      })
+    }).then(r => r.json());
+    assert.equal(rUnpaid.payment_status, 'unpaid');
+    assert.equal(rUnpaid.payment_ref, '');
+    assert.equal(rUnpaid.db_verified, true);
+
+    const rDraft = await fetch(`${base}/api/whatsapp/send-invoice`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: wsId,
+        invoice_number: 'RW-104',
+        customer_name: 'فاطمة',
+        customer_phone: '22246009988',
+        total: 800,
+        format: 'image',
+        send_to_whatsapp: false
+      })
+    }).then(r => r.json());
+    assert.equal(rDraft.payment_status, 'draft');
+    assert.equal(rDraft.db_verified, true);
+
+    // D) /api/whatsapp/send-direct attaching RW-102 WITHOUT client payment_status -> DB truth overrides to paid!
+    sentQrPayloads.length = 0;
+    const rDirectPaid = await fetch(`${base}/api/whatsapp/send-direct`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: wsId,
+        customer_phone: '22238688272',
+        customer_name: 'عزة',
+        invoice_data: {
+          invoice_number: 'RW-102',
+          items: [{ description: 'منتج عزة', unit_price: 450 }],
+          total: 450,
+          is_draft: false
+        }
+      })
+    }).then(r => r.json());
+    assert.equal(rDirectPaid.ok, true);
+    assert.equal(rDirectPaid.invoice_db_verified, true);
+    assert.equal(rDirectPaid.invoice_payment_status, 'paid', 'send-direct must also resolve paid truth from DB');
+    assert.equal(rDirectPaid.invoice_payment_ref, 'Bankily · 2026-12-30');
+    assert.equal(sentQrPayloads.length, 1);
+    assert.ok(String(sentQrPayloads[0].content.caption || '').includes('مدفوعة ✓ (Bankily · 2026-12-30)'));
+
+    // E) /api/whatsapp/send-direct attaching RW-103 (unpaid) -> unpaid
+    const rDirectUnpaid = await fetch(`${base}/api/whatsapp/send-direct`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: wsId,
+        customer_phone: '22246001122',
+        customer_name: 'سيدي',
+        invoice_data: {
+          invoice_number: 'RW-103',
+          total: 1200,
+          is_draft: false
+        }
+      })
+    }).then(r => r.json());
+    assert.equal(rDirectUnpaid.ok, true);
+    assert.equal(rDirectUnpaid.invoice_payment_status, 'unpaid');
+    assert.equal(rDirectUnpaid.invoice_db_verified, true);
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
+
+test('v49 Section 6: Auto vs Manual mark-paid toggle (config persistence, Manual mode keeps invoice unpaid & alerts owner, Auto mode records Bankily payment & sends PAID invoice)', async () => {
+  const wsId = 'ws-v49-sec6';
+  const prevSecret = process.env.META_APP_SECRET;
+  const prevEnc = process.env.WHATSAPP_ENCRYPTION_KEY;
+  const prevAiKey = process.env.AI_API_KEY;
+  process.env.META_APP_SECRET = META_SECRET;
+  process.env.WHATSAPP_ENCRYPTION_KEY = SECRET;
+  process.env.AI_API_KEY = 'AIzaSyTestKeyForRawajV49Section6Tests000';
+
+  const wsRow = {
+    id: wsId,
+    name: 'متجر الأناقة',
+    plan: 'pro',
+    active: true,
+    transfer_accounts: { bankily: '22227690914' }
+  };
+  const cfgRow = {
+    workspace_id: wsId,
+    phone_number_id: '998877665544',
+    access_token_enc: encryptToken('EAAB-test-token-for-v49-section6-tests', SECRET),
+    shop_enabled: true,
+    admin_enabled: true,
+    auto_issue: true,
+    qr_anti_ban: true,
+    auto_mark_paid: true
+  };
+  const clientsTable = [{ id: 'cli-205', workspace_id: wsId, whatsapp: '22236112233', name: 'أمينة' }];
+  const invoicesTable = [
+    {
+      id: 'inv-205',
+      workspace_id: wsId,
+      client_id: 'cli-205',
+      number: 'RW-205',
+      is_draft: false,
+      due_date: '2027-01-02',
+      created_at: '2026-12-30T10:00:00Z',
+      invoice_items: [{ service_id: null, description: 'حقيبة جلد', unit_price: 450 }]
+    }
+  ];
+  const invoiceItemsTable = [{ id: 'it-205', workspace_id: wsId, invoice_id: 'inv-205', description: 'حقيبة جلد', unit_price: 450 }];
+  const paymentsTable = [];
+  const messagesTable = [];
+
+  function makeSec6Sb() {
+    const tables = {
+      workspaces: [wsRow],
+      whatsapp_configs: [cfgRow],
+      clients: clientsTable,
+      invoices: invoicesTable,
+      invoice_items: invoiceItemsTable,
+      payments: paymentsTable,
+      whatsapp_messages: messagesTable,
+      services_or_pages: [{ id: 'svc-1', workspace_id: wsId, name: 'حقيبة جلد', default_price: 450, category: 'منتجات' }]
+    };
+    return {
+      from(table) {
+        const filters = [];
+        const q = {
+          select() { return q; },
+          eq(col, val) { filters.push([col, val]); return q; },
+          gte() { return q; },
+          order() { return q; },
+          limit() { return q; },
+          _run() {
+            return (tables[table] || []).filter(r => filters.every(([c, v]) => r[c] === v));
+          },
+          async maybeSingle() {
+            const rows = q._run();
+            return { data: rows[0] || null, error: null };
+          },
+          async single() {
+            const rows = q._run();
+            return { data: rows[0] || null, error: rows[0] ? null : { message: 'not found' } };
+          },
+          update(patch) {
+            return {
+              eq: async () => {
+                if (table === 'workspaces' && patch.transfer_accounts) {
+                  wsRow.transfer_accounts = patch.transfer_accounts;
+                }
+                return { data: null, error: null };
+              }
+            };
+          },
+          async upsert(patch) {
+            if (table === 'whatsapp_configs') Object.assign(cfgRow, patch);
+            return { data: cfgRow, error: null };
+          },
+          async insert(row) {
+            if (tables[table]) tables[table].push(row);
+            return { data: row, error: null };
+          },
+          then(resolve) {
+            const rows = q._run();
+            return resolve({ data: rows, count: rows.length, error: null });
+          }
+        };
+        return q;
+      }
+    };
+  }
+
+  const metaCalls = [];
+  const tinyJpg = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: { r: 240, g: 240, b: 240 } }
+  }).jpeg().toBuffer();
+
+  const mockSb = makeSec6Sb();
+  const app = createApp({
+    serviceSupabaseFactory: () => mockSb,
+    authOverride: async () => ({ user: { id: 'u-s6' }, isAdmin: false, userSb: mockSb }),
+    todayDateFn: () => '2026-12-30',
+    metaMediaDownloader: async () => ({ buffer: tinyJpg, mimeType: 'image/jpeg' }),
+    metaSender: async (call) => {
+      metaCalls.push(call);
+      return { ok: true };
+    },
+    waAiCaller: async () => JSON.stringify({
+      reply: 'استلمت الإيصال',
+      items: [],
+      bankily_receipt: {
+        is_bankily_receipt: true,
+        amount: 450,
+        reference: 'BNK-205-OK',
+        date: '2026-12-30',
+        sender: '22236112233',
+        recipient: '22227690914'
+      }
+    })
+  });
+
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    // 1. Default auto_mark_paid is true; toggle to false via /api/whatsapp/config and verify via /api/whatsapp/training
+    const tInit = await fetch(`${base}/api/whatsapp/training?workspace_id=${wsId}`).then(r => r.json());
+    assert.equal(tInit.auto_mark_paid, true, 'Default auto_mark_paid must be true');
+
+    const setManual = await fetch(`${base}/api/whatsapp/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: wsId, auto_mark_paid: false, auto_mark_paid_only: true })
+    }).then(r => r.json());
+    assert.equal(setManual.ok, true);
+    assert.equal(setManual.auto_mark_paid, false);
+    assert.equal(cfgRow.auto_mark_paid, false);
+    assert.equal(wsRow.transfer_accounts._wa_auto_mark_paid, false);
+
+    const tManual = await fetch(`${base}/api/whatsapp/training?workspace_id=${wsId}`).then(r => r.json());
+    assert.equal(tManual.auto_mark_paid, false);
+
+    // 2. Manual Mode (auto_mark_paid: false): Bankily receipt via Meta Webhook -> NO payment inserted, NO PAID invoice sent, owner alert saved!
+    const sendBankilyWebhook = async (msgId) => {
+      const payload = JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [{
+          changes: [{
+            value: {
+              metadata: { phone_number_id: '998877665544' },
+              contacts: [{ wa_id: '22236112233', profile: { name: 'أمينة' } }],
+              messages: [{
+                id: msgId,
+                from: '22236112233',
+                type: 'image',
+                image: { id: `media-${msgId}`, mime_type: 'image/jpeg', caption: 'هذا إيصال بانكيلي' }
+              }]
+            }
+          }]
+        }]
+      });
+      const sig = 'sha256=' + crypto.createHmac('sha256', META_SECRET).update(payload).digest('hex');
+      const r = await fetch(`${base}/api/whatsapp/webhook`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-hub-signature-256': sig },
+        body: payload
+      });
+      assert.equal(r.status, 200);
+    };
+
+    await sendBankilyWebhook('wamid-manual-1');
+    assert.equal(paymentsTable.length, 0, 'Manual mode MUST NOT insert a payment row');
+    assert.equal(metaCalls.filter(c => c.kind === 'media').length, 0, 'Manual mode MUST NOT send a PAID invoice image');
+    assert.equal(metaCalls.length, 1);
+    assert.ok(String(metaCalls[0].body || '').includes('بانتظار تأكيد صاحب المحل'), 'Manual mode must politely inform customer owner will confirm');
+    const manualAlert = (wsRow.transfer_accounts._wa_alerts || []).find(a => a.type === 'bankily_manual_confirm');
+    assert.ok(manualAlert, 'Manual mode must save a bankily_manual_confirm owner alert');
+    assert.equal(manualAlert.invoice_number, 'RW-205');
+
+    // Simulate in Manual mode also returns manual_confirm_pending with no paid image
+    const simManual = await fetch(`${base}/api/whatsapp/simulate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: wsId,
+        customer_phone: '22236112233',
+        customer_name: 'أمينة',
+        message: 'إيصال بانكيلي',
+        create_order: true
+      })
+    }).then(r => r.json());
+    assert.equal(simManual.bankily_outcome, 'manual_confirm_pending');
+    assert.equal(simManual.auto_mark_paid, false);
+    assert.equal(simManual.invoice_png_data_url, null);
+
+    // 3. Switch back to Automatic Mode (auto_mark_paid: true) via /api/whatsapp/config
+    const setAuto = await fetch(`${base}/api/whatsapp/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: wsId, auto_mark_paid: true, auto_mark_paid_only: true })
+    }).then(r => r.json());
+    assert.equal(setAuto.ok, true);
+    assert.equal(setAuto.auto_mark_paid, true);
+
+    // 4. Automatic Mode: Bankily receipt via Meta Webhook -> inserts payment in DB + sends PAID invoice image!
+    metaCalls.length = 0;
+    await sendBankilyWebhook('wamid-auto-2');
+    assert.equal(paymentsTable.length, 1, 'Auto mode MUST insert Bankily payment into payments table');
+    assert.equal(paymentsTable[0].invoice_id, 'inv-205');
+    assert.equal(paymentsTable[0].method, 'bankily');
+    assert.equal(paymentsTable[0].amount, 450);
+    assert.equal(paymentsTable[0].reference, 'BNK-205-OK');
+    assert.equal(paymentsTable[0].paid_at, '2026-12-30');
+    const mediaSend = metaCalls.find(c => c.kind === 'media' && c.mediaType === 'image');
+    assert.ok(mediaSend, 'Auto mode MUST send PAID invoice image via WhatsApp');
+    assert.ok(String(mediaSend.caption || '').includes('تم استلام الدفع'), 'Auto mode reply must confirm payment received');
+
+    // 5. Sending RW-205 afterwards via /api/whatsapp/send-invoice resolves PAID + Bankily · 2026-12-30 from DB!
+    const rAfterPaid = await fetch(`${base}/api/whatsapp/send-invoice`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: wsId,
+        invoice_number: 'RW-205',
+        customer_name: 'أمينة',
+        customer_phone: '22236112233',
+        total: 450,
+        format: 'image',
+        send_to_whatsapp: false
+      })
+    }).then(r => r.json());
+    assert.equal(rAfterPaid.payment_status, 'paid');
+    assert.equal(rAfterPaid.payment_ref, 'Bankily · 2026-12-30');
+    assert.equal(rAfterPaid.db_verified, true);
+  } finally {
+    process.env.META_APP_SECRET = prevSecret;
+    process.env.WHATSAPP_ENCRYPTION_KEY = prevEnc;
+    if (prevAiKey === undefined) delete process.env.AI_API_KEY;
+    else process.env.AI_API_KEY = prevAiKey;
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
+
 
 
 
