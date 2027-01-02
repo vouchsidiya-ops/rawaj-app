@@ -1152,8 +1152,8 @@ export function createApp(opts = {}) {
         });
       } else {
         const orderTotal = aiRes.verifiedItems.reduce((a, b) => a + Number(b.unit_price || 0), 0);
-        // Active unpaid invoice ("لم يتم الدفع بعد") ready to match Bankily receipt upon payment
-        const shouldIssueUnpaid = true;
+        // Respect workspace auto_issue setting (true = issued unpaid invoice, false = draft for merchant approval)
+        const shouldIssueUnpaid = Boolean(cfg?.auto_issue);
         if (sb) {
           try {
             createdInvoice = await createRawajOrderInvoice({
@@ -1169,6 +1169,7 @@ export function createApp(opts = {}) {
           }
         }
         const invNum = createdInvoice?.number || `RW-${100 + Math.floor((Date.now() % 890) + 1)}`;
+        const isDraftOrder = !shouldIssueUnpaid;
         invoiceForMedia = {
           shopName: ws.name,
           invoiceNumber: invNum,
@@ -1178,20 +1179,20 @@ export function createApp(opts = {}) {
           customerPhone,
           items: aiRes.verifiedItems,
           total: orderTotal,
-          isDraft: false,
-          paymentStatus: 'unpaid',
+          isDraft: isDraftOrder,
+          paymentStatus: isDraftOrder ? 'draft' : 'unpaid',
           transferAccounts: ws.transfer_accounts || {}
         };
         pushOrderCache(ws.id, customerPhone, {
           id: createdInvoice?.id || null,
           number: invNum,
-          is_draft: false,
+          is_draft: isDraftOrder,
           due_date: todayISO(3),
           date: today,
           total: orderTotal,
           paid: 0,
           remaining: orderTotal,
-          paymentStatus: 'unpaid',
+          paymentStatus: isDraftOrder ? 'draft' : 'unpaid',
           items: aiRes.verifiedItems.map(i => i.description).join(' + '),
           rawItems: aiRes.verifiedItems,
           customerName: customerName || 'عميل واتساب',
@@ -1381,16 +1382,28 @@ export function createApp(opts = {}) {
     }, 3000);
   }
 
-  // CORS support so static GitHub Pages frontend can also connect to this live Node server
+  // Strict CORS allowlist + HTTP security headers
+  const ALLOWED_ORIGINS = new Set([
+    'https://rawaj-app.onrender.com',
+    'https://vouchsidiya-ops.github.io',
+    'https://rawaj.mr',
+    'https://www.rawaj.mr',
+    ...String(process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)
+  ]);
+  const isProdEnv = () => process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+
   app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
+    if (isHttps) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+
     const origin = String(req.headers.origin || '');
-    const extra = String(process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-    const allowed = origin && (
-      extra.includes(origin) ||
-      /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin) ||
-      /^https:\/\/[a-z0-9-]+\.(run\.app|cloud\.run|onrender\.com)$/i.test(origin) ||
-      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
-    );
+    const isLocalOrigin = !isProdEnv() && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+    const allowed = origin && (ALLOWED_ORIGINS.has(origin) || isLocalOrigin);
     if (allowed) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
@@ -1409,6 +1422,73 @@ export function createApp(opts = {}) {
       req.rawBody = buf;
     }
   }));
+
+  // Lightweight per-IP sliding window rate limiter + monthly per-workspace AI fair-use cap + webhook dedup
+  const rateBuckets = new Map();
+  const aiMonthlyUsage = new Map();
+  const seenWebhookMsgIds = new Set();
+
+  function clientIpKey(req) {
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    return xff || String(req.ip || req.socket?.remoteAddress || 'local');
+  }
+
+  function checkRateLimit(bucket, req, defaultMax, defaultWindowMs) {
+    const ov = opts.rateLimitOverrides?.[bucket];
+    const maxReq = Number(ov?.max || defaultMax);
+    const windowMs = Number(ov?.windowMs || defaultWindowMs);
+    const now = Date.now();
+    if (rateBuckets.size > 2000) {
+      for (const [k, rec] of rateBuckets) {
+        if (now >= rec.resetAt) rateBuckets.delete(k);
+      }
+    }
+    const key = `${bucket}:${clientIpKey(req)}`;
+    let rec = rateBuckets.get(key);
+    if (!rec || now >= rec.resetAt) {
+      rec = { count: 0, resetAt: now + windowMs };
+      rateBuckets.set(key, rec);
+    }
+    rec.count += 1;
+    if (rec.count > maxReq) {
+      return { ok: false, retryAfterSec: Math.max(1, Math.ceil((rec.resetAt - now) / 1000)) };
+    }
+    return { ok: true, retryAfterSec: 0 };
+  }
+
+  function consumeAiMonthlyCap(workspaceId, kind, isAdmin = false) {
+    const defaults = { invoice: 100, inventory: 100, train: 50 };
+    const limit = Number(opts.aiMonthlyCaps?.[kind] ?? defaults[kind] ?? 100);
+    if (isAdmin) return { allowed: true, used: 0, limit };
+    const monthKey = new Date().toISOString().slice(0, 7);
+    const key = `${monthKey}:${workspaceId}:${kind}`;
+    const used = aiMonthlyUsage.get(key) || 0;
+    if (used >= limit) {
+      return { allowed: false, used, limit };
+    }
+    aiMonthlyUsage.set(key, used + 1);
+    return { allowed: true, used: used + 1, limit };
+  }
+
+  function pruneOtpStore() {
+    if (otpStore.size <= 200) return;
+    const now = Date.now();
+    for (const [k, rec] of otpStore) {
+      if (!rec || now > rec.expiresAt) otpStore.delete(k);
+    }
+  }
+
+  function markWebhookMsgSeen(msgId) {
+    if (!msgId) return false;
+    const id = String(msgId);
+    if (seenWebhookMsgIds.has(id)) return true;
+    seenWebhookMsgIds.add(id);
+    if (seenWebhookMsgIds.size > 5000) {
+      const oldest = seenWebhookMsgIds.values().next().value;
+      if (oldest) seenWebhookMsgIds.delete(oldest);
+    }
+    return false;
+  }
 
   function hashOtp(purpose, phone, code) {
     return crypto.createHmac('sha256', otpSecret).update(`${purpose}:${phone}:${code}`).digest('hex');
@@ -1470,7 +1550,7 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v50',
+      version: 'v51',
       cors: true,
       offline_pwa_supported: true,
       whatsapp_qr_supported: true,
@@ -1485,8 +1565,8 @@ export function createApp(opts = {}) {
       whatsapp_otp_configured: Boolean(opts.otpSender || otpMeta || otpQr),
       ai_configured: Boolean(aiKey),
       ai_key_valid_format: aiKeyValidFormat,
-      ai_primary_model: 'gemini-3.8-flash',
-      ai_hedge_model: 'gemini-3.5-flash-lite',
+      ai_primary_model: 'gemini-3.5-flash-lite',
+      ai_hedge_model: 'gemini-3.8-flash',
       ai_hedged_fallback: true,
       ai_timeout_ms: 55000,
       ai_in_flight: aiInFlight,
@@ -1501,6 +1581,11 @@ export function createApp(opts = {}) {
   // WhatsApp-only Account Registration (email optional, simple password >= 6 chars)
   app.post('/api/auth/whatsapp/register', async (req, res) => {
     try {
+      const rl = checkRateLimit('register', req, 10, 15 * 60 * 1000);
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'تم تجاوز عدد محاولات التسجيل — يرجى الانتظار قليلاً ثم المحاولة.' });
+      }
       const { owner_name, shop_name, whatsapp, password, email, avatar, avatar_fit } = req.body || {};
       const cleanOwner = String(owner_name || '').trim().slice(0, 80);
       const cleanShop = String(shop_name || '').trim().slice(0, 80);
@@ -1515,7 +1600,7 @@ export function createApp(opts = {}) {
       if (phone.length < 8) return res.status(400).json({ error: 'أدخل رقم واتساب صحيحًا (8 أرقام على الأقل)' });
       if (pass.length < 6) return res.status(400).json({ error: 'اختر كلمة سر بسيطة من 6 أحرف أو أرقام على الأقل' });
 
-      const authEmail = optEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optEmail) ? optEmail : phoneToSynthEmail(phone);
+      const authEmail = optEmail && /^[^\s@'"<>\\]+@[^\s@'"<>\\]+\.[^\s@'"<>\\]+$/.test(optEmail) ? optEmail : phoneToSynthEmail(phone);
       const sb = getAdminSb();
       if (!sb) {
         return res.json({ ok: false, fallback: 'client_signup', auth_email: authEmail, phone, owner_name: cleanOwner });
@@ -1538,14 +1623,16 @@ export function createApp(opts = {}) {
 
       const uid = created.user?.id;
       if (uid) {
+        const nowIso = new Date().toISOString();
         const ta = {
           phone,
           ...(cleanOwner ? { _owner_name: cleanOwner } : {}),
           ...(cleanAvatar ? { _avatar: cleanAvatar, _avatar_fit: cleanFit } : {}),
           _signup_source: 'self',
-          _signup_at: new Date().toISOString(),
+          _signup_at: nowIso,
           _signup_email: authEmail,
-          _trial_days: TRIAL_DAYS
+          _trial_days: TRIAL_DAYS,
+          _trial_started_at: nowIso
         };
         const { data: ws } = await sb.from('workspaces')
           .insert({ name: cleanShop, plan: 'basic', active: true, transfer_accounts: ta })
@@ -1565,6 +1652,12 @@ export function createApp(opts = {}) {
   // Send 6-digit OTP to WhatsApp (for login or password reset — NEVER via email)
   app.post('/api/auth/whatsapp/send-otp', async (req, res) => {
     try {
+      const rl = checkRateLimit('send_otp', req, 6, 15 * 60 * 1000);
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'تم تجاوز عدد طلبات الرمز — انتظر قليلاً ثم حاول مجددًا.' });
+      }
+      pruneOtpStore();
       const { whatsapp, purpose = 'login' } = req.body || {};
       const cleanPurpose = purpose === 'reset' ? 'reset' : 'login';
       const phone = normalizePhone(whatsapp);
@@ -1614,6 +1707,11 @@ export function createApp(opts = {}) {
   // Verify 6-digit WhatsApp OTP for instant passwordless login
   app.post('/api/auth/whatsapp/verify-otp', async (req, res) => {
     try {
+      const rl = checkRateLimit('verify_otp', req, 15, 15 * 60 * 1000);
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'تم تجاوز عدد محاولات التحقق — انتظر قليلاً.' });
+      }
       const { whatsapp, code } = req.body || {};
       const phone = normalizePhone(whatsapp);
       const cleanCode = String(code || '').replace(/\D/g, '');
@@ -1666,6 +1764,11 @@ export function createApp(opts = {}) {
   // Reset Password using 6-digit WhatsApp OTP (NEVER via email)
   app.post('/api/auth/whatsapp/reset-password', async (req, res) => {
     try {
+      const rl = checkRateLimit('reset_pass', req, 15, 15 * 60 * 1000);
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'تم تجاوز عدد المحاولات — انتظر قليلاً.' });
+      }
       const { whatsapp, code, new_password } = req.body || {};
       const phone = normalizePhone(whatsapp);
       const cleanCode = String(code || '').replace(/\D/g, '');
@@ -1739,16 +1842,21 @@ export function createApp(opts = {}) {
     }
   });
 
-  // Invoice Assistant agent endpoint (Pro 100/mo, Basic 1-month (30-day) free trial)
+  // Invoice Assistant agent endpoint (Pro 100/mo fair-use, Basic 1-month (30-day) free trial)
   app.post('/api/invoice-agent', async (req, res) => {
     const t0 = Date.now();
     aiInFlight += 1;
     try {
+      const rl = checkRateLimit('ai', req, 30, 10 * 60 * 1000);
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'طلبات سريعة جدًا — انتظر بضع ثوانٍ ثم حاول مجددًا.' });
+      }
       const { workspace_id, messages, context } = req.body || {};
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
 
-      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
-      const { ws, db } = await loadWorkspace(tryGetServiceSupabase(), workspace_id, userSb);
+      const { isAdmin, userSb } = await authMember(req, workspace_id);
+      const { ws, db } = await loadWorkspace(getAdminSb(), workspace_id, userSb);
       if (ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial) {
@@ -1758,10 +1866,16 @@ export function createApp(opts = {}) {
         await ensureTrialStarted(ws, db);
       }
 
+      const cap = consumeAiMonthlyCap(ws.id, 'invoice', isAdmin);
+      if (!cap.allowed) {
+        return res.status(429).json({ error: `بلغت الحد الشهري العادل لمساعد الفواتير (${cap.limit} طلب/شهر). يُعاد تعيين الحصة تلقائيًا بداية الشهر القادم.` });
+      }
+
       const out = await generateInvoiceReply({
         apiKey: process.env.AI_API_KEY || '',
         messages,
         context,
+        caller: opts.invoiceAiCaller || undefined,
         timeoutMs: 36000
       });
       const ms = Date.now() - t0;
@@ -1785,6 +1899,11 @@ export function createApp(opts = {}) {
     const t0 = Date.now();
     aiInFlight += 1;
     try {
+      const rl = checkRateLimit('ai', req, 30, 10 * 60 * 1000);
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'طلبات سريعة جدًا — انتظر بضع ثوانٍ ثم حاول مجددًا.' });
+      }
       const { workspace_id, message, messages, image_base64, image_mime, context } = req.body || {};
       if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
 
@@ -1799,6 +1918,11 @@ export function createApp(opts = {}) {
         await ensureTrialStarted(ws, db);
       }
 
+      const cap = consumeAiMonthlyCap(ws.id, 'inventory', isAdmin);
+      if (!cap.allowed) {
+        return res.status(429).json({ error: `بلغت الحد الشهري العادل لوكيل المخزون (${cap.limit} طلب/شهر). يُعاد تعيين الحصة تلقائيًا بداية الشهر القادم.` });
+      }
+
       const cleanImg = typeof image_base64 === 'string' && image_base64.length < 10 * 1024 * 1024 ? image_base64 : '';
       const out = await generateInventoryReply({
         apiKey: process.env.AI_API_KEY || '',
@@ -1807,6 +1931,7 @@ export function createApp(opts = {}) {
         imageBase64: cleanImg,
         imageMime: String(image_mime || 'image/jpeg'),
         context,
+        caller: opts.inventoryAiCaller || null,
         timeoutMs: 52000
       });
       const ms = Date.now() - t0;
@@ -2040,6 +2165,7 @@ export function createApp(opts = {}) {
           const accessToken = decryptToken(cfg.access_token_enc, process.env.WHATSAPP_ENCRYPTION_KEY);
 
           for (const msg of messages) {
+            if (msg?.id && markWebhookMsgSeen(msg.id)) continue;
             const customerPhone = String(msg?.from || '');
             let customerText = '';
             let audioBuffer = null;
@@ -2581,16 +2707,25 @@ export function createApp(opts = {}) {
   // 4c. Authenticated Merchant: Interactive freeform chat (text) to train the WhatsApp Agent
   app.post('/api/whatsapp/train', async (req, res) => {
     try {
+      const rl = checkRateLimit('ai', req, 30, 10 * 60 * 1000);
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'طلبات سريعة جدًا — انتظر بضع ثوانٍ ثم حاول مجددًا.' });
+      }
       const { workspace_id, message, history } = req.body || {};
       if (!workspace_id || !message) return res.status(400).json({ error: 'اكتب الرسالة أولًا' });
-      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
-      const serviceSb = tryGetServiceSupabase();
+      const { isAdmin, userSb } = await authMember(req, workspace_id);
+      const serviceSb = getAdminSb();
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
         return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.' });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
+      const cap = consumeAiMonthlyCap(ws.id, 'train', isAdmin);
+      if (!cap.allowed) {
+        return res.status(429).json({ error: `بلغت الحد الشهري العادل لتدريب الوكيل (${cap.limit} طلب/شهر). يُعاد تعيين الحصة بداية الشهر القادم.` });
+      }
 
       let cfg = null;
       try {
@@ -2651,16 +2786,25 @@ export function createApp(opts = {}) {
   // 4c-voice. Authenticated Merchant: Send a Voice Note to train the WhatsApp Agent naturally!
   app.post('/api/whatsapp/train-voice', async (req, res) => {
     try {
+      const rl = checkRateLimit('ai', req, 30, 10 * 60 * 1000);
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'طلبات سريعة جدًا — انتظر بضع ثوانٍ ثم حاول مجددًا.' });
+      }
       const { workspace_id, audio_base64, mime_type, history } = req.body || {};
       if (!workspace_id || !audio_base64) return res.status(400).json({ error: 'التسجيل الصوتي مطلوب' });
-      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
-      const serviceSb = tryGetServiceSupabase();
+      const { isAdmin, userSb } = await authMember(req, workspace_id);
+      const serviceSb = getAdminSb();
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
         return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.' });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
+      const cap = consumeAiMonthlyCap(ws.id, 'train', isAdmin);
+      if (!cap.allowed) {
+        return res.status(429).json({ error: `بلغت الحد الشهري العادل لتدريب الوكيل (${cap.limit} طلب/شهر). يُعاد تعيين الحصة بداية الشهر القادم.` });
+      }
 
       const audioBuffer = Buffer.from(String(audio_base64), 'base64');
       if (!audioBuffer.length || audioBuffer.length > 7 * 1024 * 1024) {

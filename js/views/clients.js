@@ -1,10 +1,24 @@
 import { S, isPro, clientName, clientWa, clientNotes, paid, rem, st, due, payLines, run } from '../state.js';
 import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
-import { esc, f, wa, open_, ok, sum } from '../utils.js';
+import { esc, f, wa, open_, ok, sum, day, SITE_URL } from '../utils.js';
 import { t, tr, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
 import { LIMITS, canAddClient, showUpgrade } from '../plans.js';
 import { invHead } from './invoices.js';
+
+function clientStatus(i) {
+  const invs = S.V.filter(v => v.c == i && !v.draft);
+  const d = due(i);
+  if (d > 0) {
+    const today = day(0);
+    const hasOverdue = invs.some(v => rem(v) > 0 && v.due && v.due < today);
+    return hasOverdue
+      ? { cls: 'overdue', label: t('badge_overdue_client') }
+      : { cls: 'unpaid', label: t('badge_due_client') };
+  }
+  if (invs.length > 0) return { cls: 'paid', label: t('badge_paid_client') };
+  return { cls: 'draft', label: t('badge_new_client') };
+}
 
 function clientOpenInvoiceNumbers(i) {
   const open = S.V.filter(v => v.c == i && !v.draft && rem(v) > 0);
@@ -55,7 +69,7 @@ export function clients() {
     <div class="debt-navy-card">
       <div class="debt-navy-lbl">${t('total_debts')}</div>
       <div class="debt-navy-val"><bdi>${f(totalDebt)}</bdi></div>
-      <div class="debt-navy-sub">${S.C.length} ${t('clients_plural')} · ${debtorsCount} ${t('badge_overdue_client')}</div>
+      <div class="debt-navy-sub">${S.C.length} ${t('clients_plural')} · ${debtorsCount} ${tr('عليه رصيد', 'avec solde', 'with balance')}</div>
     </div>
 
     <div class="row" style="gap:8px;margin-bottom:12px">
@@ -76,6 +90,7 @@ export function clients() {
           const invCount = S.V.filter(v => v.c == i && !v.draft).length;
           const initial = (c[0] || tr('ع', 'C', 'C')).trim()[0];
           const isVip = totalPaid >= 15000;
+          const badge = clientStatus(i);
           return `
             <div class="fin-card">
               <div class="fin-row" onclick="clientSheet(${i})">
@@ -89,7 +104,7 @@ export function clients() {
                 </div>
                 <div class="fin-end">
                   <strong class="fin-amt" style="color:${d > 0 ? 'var(--bad)' : 'var(--pri)'}"><bdi>${f(d)}</bdi></strong>
-                  <div style="margin-top:3px"><span class="tag ${d > 0 ? 'overdue' : 'paid'}">${d > 0 ? t('badge_overdue_client') : t('badge_paid_client')}</span></div>
+                  <div style="margin-top:3px"><span class="tag ${badge.cls}">${badge.label}</span></div>
                 </div>
               </div>
 
@@ -118,6 +133,7 @@ export function clientSheet(i) {
   const totAll = invs.reduce((a, v) => a + Number(v.t || 0), 0);
   const paidAll = invs.reduce((a, v) => a + paid(v), 0);
   const d = due(i);
+  const badge = clientStatus(i);
   const recent = invs.slice(-3).reverse();
   const remindLbl = tr('تذكير واتساب', 'Rappel WhatsApp', 'WhatsApp Reminder');
 
@@ -128,7 +144,7 @@ export function clientSheet(i) {
           <h2>${esc(c[0])}</h2>
           <div class="sheet-hero-sub"><bdi>${esc(c[1] || t('client_profile_sub'))}</bdi>${c[2] ? ' · ' + esc(c[2]) : ''}</div>
         </div>
-        <span class="tag ${d > 0 ? 'overdue' : 'paid'}">${d > 0 ? t('badge_overdue_client') : t('badge_paid_client')}</span>
+        <span class="tag ${badge.cls}">${badge.label}</span>
       </div>
       <div class="sheet-metrics">
         <div><small>${t('total_billed')}</small><strong><bdi>${f(totAll)}</bdi></strong></div>
@@ -246,7 +262,7 @@ export function statement(i) {
     `${t('paid_lbl')}: ${f(paidAll)}`,
     `${t('remaining_lbl')}: ${f(due(i))}`,
     ...payLines(),
-    ...(!isPro() ? ['', tr('— أُصدر عبر منصة رواج', '— Émis via Rawaj', '— Issued via Rawaj')] : [])
+    ...(!isPro() ? ['', tr(`— أُصدر عبر منصة رواج: ${SITE_URL}`, `— Émis via Rawaj : ${SITE_URL}`, `— Issued via Rawaj: ${SITE_URL}`)] : [])
   ].join('\n');
   const waHref = phone ? wa(phone, text) : `https://wa.me/?text=${encodeURIComponent(text)}`;
 

@@ -39,6 +39,14 @@ create table if not exists public.whatsapp_messages (
   created_at timestamptz not null default now()
 );
 
+-- Safe additive column upgrades if whatsapp_messages already exists from an earlier schema
+alter table public.whatsapp_messages add column if not exists customer_phone text not null default '';
+alter table public.whatsapp_messages add column if not exists customer_name text not null default '';
+alter table public.whatsapp_messages add column if not exists direction text not null default 'out';
+alter table public.whatsapp_messages add column if not exists body text not null default '';
+alter table public.whatsapp_messages add column if not exists invoice_id uuid references public.invoices(id) on delete set null;
+alter table public.whatsapp_messages add column if not exists created_at timestamptz not null default now();
+
 create index if not exists idx_wa_msg_ws_dir_date
   on public.whatsapp_messages (workspace_id, direction, created_at desc);
 

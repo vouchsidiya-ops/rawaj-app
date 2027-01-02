@@ -153,15 +153,21 @@ export async function checkServerHealth() {
     if (resp.ok) {
       const h = await resp.json().catch(() => null);
       if (h && h.ok && h.service === 'rawaj-app') {
+        const prevOtp = Boolean(S.WA.otp_configured);
         S.WA.server_online = true;
         S.WA.server_checked = true;
+        S.WA.otp_configured = Boolean(h.whatsapp_otp_configured);
         S.WA.brand_agent_ready = Boolean(h.invoice_agent_ready ?? h.brand_agent_ready ?? h.ai_configured);
+        if (prevOtp !== S.WA.otp_configured && !S.WS && !S.DEMO && document.getElementById('authCard') && typeof window.login === 'function') {
+          window.login();
+        }
         return true;
       }
     }
   } catch (_) {}
   S.WA.server_online = false;
   S.WA.server_checked = true;
+  S.WA.otp_configured = false;
   S.WA.brand_agent_ready = false;
   return false;
 }
@@ -849,8 +855,8 @@ export function whatsappView() {
           ? training.rules.map((r, i) => `
               <div class="train-rule-card">
                 <div>
-                  <div><strong>${tr('الموضوع:', 'Sujet :')}</strong> ${esc(r.q || tr('ملاحظة عامة', 'Note générale', 'General note'))}</div>
-                  <div class="mut" style="margin-top:3px"><strong>${tr('ما حفظه الوكيل:', 'Réponse mémorisée :')}</strong> ${esc(r.a)}</div>
+                  <div><strong>${tr('الموضوع:', 'Sujet :', 'Topic:')}</strong> ${esc(r.q || tr('ملاحظة عامة', 'Note générale', 'General note'))}</div>
+                  <div class="mut" style="margin-top:3px"><strong>${tr('ما حفظه الوكيل:', 'Réponse mémorisée :', 'Saved answer:')}</strong> ${esc(r.a)}</div>
                 </div>
                 <button type="button" class="sm danger" onclick="delWaRule(${i})">${t('btn_delete')}</button>
               </div>

@@ -444,10 +444,13 @@ export function exportBackup() {
     tr('احفظ نسخة احتياطية كاملة من عملائك وفواتيرك ومصروفاتك على جهازك بضغطة زر في الباقة الاحترافية.', 'Sauvegardez tous vos clients, factures et dépenses en un clic avec Pro.', 'Save a full backup of your clients, invoices, and expenses in one click with Pro.')
   )) return;
 
+  const safeAccounts = Object.fromEntries(
+    Object.entries(S.BZ || {}).filter(([k]) => !String(k).startsWith('_'))
+  );
   const data = {
     exported_at: new Date().toISOString(),
     business: S.BIZ,
-    transfer_accounts: S.BZ,
+    transfer_accounts: safeAccounts,
     clients: S.C,
     services: S.P,
     invoices: S.V,
@@ -981,7 +984,7 @@ function pwBlock() {
 }
 
 export function accForm() {
-  open_(`<h2>${tr('حساب عميل جديد', 'Nouveau compte client', 'New Client Account')}</h2><form onsubmit="adminCall(event,{action:'create'})"><label>${t('shop_name_lbl')}<input name="name" required></label><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required></label><label>${tr('البريد الإلكتروني (اختياري)', 'E-mail (optionnel)', 'Email (optional)')}<input name="email" type="email" dir="ltr" placeholder="${esc(tr('اختياري', 'Optionnel', 'Optional'))}"></label>${pwBlock()}<button class="p">${tr('إنشاء الحساب', 'Créer le compte', 'Create Account')}</button></form>`);
+  open_(`<h2>${tr('حساب عميل جديد', 'Nouveau compte client', 'New Client Account')}</h2><form onsubmit="adminCall(event,{action:'create'})"><label>${t('shop_name_lbl')}<input name="name" required></label><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩۰-۹ ]{8,16}" required></label><label>${tr('البريد الإلكتروني (اختياري)', 'E-mail (optionnel)', 'Email (optional)')}<input name="email" type="email" dir="ltr" placeholder="${esc(tr('اختياري', 'Optionnel', 'Optional'))}"></label>${pwBlock()}<button class="p">${tr('إنشاء الحساب', 'Créer le compte', 'Create Account')}</button></form>`);
 }
 
 function normAdminWa(raw) {
@@ -991,11 +994,26 @@ function normAdminWa(raw) {
   return d;
 }
 
+export function adminResetSubmit(e, idx) {
+  const a = S.A[idx];
+  if (!a) {
+    e.preventDefault();
+    return;
+  }
+  const safeEmail = a.email && String(a.email).includes('@') ? String(a.email).trim() : '';
+  return adminCall(e, {
+    action: 'password',
+    workspace_id: a.workspace_id || '',
+    user_id: a.user_id || '',
+    email: safeEmail
+  });
+}
+
 export function resetForm(i) {
   const a = S.A[i];
+  if (!a) return;
   const phone = a?.transfer_accounts?.phone || '';
-  const safeEmail = a?.email && String(a.email).includes('@') ? a.email : '';
-  open_(`<h2>${tr('كلمة سر جديدة', 'Nouveau mot de passe', 'New Password')}: ${esc(a.name)}</h2><form onsubmit="adminCall(event,{action:'password',workspace_id:'${a.workspace_id || ''}',user_id:'${a.user_id || ''}',email:'${esc(safeEmail)}'})"><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩ ]{8,16}" value="${esc(phone)}" required></label>${pwBlock()}<button class="p">${tr('حفظ وإرسال عبر واتساب', 'Enregistrer & envoyer WhatsApp', 'Save & send via WhatsApp')}</button></form>`);
+  open_(`<h2>${tr('كلمة سر جديدة', 'Nouveau mot de passe', 'New Password')}: ${esc(a.name)}</h2><form onsubmit="adminResetSubmit(event,${Number(i)})"><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩۰-۹ ]{8,16}" value="${esc(phone)}" required></label>${pwBlock()}<button class="p">${tr('حفظ وإرسال عبر واتساب', 'Enregistrer & envoyer WhatsApp', 'Save & send via WhatsApp')}</button></form>`);
 }
 
 export async function invite(email, waNumStr, password, opts = {}) {

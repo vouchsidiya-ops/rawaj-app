@@ -3,14 +3,14 @@ import { isOfflineNow, isNetworkError, getLastOfflineSession, getOfflineQueue, s
 import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, APP_VERSION, esc, apiUrl, pwInput, togglePw, compressAvatarFile, IMG_OK } from './utils.js';
 import { t, tr, setLang, applyLangToShell } from './i18n.js';
 import { ico } from './icons.js';
-import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction, setBillingCycle, proSubscribeModal, submitProPayment, supportWaLink, SUPPORT_PHONE_DISPLAY } from './plans.js';
+import { showUpgrade, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction, startFreeTrialAndRender, setBillingCycle, proSubscribeModal, submitProPayment, supportWaLink, SUPPORT_PHONE_DISPLAY } from './plans.js';
 import { dash, openNotifications, dismissOnboarding } from './views/dashboard.js';
 import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
 import { clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient } from './views/clients.js';
 import { pages, setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, confirmDelPage, doDelPage, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, retryInvAi, runInvAiAction } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
-import { more, ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
+import { more, ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, adminResetSubmit, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
 import { quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
 import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, toggleWaAntiBan, setWaAutoMarkPaid, clearWaOwnerAlert, openWaDirectForClient, onWaDirectClientSelect, pickWaDirectPhoto, clearWaDirectPhoto, sendWaDirect, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec } from './views/whatsapp.js';
 
@@ -106,7 +106,6 @@ export async function installApp() {
         ${DEFERRED_INSTALL_PROMPT ? `<button type="button" class="acc" style="width:100%" onclick="triggerNativeInstall()">${tr('التثبيت من هنا الآن', 'Installer maintenant', 'Install now')}</button>` : ''}
       </div>
     `}
-    ${isIOS ? `<button class="p mt-1" style="width:100%" onclick="dlg.close()">${tr('فهمت ✓', 'Compris ✓', 'Got it ✓')}</button>` : ''}
   `);
 }
 
@@ -236,7 +235,8 @@ export function login() {
   document.getElementById('demoBanner').hidden = true;
 
   const isSignup = AUTH_MODE === 'signup';
-  const isOtpLogin = LOGIN_METHOD !== 'password';
+  const otpAvailable = Boolean(S.WA?.otp_configured);
+  const isOtpLogin = otpAvailable && LOGIN_METHOD !== 'password';
 
   document.getElementById('view').innerHTML = `
     <div class="landing-wrap">
@@ -300,7 +300,7 @@ export function login() {
                 <input name="shop_name" required maxlength="80" placeholder="${esc(tr('متجر النور', 'Boutique Al-Nour', 'Al-Nour Shop'))}">
               </label>
               <label>${t('field_whatsapp')}
-                <input name="whatsapp" dir="ltr" inputmode="tel" pattern="[+0-9 ]{8,16}" required placeholder="46123456">
+                <input name="whatsapp" dir="ltr" inputmode="tel" pattern="[+0-9٠-٩۰-۹ ]{8,16}" required placeholder="46123456">
               </label>
               <label>${t('simple_pass_lbl')}
                 ${pwInput({ name: 'password', minlength: 6, required: true, autocomplete: 'new-password', placeholder: tr('مثال: 123456', 'Ex : 123456', 'e.g. 123456') })}
@@ -313,16 +313,18 @@ export function login() {
               <p class="mut" style="text-align:center;font-size:12px;margin:6px 0 0">${t('trial_no_card_note')}</p>
             </form>
           ` : `
-            <div class="seg-tabs" id="loginMethodTabs" style="margin-bottom:10px">
-              <button type="button" class="${isOtpLogin ? 'on' : ''}" onclick="setLoginMethod('otp')">${t('login_otp_tab')}</button>
-              <button type="button" class="${!isOtpLogin ? 'on' : ''}" onclick="setLoginMethod('password')">${t('login_pass_tab')}</button>
-            </div>
+            ${otpAvailable ? `
+              <div class="seg-tabs" id="loginMethodTabs" style="margin-bottom:10px">
+                <button type="button" class="${isOtpLogin ? 'on' : ''}" onclick="setLoginMethod('otp')">${t('login_otp_tab')}</button>
+                <button type="button" class="${!isOtpLogin ? 'on' : ''}" onclick="setLoginMethod('password')">${t('login_pass_tab')}</button>
+              </div>
+            ` : ''}
 
             ${isOtpLogin ? (
               !LOGIN_OTP_PHONE ? `
                 <form onsubmit="sendWaLoginOtp(event)">
                   <label>${t('field_whatsapp')}
-                    <input name="whatsapp" dir="ltr" inputmode="tel" pattern="[+0-9 ]{8,16}" required placeholder="46123456">
+                    <input name="whatsapp" dir="ltr" inputmode="tel" pattern="[+0-9٠-٩۰-۹ ]{8,16}" required placeholder="46123456">
                   </label>
                   <p id="otpLoginErr" class="overdue" style="margin:4px 0"></p>
                   <div id="otpFallbackBox" hidden style="margin:8px 0"></div>
@@ -338,7 +340,7 @@ export function login() {
                   </div>
                   <input type="hidden" name="whatsapp" value="${esc(LOGIN_OTP_PHONE)}">
                   <label>${t('otp_code_lbl')}
-                    <input name="code" dir="ltr" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" style="letter-spacing:4px;font-weight:800;text-align:center">
+                    <input name="code" dir="ltr" inputmode="numeric" pattern="[0-9٠-٩۰-۹]{6}" maxlength="6" required placeholder="123456" style="letter-spacing:4px;font-weight:800;text-align:center">
                   </label>
                   <p id="otpLoginErr" class="overdue" style="margin:4px 0"></p>
                   <button class="acc mt-1" id="verifyOtpBtn" style="width:100%">${t('verify_otp_btn')}</button>
@@ -460,7 +462,10 @@ export async function sendWaLoginOtp(e) {
 export async function verifyWaLoginOtp(e) {
   e.preventDefault();
   const phone = normWaDigits(e.target.whatsapp?.value || LOGIN_OTP_PHONE);
-  const code = String(e.target.code?.value || '').replace(/\D/g, '');
+  const code = String(e.target.code?.value || '')
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/\D/g, '');
   const errEl = document.getElementById('otpLoginErr');
   const btn = document.getElementById('verifyOtpBtn');
   if (errEl) errEl.textContent = '';
@@ -491,15 +496,46 @@ export async function verifyWaLoginOtp(e) {
   }
 }
 
+export function openWaSupportReset(e) {
+  e.preventDefault();
+  const phone = normWaDigits(e.target.whatsapp?.value || '');
+  const errEl = document.getElementById('resetErr');
+  if (errEl) errEl.textContent = '';
+  if (phone.length < 8) {
+    if (errEl) errEl.textContent = tr('أدخل رقم واتساب صحيحًا (8 أرقام على الأقل).', 'Entrez un numéro WhatsApp valide (8 chiffres min.).', 'Enter a valid WhatsApp number (min 8 digits).');
+    return;
+  }
+  const msg = tr(
+    `السلام عليكم، نسيت كلمة سر حسابي في رواج.\nرقم حسابي: +${phone}\nأرجو إرسال كلمة سر جديدة أو رابط دخول.`,
+    `Bonjour, j’ai oublié le mot de passe de mon compte Rawaj.\nMon numéro : +${phone}\nMerci de m’aider à le réinitialiser.`,
+    `Hello, I forgot my Rawaj account password.\nMy number: +${phone}\nPlease help me reset it.`
+  );
+  window.open(supportWaLink(msg), '_blank', 'noopener');
+}
+
 export function forgotPassForm(stepPhone = '') {
   RESET_OTP_PHONE = stepPhone ? normWaDigits(stepPhone) : '';
+  if (!S.WA?.otp_configured && !RESET_OTP_PHONE) {
+    open_(`
+      <h2>${tr('استعادة كلمة السر عبر واتساب', 'Réinitialisation via WhatsApp', 'Reset password via WhatsApp')}</h2>
+      <p class="mut">${tr('أدخل رقم الواتساب الخاص بحسابك وسنفتح لك محادثة واتساب مباشرة مع فريق دعم رواج لتعيين كلمة سر جديدة فورًا:', 'Entrez votre numéro WhatsApp pour ouvrir directement WhatsApp avec le support Rawaj et réinitialiser votre mot de passe immédiatement :', 'Enter your account WhatsApp number to contact Rawaj support directly on WhatsApp for an instant reset:')}</p>
+      <form onsubmit="openWaSupportReset(event)">
+        <label>${t('field_whatsapp')}
+          <input name="whatsapp" type="tel" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩۰-۹ ]{8,16}" required placeholder="46123456">
+        </label>
+        <p id="resetErr" class="overdue"></p>
+        <button class="acc mt-1" style="width:100%">${ico('whatsapp', 17)}<span>${tr('استعادة عبر واتساب الدعم', 'Réinitialiser via WhatsApp', 'Reset via WhatsApp support')} (${SUPPORT_PHONE_DISPLAY})</span></button>
+      </form>
+    `);
+    return;
+  }
   if (!RESET_OTP_PHONE) {
     open_(`
       <h2>${tr('استعادة كلمة السر عبر واتساب', 'Réinitialisation via WhatsApp', 'Reset password via WhatsApp')}</h2>
       <p class="mut">${tr('أدخل رقم الواتساب الخاص بحسابك وسنرسل لك رمز تحقق (كود) على واتساب لاختيار كلمة سر جديدة:', 'Entrez le numéro WhatsApp de votre compte pour recevoir un code sur WhatsApp et choisir un nouveau mot de passe :', 'Enter your account WhatsApp number to receive a code on WhatsApp and set a new password:')}</p>
       <form onsubmit="sendWaResetOtp(event)">
         <label>${t('field_whatsapp')}
-          <input name="whatsapp" type="tel" inputmode="tel" dir="ltr" pattern="[+0-9 ]{8,16}" required placeholder="46123456">
+          <input name="whatsapp" type="tel" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩۰-۹ ]{8,16}" required placeholder="46123456">
         </label>
         <p id="resetErr" class="overdue"></p>
         <div id="resetFallbackBox" hidden style="margin:8px 0"></div>
@@ -517,7 +553,7 @@ export function forgotPassForm(stepPhone = '') {
     <form onsubmit="submitWaResetPass(event)">
       <input type="hidden" name="whatsapp" value="${esc(RESET_OTP_PHONE)}">
       <label>${t('otp_code_lbl')}
-        <input name="code" dir="ltr" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" style="letter-spacing:4px;font-weight:800;text-align:center">
+        <input name="code" dir="ltr" inputmode="numeric" pattern="[0-9٠-٩۰-۹]{6}" maxlength="6" required placeholder="123456" style="letter-spacing:4px;font-weight:800;text-align:center">
       </label>
       <label>${tr('كلمة السر الجديدة (6 أحرف أو أرقام على الأقل)', 'Nouveau mot de passe (6 car. min.)', 'New password (min 6 chars)')}
         ${pwInput({ name: 'a', minlength: 6, required: true, autocomplete: 'new-password', placeholder: '••••••' })}
@@ -582,6 +618,10 @@ export async function sendWaResetOtp(e) {
 export async function submitWaResetPass(e) {
   e.preventDefault();
   const x = Object.fromEntries(new FormData(e.target));
+  const cleanCode = String(x.code || '')
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/\D/g, '');
   const errEl = document.getElementById('resetErr');
   const btn = document.getElementById('resetSaveBtn');
   if (errEl) errEl.textContent = '';
@@ -598,7 +638,7 @@ export async function submitWaResetPass(e) {
     const resp = await fetch(apiUrl('/api/auth/whatsapp/reset-password'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ whatsapp: x.whatsapp, code: x.code, new_password: x.a })
+      body: JSON.stringify({ whatsapp: x.whatsapp, code: cleanCode, new_password: x.a })
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data.ok) throw new Error(data.error || tr('تعذر تحديث كلمة السر', 'Échec de la mise à jour', 'Could not update password'));
@@ -695,18 +735,19 @@ async function provisionSelfWorkspace(shopName, whatsapp, ownerName = '', avatar
       r = await S.db.rpc('self_register_workspace', { p_name: cleanName, p_whatsapp: cleanWa });
     }
     if (!r.error && r.data?.workspace_id) {
-      if (cleanOwner || cleanAvatar) {
-        try {
-          const { data: wsRow } = await S.db.from('workspaces').select('transfer_accounts').eq('id', r.data.workspace_id).maybeSingle();
-          const curTa = wsRow?.transfer_accounts || {};
-          const patch = {
-            ...curTa,
-            ...(cleanOwner && !curTa._owner_name ? { _owner_name: cleanOwner } : {}),
-            ...(cleanAvatar ? { _avatar: cleanAvatar, _avatar_fit: cleanFit } : {})
-          };
+      try {
+        const { data: wsRow } = await S.db.from('workspaces').select('transfer_accounts').eq('id', r.data.workspace_id).maybeSingle();
+        const curTa = wsRow?.transfer_accounts || {};
+        const patch = {
+          ...curTa,
+          ...(!curTa._trial_started_at ? { _trial_started_at: new Date().toISOString() } : {}),
+          ...(cleanOwner && !curTa._owner_name ? { _owner_name: cleanOwner } : {}),
+          ...(cleanAvatar ? { _avatar: cleanAvatar, _avatar_fit: cleanFit } : {})
+        };
+        if (cleanOwner || cleanAvatar || !curTa._trial_started_at) {
           await S.db.from('workspaces').update({ transfer_accounts: patch }).eq('id', r.data.workspace_id);
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
       return r.data.workspace_id;
     }
   } catch (_) {}
@@ -714,14 +755,16 @@ async function provisionSelfWorkspace(shopName, whatsapp, ownerName = '', avatar
   try {
     const { data: { user } } = await S.db.auth.getUser();
     if (!user) return null;
+    const nowIso = new Date().toISOString();
     const ta = {
       phone: cleanWa,
       ...(cleanOwner ? { _owner_name: cleanOwner } : {}),
       ...(cleanAvatar ? { _avatar: cleanAvatar, _avatar_fit: cleanFit } : {}),
       _signup_source: 'self',
-      _signup_at: new Date().toISOString(),
+      _signup_at: nowIso,
       _signup_email: user.email || '',
-      _trial_days: 30
+      _trial_days: 30,
+      _trial_started_at: nowIso
     };
     const wsRes = await S.db.from('workspaces').insert({
       name: cleanName,
@@ -792,7 +835,7 @@ export async function signup(e) {
     return;
   }
 
-  const isRealOptEmail = Boolean(optEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optEmail) && !/@rawaj\.app$/i.test(optEmail));
+  const isRealOptEmail = Boolean(optEmail && /^[^\s@'"<>\\]+@[^\s@'"<>\\]+\.[^\s@'"<>\\]+$/.test(optEmail) && !/@rawaj\.app$/i.test(optEmail));
   const authEmail = isRealOptEmail ? optEmail : waSynthEmail(phone);
   const isSynthWaEmail = /@rawaj\.app$/i.test(authEmail);
   if (btn) btn.disabled = true;
@@ -1154,9 +1197,9 @@ async function enter() {
 
 Object.assign(window, {
   S, brand, setLang, render, go, goBack, openNotifications, dismissOnboarding, togglePw, supportWaLink, refreshDemoLocale, syncOfflineNow,
-  login, setAuthMode, setLoginMethod, resetWaOtpFlow, sendWaLoginOtp, verifyWaLoginOtp,
+  login, setAuthMode, setLoginMethod, resetWaOtpFlow, sendWaLoginOtp, verifyWaLoginOtp, openWaSupportReset,
   installApp, triggerNativeInstall, copyInstallLink, auth, signup, onSignupAvatarPick, clearSignupAvatar, forgotPassForm, sendWaResetOtp, submitWaResetPass, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
-  showUpgrade, requirePro, toggleDemoPlan, runProTrialAction, setBillingCycle, proSubscribeModal, submitProPayment,
+  showUpgrade, requirePro, toggleDemoPlan, runProTrialAction, startFreeTrialAndRender, setBillingCycle, proSubscribeModal, submitProPayment,
   setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
   addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
   clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient,
@@ -1164,7 +1207,7 @@ Object.assign(window, {
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction,
   ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, plans, bizForm, saveBiz,
-  settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, detail, accForm, resetForm, invite, linkForm, adminCall, passForm, savePass, logout,
+  settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, detail, accForm, resetForm, adminResetSubmit, invite, linkForm, adminCall, passForm, savePass, logout,
   quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal,
   saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, toggleWaAntiBan, setWaAutoMarkPaid, clearWaOwnerAlert, openWaDirectForClient, onWaDirectClientSelect, pickWaDirectPhoto, clearWaDirectPhoto, sendWaDirect, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec
 });

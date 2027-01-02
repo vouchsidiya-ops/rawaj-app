@@ -305,15 +305,15 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v50');
+    assert.equal(hj.version, 'v51');
     assert.equal(hj.offline_pwa_supported, true);
     assert.equal(hj.bankily_verify_supported, true);
     assert.equal(hj.invoice_truth_check_supported, true);
     assert.equal(hj.auto_mark_paid_toggle_supported, true);
     assert.equal(hj.merchant_direct_send_supported, true);
     assert.equal(hj.qr_anti_ban_supported, true);
-    assert.equal(hj.ai_primary_model, 'gemini-3.8-flash');
-    assert.equal(hj.ai_hedge_model, 'gemini-3.5-flash-lite');
+    assert.equal(hj.ai_primary_model, 'gemini-3.5-flash-lite');
+    assert.equal(hj.ai_hedge_model, 'gemini-3.8-flash');
     assert.equal(hj.ai_hedged_fallback, true);
     assert.equal(hj.ai_timeout_ms, 55000);
 
@@ -532,6 +532,7 @@ test('WhatsApp-only Registration, OTP Login, OTP Password Reset, and unconfigure
     assert.equal(regJ.auth_email, 'wa22236112233@rawaj.app');
     assert.equal(mockWorkspaces.length, 1);
     assert.equal(mockWorkspaces[0].transfer_accounts._trial_days, 30);
+    assert.ok(mockWorkspaces[0].transfer_accounts._trial_started_at, 'Registration must auto-start 30-day free trial immediately');
     assert.equal(mockWorkspaces[0].transfer_accounts._owner_name, 'أحمد ولد سيدي');
     assert.equal(mockMembers.length, 1);
 
@@ -594,7 +595,7 @@ test('WhatsApp-only Registration, OTP Login, OTP Password Reset, and unconfigure
   }
 });
 
-test('AI agents route to models/gemini-3.8-flash first (never retired gemini-2.0/2.5) and fall back cleanly', async () => {
+test('AI agents route to models/gemini-3.5-flash-lite first (never retired gemini-2.0/2.5) and fall back cleanly to gemini-3.8-flash', async () => {
   const calledUrls = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
@@ -625,18 +626,18 @@ test('AI agents route to models/gemini-3.8-flash first (never retired gemini-2.0
       messages: [{ role: 'user', content: 'أجب بكلمة: جاهز' }],
       context: { business: 'رواج', invoices: [] }
     });
-    assert.equal(invRes.model, 'gemini-3.8-flash');
+    assert.equal(invRes.model, 'gemini-3.5-flash-lite');
     assert.equal(invRes.text, 'جاهز ✓');
-    assert.ok(calledUrls[0].includes('models/gemini-3.8-flash:generateContent'));
+    assert.ok(calledUrls[0].includes('models/gemini-3.5-flash-lite:generateContent'));
 
     const prodRes = await generateInventoryReply({
       apiKey: 'AIzaSyTestDummyKeyForUnitTest12345',
       message: 'ملخص المخزون',
       context: { business: 'رواج', products: [] }
     });
-    assert.equal(prodRes.model, 'gemini-3.8-flash');
+    assert.equal(prodRes.model, 'gemini-3.5-flash-lite');
     assert.equal(prodRes.text, 'مخزونك مرتب ✓');
-    assert.ok(calledUrls[1].includes('models/gemini-3.8-flash:generateContent'));
+    assert.ok(calledUrls[1].includes('models/gemini-3.5-flash-lite:generateContent'));
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -649,7 +650,7 @@ test('Inventory AI enforces timeout fallback, rejects malformed keys, and handle
     (err) => err.status === 503
   );
 
-  // 2. Timeout on primary model cleanly falls back to gemini-3.6-flash without hanging
+  // 2. Timeout on primary model (gemini-3.5-flash-lite) cleanly falls back to gemini-3.8-flash without hanging
   const tried = [];
   const fbRes = await generateInventoryReply({
     apiKey: 'AIzaSyTestDummyKeyForUnitTest12345',
@@ -657,7 +658,7 @@ test('Inventory AI enforces timeout fallback, rejects malformed keys, and handle
     imageBase64: 'AAAA',
     caller: async (_key, model) => {
       tried.push(model);
-      if (model === 'gemini-3.8-flash') {
+      if (model === 'gemini-3.5-flash-lite') {
         const te = new Error('timeout');
         te.status = 504;
         throw te;
@@ -668,8 +669,8 @@ test('Inventory AI enforces timeout fallback, rejects malformed keys, and handle
       });
     }
   });
-  assert.deepEqual(tried, ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
-  assert.equal(fbRes.model, 'gemini-3.5-flash-lite');
+  assert.deepEqual(tried, ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+  assert.equal(fbRes.model, 'gemini-3.8-flash');
   assert.equal(fbRes.actions[0].name, 'هاتف ردمي 12');
 
   // 3. 6 concurrent requests run completely in parallel (not serialized)
@@ -833,7 +834,7 @@ test('Zero-bounce regression guard: no codebase path triggers Supabase emails to
   assert.ok(/createUser\s*\(\{[\s\S]*?email_confirm:\s*true/m.test(srvSrc), 'server.js createUser must set email_confirm: true');
 });
 
-test('Smart hedged parallel AI racing launches gemini-3.5-flash-lite when gemini-3.8-flash stalls and aborts the slower call', async () => {
+test('Smart hedged parallel AI racing launches gemini-3.8-flash when gemini-3.5-flash-lite stalls and aborts the slower call', async () => {
   // 1) When primary stalls (600ms) and hedge replies in 25ms after 60ms delay -> returns hedge in ~85ms and aborts primary!
   let primaryAborted = false;
   const t0 = Date.now();
@@ -842,7 +843,7 @@ test('Smart hedged parallel AI racing launches gemini-3.5-flash-lite when gemini
     message: 'هاتف ردمي 12 السعر 3000',
     hedgeDelayMs: 60,
     caller: async (_key, model, _msgs, _sys, _img, _mime, _ms, signal) => {
-      if (model === 'gemini-3.8-flash') {
+      if (model === 'gemini-3.5-flash-lite') {
         await new Promise((resolve, reject) => {
           const tm = setTimeout(resolve, 600);
           signal?.addEventListener('abort', () => {
@@ -854,11 +855,11 @@ test('Smart hedged parallel AI racing launches gemini-3.5-flash-lite when gemini
         return JSON.stringify({ text: 'بطيء', actions: [] });
       }
       await new Promise(r => setTimeout(r, 25));
-      return JSON.stringify({ text: 'سريع عبر 3.5-flash-lite ✓', actions: [] });
+      return JSON.stringify({ text: 'سريع عبر 3.8-flash ✓', actions: [] });
     }
   });
   const elapsed = Date.now() - t0;
-  assert.equal(slowRace.model, 'gemini-3.5-flash-lite');
+  assert.equal(slowRace.model, 'gemini-3.8-flash');
   assert.equal(primaryAborted, true);
   assert.ok(elapsed < 350, `Hedged race should finish fast (<350ms), took ${elapsed}ms`);
 
@@ -875,8 +876,8 @@ test('Smart hedged parallel AI racing launches gemini-3.5-flash-lite when gemini
       return JSON.stringify({ text: 'جاهز ✓', actions: [] });
     }
   });
-  assert.equal(fastRace.model, 'gemini-3.8-flash');
-  assert.deepEqual(calledModels, ['gemini-3.8-flash']);
+  assert.equal(fastRace.model, 'gemini-3.5-flash-lite');
+  assert.deepEqual(calledModels, ['gemini-3.5-flash-lite']);
 });
 
 test('Offline-first snapshot, chained FIFO auto-sync with tempId->UUID remapping, partial-drop recovery, and logout wipe', async () => {
@@ -2229,6 +2230,162 @@ test('v49 Section 6: Auto vs Manual mark-paid toggle (config persistence, Manual
     assert.equal(rAfterPaid.payment_status, 'paid');
     assert.equal(rAfterPaid.payment_ref, 'Bankily · 2026-12-30');
     assert.equal(rAfterPaid.db_verified, true);
+  } finally {
+    process.env.META_APP_SECRET = prevSecret;
+    process.env.WHATSAPP_ENCRYPTION_KEY = prevEnc;
+    if (prevAiKey === undefined) delete process.env.AI_API_KEY;
+    else process.env.AI_API_KEY = prevAiKey;
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
+
+test('v51 Pre-Launch Hardening & UX Guard: strict CORS, security headers, rate limiter, AI fair-use cap, webhook msg.id dedup, SQL migration, and Admin XSS regression guard', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const prevSecret = process.env.META_APP_SECRET;
+  const prevEnc = process.env.WHATSAPP_ENCRYPTION_KEY;
+  const prevAiKey = process.env.AI_API_KEY;
+  process.env.META_APP_SECRET = META_SECRET;
+  process.env.WHATSAPP_ENCRYPTION_KEY = SECRET;
+  process.env.AI_API_KEY = 'AIzaSyTestKeyForRawajV51HardeningTests00';
+
+  const wsId = 'ws-v51-hardening';
+  const wsRow = { id: wsId, name: 'متجر الحوض الغربي', plan: 'pro', active: true, transfer_accounts: {} };
+  const cfgRow = {
+    workspace_id: wsId,
+    phone_number_id: '7766554433',
+    access_token_enc: encryptToken('EAAG-v51-test-token-000111222', SECRET),
+    admin_enabled: true,
+    shop_enabled: true,
+    auto_issue: false
+  };
+  let webhookSendCount = 0;
+
+  const mockSb = {
+    from(table) {
+      const q = {
+        select() { return q; },
+        eq() { return q; },
+        gte() { return q; },
+        order() { return q; },
+        limit() { return q; },
+        async maybeSingle() {
+          if (table === 'workspaces') return { data: wsRow, error: null };
+          if (table === 'whatsapp_configs') return { data: cfgRow, error: null };
+          return { data: null, error: null };
+        },
+        async single() {
+          if (table === 'workspaces') return { data: wsRow, error: null };
+          if (table === 'whatsapp_configs') return { data: cfgRow, error: null };
+          return { data: null, error: null };
+        },
+        async insert(row) { return { data: row, error: null }; },
+        update() { return { eq: async () => ({ data: null, error: null }) }; },
+        then(resolve) { return resolve({ data: [], count: 0, error: null }); }
+      };
+      return q;
+    }
+  };
+
+  const app = createApp({
+    serviceSupabaseFactory: () => mockSb,
+    authOverride: async () => ({ user: { id: 'u-v51' }, isAdmin: false, userSb: mockSb }),
+    rateLimitOverrides: { register: { max: 2, windowMs: 60000 } },
+    aiMonthlyCaps: { invoice: 2, inventory: 2, train: 2 },
+    invoiceAiCaller: async () => JSON.stringify({ text: 'فواتيرك منظمة ✓', actions: [] }),
+    metaSender: async () => { webhookSendCount += 1; return { ok: true }; },
+    waAiCaller: async () => JSON.stringify({ reply: 'أهلاً بك في متجر الحوض الغربي!', order: null })
+  });
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+
+  try {
+    // 1. Strict CORS rejects attacker subdomains & allows official Rawaj origins + security headers present
+    const evilCors = await fetch(`${base}/health`, { headers: { Origin: 'https://evil-attacker.github.io' } });
+    assert.equal(evilCors.headers.get('access-control-allow-origin'), null, 'Attacker github.io origin MUST be rejected');
+    assert.equal(evilCors.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(evilCors.headers.get('x-frame-options'), 'DENY');
+    assert.equal(evilCors.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+
+    const evilRender = await fetch(`${base}/health`, { headers: { Origin: 'https://evil-clone.onrender.com' } });
+    assert.equal(evilRender.headers.get('access-control-allow-origin'), null, 'Foreign onrender.com origin MUST be rejected');
+
+    const okRender = await fetch(`${base}/health`, { headers: { Origin: 'https://rawaj-app.onrender.com', 'x-forwarded-proto': 'https' } });
+    assert.equal(okRender.headers.get('access-control-allow-origin'), 'https://rawaj-app.onrender.com');
+    assert.ok(String(okRender.headers.get('strict-transport-security') || '').includes('max-age=31536000'));
+
+    // 2. Per-IP Rate Limiter blocks 3rd register request cleanly with 429
+    for (let i = 0; i < 2; i++) {
+      const r = await fetch(`${base}/api/auth/whatsapp/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ shop_name: '', whatsapp: '123', password: '1' })
+      });
+      assert.equal(r.status, 400);
+    }
+    const rBlocked = await fetch(`${base}/api/auth/whatsapp/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ shop_name: 'متجر', whatsapp: '46123456', password: '123456' })
+    });
+    assert.equal(rBlocked.status, 429, 'Rate limiter must enforce 429 on burst attempts');
+
+    // 3. Per-workspace monthly AI fair-use cap blocks 3rd invoice-agent call cleanly with 429
+    for (let i = 0; i < 2; i++) {
+      const aiOk = await fetch(`${base}/api/invoice-agent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ workspace_id: wsId, messages: [{ role: 'user', content: 'مرحبا' }], context: {} })
+      });
+      assert.equal(aiOk.status, 200);
+    }
+    const aiCap = await fetch(`${base}/api/invoice-agent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: wsId, messages: [{ role: 'user', content: 'مرحبا' }], context: {} })
+    });
+    assert.equal(aiCap.status, 429, 'Monthly AI fair-use cap must return 429 after reaching limit');
+
+    // 4. Meta Webhook deduplicates duplicate msg.id retries
+    const whPayload = JSON.stringify({
+      entry: [{
+        changes: [{
+          value: {
+            metadata: { phone_number_id: '7766554433' },
+            contacts: [{ wa_id: '22236110099', profile: { name: 'محمد' } }],
+            messages: [{ id: 'wamid-v51-dedup-1', from: '22236110099', type: 'text', text: { body: 'السلام عليكم' } }]
+          }
+        }]
+      }]
+    });
+    const sig = 'sha256=' + crypto.createHmac('sha256', META_SECRET).update(whPayload).digest('hex');
+    const wh1 = await fetch(`${base}/api/whatsapp/webhook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-hub-signature-256': sig },
+      body: whPayload
+    });
+    const wh2 = await fetch(`${base}/api/whatsapp/webhook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-hub-signature-256': sig },
+      body: whPayload
+    });
+    assert.equal(wh1.status, 200);
+    assert.equal(wh2.status, 200);
+    assert.equal(webhookSendCount, 1, 'Duplicate Meta webhook msg.id MUST be processed exactly once');
+
+    // 5. Static security & migration regression guards
+    const settingsSrc = await fs.readFile(path.resolve('js/views/settings.js'), 'utf8');
+    assert.ok(!settingsSrc.includes("email:'${esc(safeEmail)}'"), 'settings.js resetForm must NOT interpolate email into inline onsubmit JS');
+    assert.ok(settingsSrc.includes('adminResetSubmit(event,'), 'settings.js resetForm must use index-based adminResetSubmit');
+    assert.ok(settingsSrc.includes("!String(k).startsWith('_')"), 'exportBackup must strip underscore-prefixed private keys');
+
+    const sqlSrc = await fs.readFile(path.resolve('supabase/whatsapp_agent.sql'), 'utf8');
+    const alterIdx = sqlSrc.indexOf('alter table public.whatsapp_messages add column if not exists customer_phone');
+    const createIdx = sqlSrc.indexOf('create index if not exists idx_wa_msg_ws_phone_date');
+    assert.ok(alterIdx > 0 && createIdx > alterIdx, 'whatsapp_agent.sql must add missing whatsapp_messages columns BEFORE creating indexes');
+
+    const plansSrc = await fs.readFile(path.resolve('js/plans.js'), 'utf8');
+    assert.ok(plansSrc.includes('hasActiveStartedTrial'), 'plans.js must gate Basic resource limits on started trial (closing infinite-free bypass)');
   } finally {
     process.env.META_APP_SECRET = prevSecret;
     process.env.WHATSAPP_ENCRYPTION_KEY = prevEnc;

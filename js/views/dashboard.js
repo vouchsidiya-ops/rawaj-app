@@ -104,7 +104,7 @@ export function dismissOnboarding() {
 function onboardingCardHTML() {
   if (S.DEMO || S.ADM) return '';
   try { if (localStorage.getItem(onbSkipKey()) === '1') return ''; } catch (_) {}
-  const step1 = payLines().length > 0;
+  const step1 = Boolean(S.BZ?.bankily || S.BZ?.sedad || S.BZ?.masrvi);
   const step2 = S.C.length > 0;
   const step3 = S.V.length > 0;
   const doneCount = [step1, step2, step3].filter(Boolean).length;
@@ -264,7 +264,10 @@ export function dash() {
     return live.some(v => v.c == i && st(v) === 'overdue');
   }).length;
   const debtorClients = S.C.filter((_, i) => due(i) > 0).length;
-  const displayOverdue = overdueClients || debtorClients;
+  const hasRealOverdue = overdueClients > 0;
+  const displayOverdue = hasRealOverdue ? overdueClients : debtorClients;
+  const overdueCardLbl = (!hasRealOverdue && debtorClients > 0) ? t('badge_due_client') : t('overdue_clients_lbl');
+  const overdueCardFlt = (!hasRealOverdue && debtorClients > 0) ? 'unpaid' : 'overdue';
 
   const recent = S.V.slice(-3).reverse();
   const ownerName = getOwnerName();
@@ -313,11 +316,11 @@ export function dash() {
         </span>
       </button>
 
-      <button type="button" class="home-stat-card" onclick="S.flt='overdue';go(1)">
+      <button type="button" class="home-stat-card" onclick="S.flt='${overdueCardFlt}';go(1)">
         <span class="home-stat-ico bad">!</span>
         <span class="home-stat-txt">
-          <small>${t('overdue_clients_lbl')}</small>
-          <strong>${t('overdue_clients_lbl')}: ${displayOverdue} ${clientWord(displayOverdue)}</strong>
+          <small>${overdueCardLbl}</small>
+          <strong>${overdueCardLbl}: ${displayOverdue} ${clientWord(displayOverdue)}</strong>
         </span>
       </button>
     </div>
@@ -328,7 +331,7 @@ export function dash() {
       <button type="button" class="white-act" onclick="go(7)">${t('report_btn')}</button>
     </div>
 
-    ${dailyCashboxCardHTML(false)}
+    ${(S.V.length > 0 || S.DEMO) ? dailyCashboxCardHTML(false) : ''}
     ${adminQuickCard()}
     ${pendingWaAlertHTML()}
 

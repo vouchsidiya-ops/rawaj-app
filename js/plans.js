@@ -125,6 +125,12 @@ export function hasProTrial() {
   return !isPro() && getTrialStatus().active;
 }
 
+export function hasActiveStartedTrial() {
+  if (isPro()) return false;
+  const st = getTrialStatus();
+  return Boolean(st.started && st.active && !st.expired);
+}
+
 async function persistTrialStart(iso) {
   localStorage.setItem(trialStartKey(), iso);
   if (!S.BZ || typeof S.BZ !== 'object') S.BZ = {};
@@ -168,15 +174,15 @@ export function monthlyInvoiceCount() {
 }
 
 export function canAddInvoice() {
-  return isPro() || hasProTrial() || monthlyInvoiceCount() < LIMITS.invoicesPerMonth;
+  return isPro() || hasActiveStartedTrial() || monthlyInvoiceCount() < LIMITS.invoicesPerMonth;
 }
 
 export function canAddClient() {
-  return isPro() || hasProTrial() || S.C.length < LIMITS.clients;
+  return isPro() || hasActiveStartedTrial() || S.C.length < LIMITS.clients;
 }
 
 export function canAddService() {
-  return isPro() || hasProTrial() || S.P.length < LIMITS.services;
+  return isPro() || hasActiveStartedTrial() || S.P.length < LIMITS.services;
 }
 
 export function proTag() {
@@ -371,11 +377,20 @@ export async function submitProPayment(e) {
   `);
 }
 
+export function startFreeTrialAndRender(label = 'PRO') {
+  if (consumeProTrial(label)) {
+    window.render();
+  }
+}
+
 export function showUpgrade(featureTitle = '', reasonText = '', onTrialAllow = null) {
   const title = featureTitle || tr('الباقة الاحترافية Pro', 'Plan Pro', 'Pro Plan');
   const st = getTrialStatus();
-  const canTryNow = !isPro() && st.active && typeof onTrialAllow === 'function';
-  PENDING_TRIAL_CB = canTryNow ? onTrialAllow : null;
+  const effectiveTrialCb = typeof onTrialAllow === 'function'
+    ? onTrialAllow
+    : (!st.started && st.active && !st.expired ? () => { window.render(); } : null);
+  const canTryNow = !isPro() && st.active && typeof effectiveTrialCb === 'function';
+  PENDING_TRIAL_CB = canTryNow ? effectiveTrialCb : null;
 
   open_(`
     <div class="sheet-hero">

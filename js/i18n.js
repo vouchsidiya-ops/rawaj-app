@@ -223,14 +223,22 @@ const DICT = {
     mro_equiv: 'بالأوقية القديمة',
     mro_warn_10x: 'تنبيه: السعر يساوي ~10 أضعاف سعر الكتالوج — تأكّد أنك كتبته بالأوقية الجديدة (MRU)',
     dup_ref_warn: 'تنبيه مهم: رقم العملية هذا مسجّل مسبقًا على فاتورة أخرى! تأكد من وصول الرصيد في محفظتك.',
-    advanced_inv_opts: 'خيارات إضافية (دفع جزئي · خصم · استحقاق)',
+    advanced_inv_opts: 'خيارات إضافية (خصم · تاريخ استحقاق · مسودة)',
     wa_remind_title: 'تذكير بالرصيد بلا حرج',
     wa_remind_sub: 'اختر الصيغة الأنسب لإرسالها فورًا عبر واتساب:',
     set_grp_lang: 'اللغة والمظهر',
     set_grp_tools: 'أدوات متجرك الذكية',
     set_grp_account: 'المحل والحساب',
     client_profile_sub: 'ملف العميل والرصيد',
-    total_billed: 'إجمالي الفواتير'
+    total_billed: 'إجمالي الفواتير',
+    btn_print_pdf: 'طباعة / PDF',
+    btn_save: 'حفظ',
+    name_lbl: 'الاسم',
+    status_lbl: 'الحالة',
+    phone_lbl: 'رقم الهاتف / واتساب',
+    pay_date_lbl: 'تاريخ الدفع',
+    badge_new_client: 'جديد',
+    badge_due_client: 'عليه رصيد'
   },
 
   fr: {
@@ -347,7 +355,7 @@ const DICT = {
     sort_paid_desc: 'Meilleurs clients',
     sort_name_asc: 'Nom (A-Z)',
     sort_recent: 'Récents',
-    badge_paid_client: 'Payés',
+    badge_paid_client: 'Payé',
     badge_overdue_client: 'En retard',
     btn_add_inv: '+ Facture',
     btn_statement: 'Relevé',
@@ -444,14 +452,22 @@ const DICT = {
     mro_equiv: 'en anciennes MRO',
     mro_warn_10x: 'Attention : ce prix est ~10× supérieur au catalogue — vérifiez que vous saisissez en MRU.',
     dup_ref_warn: 'Attention : cette référence de transaction a déjà été enregistrée sur une autre facture !',
-    advanced_inv_opts: 'Options avancées (partiel · remise · échéance)',
+    advanced_inv_opts: 'Options avancées (remise · échéance · brouillon)',
     wa_remind_title: 'Rappel courtois sans gêne',
     wa_remind_sub: 'Choisissez le message à envoyer via WhatsApp :',
     set_grp_lang: 'Langue & Apparence',
     set_grp_tools: 'Outils intelligents',
     set_grp_account: 'Boutique & Compte',
     client_profile_sub: 'Fiche client & solde',
-    total_billed: 'Total facturé'
+    total_billed: 'Total facturé',
+    btn_print_pdf: 'Imprimer / PDF',
+    btn_save: 'Enregistrer',
+    name_lbl: 'Nom',
+    status_lbl: 'Statut',
+    phone_lbl: 'Téléphone / WhatsApp',
+    pay_date_lbl: 'Date du paiement',
+    badge_new_client: 'Nouveau',
+    badge_due_client: 'À payer'
   },
 
   en: {
@@ -665,14 +681,22 @@ const DICT = {
     mro_equiv: 'in old MRO',
     mro_warn_10x: 'Notice: price is ~10× catalog price — double-check MRU digits.',
     dup_ref_warn: 'Warning: this transaction reference was already used on another invoice!',
-    advanced_inv_opts: 'More options (partial · discount · due date)',
+    advanced_inv_opts: 'More options (discount · due date · draft)',
     wa_remind_title: 'Polite Debt Reminders',
     wa_remind_sub: 'Pick the best tone to send via WhatsApp:',
     set_grp_lang: 'Language & Appearance',
     set_grp_tools: 'Smart Shop Tools',
     set_grp_account: 'Shop & Account',
     client_profile_sub: 'Client profile & balance',
-    total_billed: 'Total billed'
+    total_billed: 'Total billed',
+    btn_print_pdf: 'Print / PDF',
+    btn_save: 'Save',
+    name_lbl: 'Name',
+    status_lbl: 'Status',
+    phone_lbl: 'Phone / WhatsApp',
+    pay_date_lbl: 'Payment date',
+    badge_new_client: 'New',
+    badge_due_client: 'Due'
   }
 };
 

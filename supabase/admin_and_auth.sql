@@ -46,6 +46,7 @@ begin
     '_owner_name', clean_owner,
     '_signup_source', 'self',
     '_signup_at', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    '_trial_started_at', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
     '_signup_email', uemail,
     '_trial_days', 30
   );

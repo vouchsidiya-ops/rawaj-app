@@ -2,7 +2,7 @@ import { S, isPro, clientName, paid, rem, run } from '../state.js';
 import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, M, day, sum, open_, ok, head } from '../utils.js';
 import { t, tr, payMethodLabel } from '../i18n.js';
-import { requirePro, getTrialStatus } from '../plans.js';
+import { requirePro, getTrialStatus, consumeProTrial } from '../plans.js';
 import { dailyCashboxCardHTML, lateList } from './dashboard.js';
 
 function expCats() {
@@ -29,9 +29,11 @@ export function reports() {
   const net = inc - out;
   const margin = inc > 0 ? Math.round((net / inc) * 100) : 0;
   const avgInv = live.length ? Math.round(sum(live.map(v => v.t)) / live.length) : 0;
-  const trialActive = !isPro() && getTrialStatus().active && getTrialStatus().started;
+  const trSt = getTrialStatus();
+  const trialActive = !isPro() && trSt.active && trSt.started;
 
   if (!isPro() && !trialActive) {
+    const canTryNow = trSt.active && !trSt.started;
     return `
       ${dailyCashboxCardHTML(false)}
 
@@ -44,7 +46,11 @@ export function reports() {
       <div class="card mt-2" style="text-align:center;padding:22px 16px">
         <h3>${t('reports_title')} PRO</h3>
         <p class="mut" style="margin:8px 0 14px">${tr('اعرف صافي ربحك الحقيقي، تتبع المصروفات، وصدّر تقاريرك إلى Excel في الباقة الاحترافية.', 'Suivez votre bénéfice net, vos dépenses et exportez vers Excel avec le plan Pro.', 'Track your real net profit, expenses, and export reports to Excel with Pro.')}</p>
-        <button class="acc" onclick="showUpgrade('${esc(t('reports_title'))}','${esc(tr('افتح حساب صافي الربح، تتبع المصروفات، تحليل طرق الدفع، وتصدير Excel في الباقة الاحترافية.', 'Débloquez le bénéfice net, les dépenses, l’analyse des paiements et l’export Excel avec Pro.', 'Unlock net profit, expense tracking, payment analytics, and Excel export with Pro.'))}')">PRO ✦</button>
+        ${canTryNow
+          ? `<button type="button" class="acc" style="width:100%;margin-bottom:8px" onclick="startFreeTrialAndRender()">${t('trial_banner_cta')}</button>`
+          : ''
+        }
+        <button type="button" class="${canTryNow ? 'sm' : 'acc'}" onclick="showUpgrade('${esc(t('reports_title'))}','${esc(tr('افتح حساب صافي الربح، تتبع المصروفات، تحليل طرق الدفع، وتصدير Excel في الباقة الاحترافية.', 'Débloquez le bénéfice net, les dépenses, l’analyse des paiements et l’export Excel avec Pro.', 'Unlock net profit, expense tracking, payment analytics, and Excel export with Pro.'))}')">PRO ✦</button>
       </div>
 
       ${lateList()}

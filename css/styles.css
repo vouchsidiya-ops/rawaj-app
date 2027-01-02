@@ -2285,12 +2285,17 @@ dialog::backdrop {
 
 /* WhatsApp Trainer & Invoice Media Preview */
 #waMainTabs {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
 }
 
 #waMainTabs button {
   padding: 9px 6px;
   font-size: 13px;
+}
+
+html[dir="ltr"] .set-row > svg:last-child,
+html[dir="ltr"] .onb-step > svg:last-child {
+  transform: scaleX(-1);
 }
 
 .train-rule-card {

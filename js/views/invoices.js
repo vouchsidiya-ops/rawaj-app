@@ -1,6 +1,6 @@
 import { S, isPro, clientName, clientWa, paid, rem, st, pn, payLines, get, run, deductStockForItems, getBrandIdentity } from '../state.js';
 import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
-import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, sum, toast } from '../utils.js';
+import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, sum, toast, SITE_URL } from '../utils.js';
 import { t, tr, statusLabel, payMethodLabel } from '../i18n.js';
 import { ico } from '../icons.js';
 import { LIMITS, monthlyInvoiceCount, canAddInvoice, requirePro, showUpgrade, proTag } from '../plans.js';
@@ -410,35 +410,34 @@ export function newInvoiceView() {
         </div>
         ${methodPillsHTML('initMethodVal', 'bankily')}
 
+        ${!editNum ? `
+          <div style="margin-top:12px">
+            <div class="mut" style="font-weight:700;margin-bottom:6px">${t('payment_state_lbl')}</div>
+            <div class="seg-tabs seg-3" id="invModeTabs">
+              <button type="button" class="${uiMode === 'paid' ? 'on' : ''}" onclick="setInvMode('paid',this)">${t('pay_state_paid')}</button>
+              <button type="button" class="${uiMode === 'partial' ? 'on' : ''}" onclick="setInvMode('partial',this)">${t('pay_state_partial')}</button>
+              <button type="button" class="${uiMode === 'unpaid' ? 'on' : ''}" onclick="setInvMode('unpaid',this)">${t('pay_state_unpaid')}</button>
+            </div>
+          </div>
+
+          <div id="invInitPayBox" style="margin-top:10px" ${uiMode === 'partial' || uiMode === 'paid' ? '' : 'hidden'}>
+            <div id="invPartialAmtWrap" ${uiMode === 'partial' ? '' : 'hidden'}>
+              <label style="margin-top:0">${t('paid_now_lbl')}
+                <input id="initPayAmt" name="init_pay" type="number" min="0.01" step="0.01" placeholder="${esc(t('paid_now_lbl'))}" oninput="recalcInvTotal()">
+              </label>
+              <div class="row-start" style="margin:6px 0">
+                <button type="button" class="sm" onclick="setInitPct(0.25)">25%</button>
+                <button type="button" class="sm" onclick="setInitPct(0.5)">50%</button>
+                <button type="button" class="sm" onclick="setInitPct(0.75)">75%</button>
+              </div>
+              <p id="initPayRemHint" class="mut" style="margin:4px 0 8px"></p>
+            </div>
+            <input name="init_ref" placeholder="${esc(t('pay_ref_placeholder'))}" style="width:100%">
+          </div>
+        ` : ''}
+
         <details class="extra-opts mt-2" ${openAdv ? 'open' : ''}>
           <summary>${t('advanced_inv_opts')}</summary>
-
-          ${!editNum ? `
-            <div style="margin-top:10px">
-              <div class="mut" style="font-weight:700;margin-bottom:6px">${t('payment_state_lbl')}</div>
-              <div class="seg-tabs seg-3" id="invModeTabs">
-                <button type="button" class="${uiMode === 'unpaid' ? 'on' : ''}" onclick="setInvMode('unpaid',this)">${t('pay_state_unpaid')}</button>
-                <button type="button" class="${uiMode === 'partial' ? 'on' : ''}" onclick="setInvMode('partial',this)">${t('pay_state_partial')}</button>
-                <button type="button" class="${uiMode === 'paid' ? 'on' : ''}" onclick="setInvMode('paid',this)">${t('pay_state_paid')}</button>
-              </div>
-            </div>
-
-            <div id="invInitPayBox" style="margin-top:10px" ${uiMode === 'partial' || uiMode === 'paid' ? '' : 'hidden'}>
-              <div id="invPartialAmtWrap" ${uiMode === 'partial' ? '' : 'hidden'}>
-                <label style="margin-top:0">${t('paid_now_lbl')}
-                  <input id="initPayAmt" name="init_pay" type="number" min="0.01" step="0.01" placeholder="${esc(t('paid_now_lbl'))}" oninput="recalcInvTotal()">
-                </label>
-                <div class="row-start" style="margin:6px 0">
-                  <button type="button" class="sm" onclick="setInitPct(0.25)">25%</button>
-                  <button type="button" class="sm" onclick="setInitPct(0.5)">50%</button>
-                  <button type="button" class="sm" onclick="setInitPct(0.75)">75%</button>
-                </div>
-                <p id="initPayRemHint" class="mut" style="margin:4px 0 8px"></p>
-              </div>
-              <input name="init_ref" placeholder="${esc(t('pay_ref_placeholder'))}" style="width:100%">
-            </div>
-          ` : ''}
-
           <div class="grid" style="margin-top:10px">
             <label style="margin:0">${t('discount_lbl')}
               <input id="invDiscPct" name="disc" type="number" min="0" max="90" step="1" value="0" ${isPro() ? 'oninput="recalcInvTotal()"' : `readonly onclick="requirePro('${esc(tr('الخصومات على الفواتير', 'Remises sur factures', 'Invoice discounts'))}','${esc(tr('أضف نسب خصم فورية في الباقة الاحترافية.', 'Ajoutez des remises instantanées avec Pro.', 'Add instant discounts with Pro.'))}')"`}>
@@ -728,12 +727,12 @@ export function addInv(e) {
   let finalClientIdx = isQuickClient ? -1 : +rawClient;
   let waTargetPhone = isQuickClient ? qcPhone : clientWa(finalClientIdx);
   let waTargetName = isQuickClient ? qcName : clientName(finalClientIdx);
+  let savedOk = false;
 
   const offlineNew = !S.DEMO && !editNum && (isOfflineNow() || S.OFFLINE);
 
   const openWaAfterSave = () => {
-    if (!sendWa || !createdInvNum) return;
-    if (isOfflineNow()) return;
+    if (!savedOk || !sendWa || !createdInvNum) return;
     const chosenMethodLbl = payMethodLabel(initMethod);
     const chosenAcc = S.BZ?.[initMethod] ? ` (${S.BZ[initMethod]})` : '';
     const msg = [
@@ -744,10 +743,26 @@ export function addInv(e) {
       ...(initPay > 0 ? [`${t('paid_lbl')}: ${f(initPay)}`, `${t('remaining_lbl')}: ${f(Math.max(0, total - initPay))}`] : []),
       `${t('payment_method_lbl')}: ${chosenMethodLbl}${chosenAcc}`,
       `${t('due_lbl')}: ${dueDate}`,
-      ...payLines()
+      ...payLines(),
+      ...(!isPro() ? ['', tr(`— أُصدرت عبر منصة رواج: ${SITE_URL}`, `— Émis via Rawaj : ${SITE_URL}`, `— Issued via Rawaj: ${SITE_URL}`)] : [])
     ].join('\n');
     const url = waTargetPhone ? wa(waTargetPhone, msg) : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-    window.open(url, '_blank', 'noopener');
+    const remAfter = Math.max(0, total - initPay);
+    open_(`
+      <div style="text-align:center;padding:4px 0 6px">
+        <div style="width:52px;height:52px;border-radius:50%;background:var(--ok-bg);color:var(--ok);display:inline-flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;margin-bottom:8px">✓</div>
+        <h2 style="margin:0 0 4px">${tr(`تم حفظ الفاتورة ${esc(createdInvNum)}`, `Facture ${esc(createdInvNum)} enregistrée`, `Invoice ${esc(createdInvNum)} saved`)}</h2>
+        <p class="mut" style="margin:0;font-size:13.5px">${esc(waTargetName)} · <strong><bdi>${f(total)}</bdi></strong>${initPay > 0 ? ` · ${t('remaining_lbl')}: <bdi>${f(remAfter)}</bdi>` : ''}</p>
+      </div>
+      <a class="btn acc mt-2" style="width:100%;justify-content:center;min-height:48px;font-size:15px" target="_blank" rel="noopener" href="${esc(url)}" onclick="setTimeout(()=>dlg.close(),180)">
+        ${ico('whatsapp', 19)}
+        <span>${tr('إرسال الفاتورة عبر واتساب الآن', 'Envoyer sur WhatsApp maintenant', 'Send Invoice on WhatsApp Now')}</span>
+      </a>
+      <div class="grid mt-1" style="margin-top:8px">
+        <button type="button" class="sm" onclick="show('${esc(createdInvNum)}')">${t('btn_preview')}</button>
+        <button type="button" class="sm" onclick="dlg.close()">${t('btn_close')}</button>
+      </div>
+    `);
   };
 
   run(async () => {
@@ -824,6 +839,7 @@ export function addInv(e) {
           unit_price: l.price
         }));
         S.tab = 1;
+        savedOk = true;
         return;
       }
       if (isOfflineNow() || S.OFFLINE) {
@@ -833,6 +849,7 @@ export function addInv(e) {
       ok(await S.db.from('invoice_items').delete().eq('invoice_id', v.id));
       ok(await insertDbItems(v.id));
       S.tab = 1;
+      savedOk = true;
       return;
     }
 
@@ -866,6 +883,7 @@ export function addInv(e) {
       S.tab = 1;
       S.flt = 'all';
       S.newInvCfg = null;
+      savedOk = true;
       return;
     }
 
@@ -910,6 +928,7 @@ export function addInv(e) {
       S.tab = 1;
       S.flt = 'all';
       S.newInvCfg = null;
+      savedOk = true;
       return;
     }
 
@@ -949,6 +968,7 @@ export function addInv(e) {
     S.tab = 1;
     S.flt = 'all';
     S.newInvCfg = null;
+    savedOk = true;
   }, offlineNew
     ? tr('تم حفظ الفاتورة بدون إنترنت وستُزامَن تلقائيًا ✓', 'Facture enregistrée hors ligne (sync auto) ✓', 'Invoice saved offline (auto-sync ready) ✓')
     : sendWa ? t('saved_and_wa') : editNum ? t('saved_inv') : mode === 'partial' ? t('saved_partial') : mode === 'draft' ? t('saved_draft') : t('saved_inv')).then(() => {
@@ -1153,12 +1173,12 @@ export function payForm(n, initialMode = 'partial') {
       ${methodPillsHTML('payMethodVal', 'bankily', `updatePayRem(${r},${tot},${alreadyPaid})`)}
 
       <details class="extra-opts mt-2">
-        <summary>${t('pay_ref_placeholder')} · ${t('due_date_lbl')}</summary>
+        <summary>${t('pay_ref_placeholder')} · ${t('pay_date_lbl')}</summary>
         <div class="grid" style="margin-top:8px">
           <label style="margin:0">${t('pay_ref_placeholder')}
             <input name="r" placeholder="${esc(tr('مثال: رقم إشعار Bankily', 'Ex : Référence Bankily', 'e.g. Bankily reference'))}">
           </label>
-          <label style="margin:0">${t('due_date_lbl')}
+          <label style="margin:0">${t('pay_date_lbl')}
             <input name="d" type="date" value="${day(0)}" max="${day(0)}" required>
           </label>
         </div>
@@ -1356,7 +1376,7 @@ export function show(n) {
     `${t('remaining_lbl')}: ${f(rem(v))}`,
     `${t('due_lbl')}: ${v.due}`,
     ...payLines(),
-    ...(!isPro() ? ['', tr('— أُصدرت عبر منصة رواج', '— Émis via Rawaj', '— Issued via Rawaj')] : [])
+    ...(!isPro() ? ['', tr(`— أُصدرت عبر منصة رواج: ${SITE_URL}`, `— Émis via Rawaj : ${SITE_URL}`, `— Issued via Rawaj: ${SITE_URL}`)] : [])
   ].join('\n');
 
   open_(`
@@ -1452,8 +1472,9 @@ export async function shareInvoice(n) {
   const g = c.getContext('2d');
   const ft = (S.BR && isPro()) ? font(S.BR.heading_font) : 'Cairo';
   const invWord = tr('فاتورة', 'Facture', 'Invoice');
+  const isLtr = document.documentElement.dir === 'ltr';
   await document.fonts.load(`700 60px "${ft}"`, invWord);
-  g.direction = 'rtl';
+  g.direction = isLtr ? 'ltr' : 'rtl';
 
   g.fillStyle = '#fff';
   g.fillRect(0, 0, c.width, c.height);
@@ -1462,55 +1483,58 @@ export async function shareInvoice(n) {
   g.fillStyle = p.ac;
   g.fillRect(0, 260, 1080, 14);
 
-  let x = 1020;
+  let x = isLtr ? 60 : 1020;
   if (bi.effectiveLogo) {
     const im = new Image();
     im.src = bi.effectiveLogo;
     try {
       await im.decode();
+      const lx = isLtr ? 60 : 850;
       g.fillStyle = '#fff';
-      g.fillRect(850, 45, 170, 170);
+      g.fillRect(lx, 45, 170, 170);
       if (bi.avatarFit === 'cover') {
-        g.drawImage(im, 850, 45, 170, 170);
+        g.drawImage(im, lx, 45, 170, 170);
       } else {
-        g.drawImage(im, 865, 60, 140, 140);
+        g.drawImage(im, lx + 15, 60, 140, 140);
       }
-      x = 820;
+      x = isLtr ? 260 : 820;
     } catch (_) {}
   }
 
-  g.textAlign = 'right';
+  g.textAlign = isLtr ? 'left' : 'right';
   g.fillStyle = p.lt;
   g.font = `700 68px "${ft}",Tajawal`;
-  g.fillText(S.BIZ, x, 140, x - 60);
+  const maxHeaderW = isLtr ? (1020 - x) : (x - 60);
+  g.fillText(S.BIZ, x, 140, maxHeaderW);
   if (bi.slogan) {
     g.font = `36px "${ft}",Tajawal`;
-    g.fillText(bi.slogan, x, 200, x - 60);
+    g.fillText(bi.slogan, x, 200, maxHeaderW);
   }
 
   g.fillStyle = '#13232a';
   g.font = '700 50px Tajawal';
-  g.fillText(`${invWord} ${n}`, 1020, 365);
+  g.textAlign = isLtr ? 'left' : 'right';
+  g.fillText(`${invWord} ${n}`, isLtr ? 60 : 1020, 365);
 
   let y = 465;
   for (const [k, val] of rows) {
     g.font = '38px Tajawal';
-    g.textAlign = 'right';
-    g.fillText(k, 1020, y, 540);
-    g.textAlign = 'left';
+    g.textAlign = isLtr ? 'left' : 'right';
+    g.fillText(k, isLtr ? 60 : 1020, y, 540);
+    g.textAlign = isLtr ? 'right' : 'left';
     g.font = '700 38px Tajawal';
-    g.fillText(val, 60, y, 420);
+    g.fillText(val, isLtr ? 1020 : 60, y, 420);
     g.fillStyle = '#e5e5e5';
     g.fillRect(60, y + 26, 960, 2);
     g.fillStyle = '#13232a';
     y += 88;
   }
 
-  g.textAlign = 'right';
+  g.textAlign = isLtr ? 'left' : 'right';
   g.font = '32px Tajawal';
   g.fillStyle = '#4a5a60';
   for (const l of pl) {
-    g.fillText(l, 1020, y, 960);
+    g.fillText(l, isLtr ? 60 : 1020, y, 960);
     y += 54;
   }
 
