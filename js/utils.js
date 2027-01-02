@@ -1,6 +1,6 @@
 import { t, tr, fmtMoney, payMethodLabel, statusLabel } from './i18n.js';
 
-export const APP_VERSION = 'v51';
+export const APP_VERSION = 'v52';
 
 export const FONTS = [
   'Cairo', 'Tajawal', 'Almarai', 'El Messiri',
@@ -16,8 +16,8 @@ export const M = {
 
 export const L = {
   draft: 'مسودة',
-  unpaid: 'معلقة',
-  partial: 'مدفوعة جزئيًا',
+  unpaid: 'دين',
+  partial: 'دفع جزئي',
   paid: 'مدفوعة',
   overdue: 'متأخرة'
 };

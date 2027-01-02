@@ -236,7 +236,7 @@ export function pendingWaAlertHTML() {
             <div class="mut">${esc(v.desc)} · <strong>${f(v.t)}</strong></div>
           </div>
           <div class="row-start">
-            <button class="sm p" onclick="issue('${v.n}')">${tr('موافقة واعتماد', 'Valider', 'Approve')}</button>
+            <button class="sm p" onclick="issue('${v.n}')">${tr('موافقة وتأكيد', 'Valider', 'Approve')}</button>
             <button class="sm" onclick="show('${v.n}')">${tr('معاينة', 'Voir', 'Preview')}</button>
             <button class="sm danger" onclick="delDraft('${v.n}')">${tr('رفض', 'Refuser', 'Reject')}</button>
           </div>
@@ -568,14 +568,19 @@ export function whatsappView() {
   const trialExpired = isTrialMode && Boolean(trialSt?.expired);
 
   if (trialExpired) {
+    const isStarterAcct = Boolean(trialSt?.isStarter);
     return `
       <section class="app-hero" style="margin-bottom:14px">
         <div>
-          <span class="pro-pill lg">${tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended')}</span>
-          <h2 style="margin-top:8px">${tr('انتهت التجربة تلقائيًا بدون أي خصم', 'Essai terminé automatiquement sans frais', 'Trial ended automatically with zero charges')}</h2>
-          <p>${tr('انتهت فترة الشهر المجاني تلقائيًا دون خصم أي مبلغ. اشترك في <strong>Pro</strong> داخل التطبيق ببانكيلي أو سداد أو مصرفي لربط دائم وحصة <strong>100 رسالة شهريًا</strong>!', 'Votre mois gratuit est terminé sans aucun prélèvement. Passez à <strong>Pro</strong> pour une connexion permanente et <strong>100 messages/mois</strong> !', 'Your free month ended with zero charges. Upgrade to <strong>Pro</strong> for permanent connection and <strong>100 messages/month</strong>!')}</p>
+          <span class="pro-pill lg">${isStarterAcct ? tr('ميزة Pro ✦', 'Fonction Pro ✦', 'Pro Feature ✦') : tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended')}</span>
+          <h2 style="margin-top:8px">${isStarterAcct
+            ? tr('وكيل واتساب التلقائي متاح في باقة Pro', 'Agent WhatsApp IA inclus dans Pro', 'WhatsApp AI Agent is included in Pro')
+            : tr('انتهت التجربة تلقائيًا بدون أي خصم', 'Essai terminé automatiquement sans frais', 'Trial ended automatically with zero charges')}</h2>
+          <p>${isStarterAcct
+            ? tr('أنت حاليًا على <strong>باقة التاجر (600 أوقية/شهر)</strong> — لديك فواتير وعملاء ومنتجات وتقارير بلا حدود + تذكير واتساب اليدوي ✓. لتفعيل الرد التلقائي بالذكاء الاصطناعي وقراءة الصوت والصور (100 رسالة/شهر)، ارتقِ إلى <strong>Pro (1,100 أوقية)</strong>.', 'Vous êtes sur le <strong>Forfait Commerçant (600 MRU/mois)</strong> — tout est illimité avec rappels WhatsApp manuels ✓. Passez à <strong>Pro (1,100 MRU)</strong> pour l’Agent WhatsApp IA (100 messages/mois).', 'You are on the <strong>Merchant Plan (600 MRU/mo)</strong> — unlimited shop tools & manual WhatsApp reminders ✓. Upgrade to <strong>Pro (1,100 MRU)</strong> for the WhatsApp AI Agent (100 messages/mo).')
+            : tr('انتهت فترة الشهر المجاني تلقائيًا دون خصم أي مبلغ. اشترك في <strong>Pro</strong> داخل التطبيق ببانكيلي أو سداد أو مصرفي لربط دائم وحصة <strong>100 رسالة شهريًا</strong>!', 'Votre mois gratuit est terminé sans aucun prélèvement. Passez à <strong>Pro</strong> pour une connexion permanente et <strong>100 messages/mois</strong> !', 'Your free month ended with zero charges. Upgrade to <strong>Pro</strong> for permanent connection and <strong>100 messages/month</strong>!')}</p>
           <div class="row-start">
-            <button type="button" class="acc" onclick="proSubscribeModal('monthly')">${t('pay_in_app_btn')}</button>
+            <button type="button" class="acc" onclick="proSubscribeModal('monthly','pro')">${t('pay_in_app_btn')}</button>
             ${S.DEMO ? `<button type="button" class="sm" style="background:#144B59;color:#fff;border-color:#266373" onclick="toggleDemoPlan('pro')">${tr('تفعيل PRO في المعاينة', 'Activer PRO (démo)', 'Enable PRO (demo)')}</button>` : ''}
           </div>
         </div>
@@ -649,10 +654,10 @@ export function whatsappView() {
         <button type="button" class="${mediaMode === 'none' ? 'on' : ''}" onclick="setWaInvoiceMedia('none')">${tr('نص فقط', 'Texte seul', 'Text only')}</button>
       </div>
 
-      <strong style="display:block;margin:12px 0 4px">${tr('طريقة اعتماد الفاتورة', 'Validation des commandes', 'Invoice approval mode')}</strong>
+      <strong style="display:block;margin:12px 0 4px">${tr('طريقة تأكيد الفاتورة', 'Validation des commandes', 'Invoice confirmation mode')}</strong>
       <div class="seg-tabs" id="waIssueTabs">
         <button type="button" class="${!waCfg.auto_issue ? 'on' : ''}" onclick="setWaAutoIssue(false)">${tr('يسألني أولًا (مسودة)', 'Brouillon d’abord', 'Draft first')}</button>
-        <button type="button" class="${waCfg.auto_issue ? 'on' : ''}" onclick="setWaAutoIssue(true)">${tr('يعتمدها فورًا', 'Auto-valider', 'Auto-issue')}</button>
+        <button type="button" class="${waCfg.auto_issue ? 'on' : ''}" onclick="setWaAutoIssue(true)">${tr('يؤكدها فورًا', 'Auto-valider', 'Auto-confirm')}</button>
       </div>
 
       <strong style="display:block;margin:12px 0 4px">${tr('تعليم الفاتورة مدفوعة', 'Marquage facture payée', 'Mark invoice as paid')}</strong>
@@ -1062,8 +1067,8 @@ export async function setWaAutoIssue(autoIssue) {
   if (S.DEMO) {
     window.render();
     toast(autoIssue
-      ? tr('تم التبديل: اعتماد تلقائي فوري لفواتير واتساب', 'Mode activé : validation automatique des factures WhatsApp', 'Switched: auto-issue WhatsApp invoices')
-      : tr('تم التبديل: سيسألك الوكيل للموافقة قبل اعتماد كل فاتورة', 'Mode activé : l’agent demandera votre accord avant validation', 'Switched: agent asks for approval before issuing'));
+      ? tr('تم التبديل: تأكيد تلقائي فوري لفواتير واتساب', 'Mode activé : validation automatique des factures WhatsApp', 'Switched: auto-confirm WhatsApp invoices')
+      : tr('تم التبديل: سيسألك الوكيل للموافقة قبل تأكيد كل فاتورة', 'Mode activé : l’agent demandera votre accord avant validation', 'Switched: agent asks for approval before confirming'));
     return;
   }
   try {
@@ -1075,7 +1080,7 @@ export async function setWaAutoIssue(autoIssue) {
     });
     if (r.error) throw r.error;
     window.render();
-    toast(autoIssue ? tr('تم التفعيل: اعتماد تلقائي فوري', 'Validation automatique activée ✓', 'Auto-issue enabled ✓') : tr('تم التفعيل: موافقة التاجر قبل الاعتماد', 'Approbation manuelle activée ✓', 'Manual approval enabled ✓'));
+    toast(autoIssue ? tr('تم التفعيل: تأكيد تلقائي فوري', 'Validation automatique activée ✓', 'Auto-confirm enabled ✓') : tr('تم التفعيل: موافقة التاجر قبل التأكيد', 'Approbation manuelle activée ✓', 'Manual approval enabled ✓'));
   } catch (e) {
     window.render();
     toast(autoIssue ? tr('تم التفعيل محليًا', 'Activé localement', 'Enabled locally') : tr('تم التبديل لموافقة التاجر', 'Passé en approbation manuelle', 'Switched to manual approval'));
@@ -1240,9 +1245,9 @@ function localCatalogSimulate(msg) {
     const latest = S.V[S.V.length - 1];
     return {
       reply: tr(
-        `تفضل فاتورتك رقم **${latest.n}** بإجمالي **${f(latest.t)}** (${latest.draft ? 'مسودة بانتظار الموافقة' : 'معتمدة ✓'}).`,
+        `تفضل فاتورتك رقم **${latest.n}** بإجمالي **${f(latest.t)}** (${latest.draft ? 'مسودة بانتظار الموافقة' : 'مؤكدة ✓'}).`,
         `Voici votre facture **${latest.n}** d’un total de **${f(latest.t)}** (${latest.draft ? 'brouillon' : 'validée ✓'}).`,
-        `Here is your invoice **${latest.n}** totaling **${f(latest.t)}** (${latest.draft ? 'draft' : 'issued ✓'}).`
+        `Here is your invoice **${latest.n}** totaling **${f(latest.t)}** (${latest.draft ? 'draft' : 'confirmed ✓'}).`
       ),
       invoice: null,
       matched: [],
@@ -1276,9 +1281,9 @@ function localCatalogSimulate(msg) {
     if (S.DEMO) S.V.push(inv);
     return {
       reply: tr(
-        `مرحبًا بك في **${S.BIZ}**!\nتم استلام طلبك بالأسعار المعتمدة:\n${lines}\n**الإجمالي:** ${f(total)}\n🧾 رقم الفاتورة: **${nextNum}** ${inv.draft ? '(مسودة بانتظار موافقة التاجر)' : '(معتمدة تلقائيًا ✓)'}`,
+        `مرحبًا بك في **${S.BIZ}**!\nتم استلام طلبك بالأسعار الحالية:\n${lines}\n**الإجمالي:** ${f(total)}\n🧾 رقم الفاتورة: **${nextNum}** ${inv.draft ? '(مسودة بانتظار موافقة التاجر)' : '(مؤكدة تلقائيًا ✓)'}`,
         `Bienvenue chez **${S.BIZ}** !\nVotre commande a bien été enregistrée :\n${lines}\n**Total :** ${f(total)}\n🧾 Facture : **${nextNum}** ${inv.draft ? '(brouillon en attente)' : '(validée ✓)'}`,
-        `Welcome to **${S.BIZ}**!\nOrder received with our official prices:\n${lines}\n**Total:** ${f(total)}\n🧾 Invoice: **${nextNum}** ${inv.draft ? '(draft awaiting approval)' : '(auto-issued ✓)'}`
+        `Welcome to **${S.BIZ}**!\nOrder received with our official prices:\n${lines}\n**Total:** ${f(total)}\n🧾 Invoice: **${nextNum}** ${inv.draft ? '(draft awaiting approval)' : '(auto-confirmed ✓)'}`
       ),
       invoice: inv,
       matched,
@@ -1293,7 +1298,7 @@ function localCatalogSimulate(msg) {
       : tr('لم تُضف منتجات بعد في قسم المنتجات.', 'Aucun produit ajouté pour le moment.', 'No products added yet.');
     return {
       reply: tr(
-        `أهلًا بك في **${S.BIZ}**!\nخدماتنا وأسعارنا الحقيقية المعتمدة:\n${cat}\nأرسل «أريد طلب ...» وسأجهّز فاتورتك فورًا.`,
+        `أهلًا بك في **${S.BIZ}**!\nمنتجاتنا وأسعارنا الحالية:\n${cat}\nأرسل «أريد طلب ...» وسأجهّز فاتورتك فورًا.`,
         `Bienvenue chez **${S.BIZ}** !\nNos produits et tarifs officiels :\n${cat}\nÉcrivez « Je veux commander ... » pour préparer votre facture.`,
         `Welcome to **${S.BIZ}**!\nOur real catalog & prices:\n${cat}\nReply "I want to order ..." and I’ll prepare your invoice immediately.`
       ),

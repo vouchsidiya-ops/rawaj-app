@@ -1,9 +1,9 @@
-import { S, isPro, run, resetApp, brand, getOwnerName, getLoginWhatsApp, getBrandIdentity, getOwnerInitials, avatarBadgeHTML, BRAND_PRESETS } from '../state.js';
+import { S, isPro, isStarter, hasBusinessTier, run, resetApp, brand, getOwnerName, getLoginWhatsApp, getBrandIdentity, getOwnerInitials, avatarBadgeHTML, BRAND_PRESETS } from '../state.js';
 import { isOfflineNow, enqueueOfflineAction, clearOfflineWorkspace } from '../offline.js';
 import { esc, f, L, PAYK, payKeyLabel, open_, fail, ok, sum, toast, SITE_URL, APP_VERSION, getApiBase, apiUrl, pwInput, IMG_OK, compressAvatarFile, svgToPngDataUrl } from '../utils.js';
 import { t, tr, getLang, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
-import { plansComparisonHTML, requirePro, proTag, supportWaLink, SUPPORT_PHONE_DISPLAY, getTrialStatus, getTrialStartIso, TRIAL_DAYS } from '../plans.js';
+import { plansComparisonHTML, requireStarter, requirePro, proTag, bizTag, supportWaLink, SUPPORT_PHONE_DISPLAY, getTrialStatus, getTrialStartIso, TRIAL_DAYS } from '../plans.js';
 
 let PROF_DRAFT = {
   avatar: '',
@@ -34,7 +34,7 @@ function getSubscriptionExpiryLabel() {
     const dt = String(S.BZ._pro_expires_at).slice(0, 10);
     if (dt) return dt;
   }
-  if (isPro()) return tr('مفعّل (بدون تاريخ انتهاء محدد)', 'Actif (sans date limite)', 'Active (no fixed expiry)');
+  if (isPro() || isStarter()) return tr('مفعّل (بدون تاريخ انتهاء محدد)', 'Actif (sans date limite)', 'Active (no fixed expiry)');
   const trial = getTrialStatus();
   const startIso = getTrialStartIso();
   if (trial.active && trial.started && startIso) {
@@ -62,9 +62,11 @@ function ownerProfileSectionHTML() {
     ? tr('إدارة رواج (Admin)', 'Admin Rawaj', 'Rawaj Admin')
     : isPro()
       ? tr('الباقة الاحترافية (Pro ✦)', 'Forfait Pro ✦', 'Pro Plan ✦')
-      : (trial.active && trial.started)
-        ? tr('الأساسية + شهر Pro مجاني', 'Basic + mois Pro gratuit', 'Basic + Free Pro Month')
-        : tr('الباقة الأساسية (مجانية)', 'Forfait Basic (Gratuit)', 'Basic Plan (Free)');
+      : isStarter()
+        ? tr('باقة التاجر (600 أوقية — بدون AI)', 'Forfait Commerçant (600 MRU — sans IA)', 'Merchant Plan (600 MRU — no AI)')
+        : (trial.active && trial.started)
+          ? tr('الأساسية + شهر Pro مجاني', 'Basic + mois Pro gratuit', 'Basic + Free Pro Month')
+          : tr('الباقة الأساسية (مجانية)', 'Forfait Basic (Gratuit)', 'Basic Plan (Free)');
   const expiryLbl = getSubscriptionExpiryLabel();
 
   return `
@@ -114,7 +116,7 @@ function ownerProfileSectionHTML() {
         ` : ''}
         <div class="row">
           <span class="mut">${tr('نوع الحساب', 'Type de compte', 'Account plan')}</span>
-          <strong class="${isPro() ? 'paid' : ''}">${planName}</strong>
+          <strong class="${hasBusinessTier() ? 'paid' : ''}">${planName}</strong>
         </div>
         <div class="row">
           <span class="mut">${tr('انتهاء الاشتراك', 'Fin d’abonnement', 'Subscription expiry')}</span>
@@ -385,7 +387,7 @@ export function siteLinkModal() {
 export function more() {
   const lang = getLang();
   const curTheme = localStorage.getItem('rawaj_theme') === 'dark' ? t('theme_dark') : localStorage.getItem('rawaj_theme') === 'light' ? t('theme_light') : t('theme_auto');
-  const planBadge = S.ADM ? 'Admin' : isPro() ? 'PRO' : 'Basic';
+  const planBadge = S.ADM ? 'Admin' : isPro() ? 'PRO' : isStarter() ? tr('التاجر 600', 'Starter 600', 'Starter 600') : 'Basic';
 
   return `
     ${ownerProfileSectionHTML()}
@@ -413,19 +415,19 @@ export function more() {
     <div class="set-group-title">${t('set_grp_tools')}</div>
     <div class="set-group">
       ${setRow('box', t('nav_products'), 'go(2)')}
-      ${setRow('bolt', t('quick_pos'), 'quickPOS()', isPro() ? '' : proTag(), 'acc')}
+      ${setRow('bolt', t('quick_pos'), 'quickPOS()', hasBusinessTier() ? '' : bizTag(), 'acc')}
       ${setRow('card', t('pay_card'), 'paymentCardModal()')}
       ${setRow('sparkles', t('nav_assistant'), 'go(5)', isPro() ? '' : proTag())}
       ${setRow('whatsapp', t('nav_whatsapp'), 'go(8)', isPro() ? '' : proTag(), 'ok')}
-      ${setRow('chart', t('nav_reports'), 'go(7)', isPro() ? '' : proTag())}
+      ${setRow('chart', t('nav_reports'), 'go(7)', hasBusinessTier() ? '' : bizTag())}
     </div>
 
     <div class="set-group-title">${t('set_grp_account')}</div>
     <div class="set-group">
       ${setRow('store', t('shop_info'), 'bizForm()')}
-      ${setRow('star', t('plans_lbl'), 'plans()', `<span class="${isPro() ? 'pro-pill' : 'mut'}">${planBadge}</span>`, 'acc')}
+      ${setRow('star', t('plans_lbl'), 'plans()', `<span class="${isPro() ? 'pro-pill' : isStarter() ? 'starter-pill' : 'mut'}">${planBadge}</span>`, 'acc')}
       ${setRow('headset', t('contact_support'), "window.open(supportWaLink(),'_blank','noopener')", `<bdi dir="ltr">${SUPPORT_PHONE_DISPLAY}</bdi>`, 'ok')}
-      ${setRow('backup', t('backup_lbl'), 'exportBackup()', isPro() ? '' : proTag())}
+      ${setRow('backup', t('backup_lbl'), 'exportBackup()', hasBusinessTier() ? '' : bizTag())}
       ${setRow('link', t('brand'), 'siteLinkModal()', '<bdi dir="ltr">rawaj-app.onrender.com</bdi>')}
       ${S.ADM ? setRow('shield', t('nav_accounts'), 'go(4)') + setRow('settings', t('admin_panel'), 'settings()') : ''}
       ${!S.DEMO ? setRow('key', t('change_pass'), 'passForm()') : ''}
@@ -439,9 +441,9 @@ export function more() {
 }
 
 export function exportBackup() {
-  if (!requirePro(
+  if (!requireStarter(
     tr('النسخ الاحتياطي الكامل (JSON)', 'Sauvegarde complète (JSON)', 'Full Backup (JSON)'),
-    tr('احفظ نسخة احتياطية كاملة من عملائك وفواتيرك ومصروفاتك على جهازك بضغطة زر في الباقة الاحترافية.', 'Sauvegardez tous vos clients, factures et dépenses en un clic avec Pro.', 'Save a full backup of your clients, invoices, and expenses in one click with Pro.')
+    tr('احفظ نسخة احتياطية كاملة من عملائك وفواتيرك ومصروفاتك على جهازك بضغطة زر في باقة التاجر (600 أوقية) أو Pro.', 'Sauvegardez tous vos clients, factures et dépenses en un clic dès le Forfait Commerçant (600 MRU).', 'Save a full backup of your clients, invoices, and expenses in one click starting from Starter (600 MRU).')
   )) return;
 
   const safeAccounts = Object.fromEntries(
@@ -784,6 +786,12 @@ export async function saveAccountName(e, i) {
   }
 }
 
+function accTier(a) {
+  if (a?.plan === 'pro') return 'pro';
+  if (a?.plan === 'starter' || a?.transfer_accounts?._plan_tier === 'starter') return 'starter';
+  return 'basic';
+}
+
 export function accounts() {
   const q = (S.accSearch || '').trim().toLowerCase();
   const flt = S.accFilter || 'all';
@@ -791,27 +799,30 @@ export function accounts() {
   const enriched = S.A.map((a, i) => ({
     a,
     i,
+    tier: accTier(a),
     trialInfo: calcAccTrial(a),
     isNew: isNewSignup(a),
     phone: a.transfer_accounts?.phone || ''
   }));
 
-  const list = enriched.filter(({ a, trialInfo, isNew, phone }) => {
+  const list = enriched.filter(({ a, tier, trialInfo, isNew, phone }) => {
     const matchQ = !q ||
       String(a.name || '').toLowerCase().includes(q) ||
       String(a.email || '').toLowerCase().includes(q) ||
       String(phone).includes(q);
     if (!matchQ) return false;
-    if (flt === 'pro') return a.plan === 'pro';
-    if (flt === 'trial') return a.plan !== 'pro' && trialInfo.state === 'active';
-    if (flt === 'basic') return a.plan !== 'pro';
+    if (flt === 'pro') return tier === 'pro';
+    if (flt === 'starter') return tier === 'starter';
+    if (flt === 'trial') return tier === 'basic' && trialInfo.state === 'active';
+    if (flt === 'basic') return tier === 'basic';
     if (flt === 'new') return isNew || a.transfer_accounts?._signup_source === 'self';
     if (flt === 'off') return !a.active;
     return true;
   });
 
-  const proCount = enriched.filter(x => x.a.plan === 'pro').length;
-  const trialCount = enriched.filter(x => x.trialInfo.state === 'active').length;
+  const proCount = enriched.filter(x => x.tier === 'pro').length;
+  const starterCount = enriched.filter(x => x.tier === 'starter').length;
+  const trialCount = enriched.filter(x => x.tier === 'basic' && x.trialInfo.state === 'active').length;
   const newCount = enriched.filter(x => x.isNew || x.a.transfer_accounts?._signup_source === 'self').length;
   const totalVol = sum(S.A.map(a => +a.collected || 0));
 
@@ -821,7 +832,7 @@ export function accounts() {
         <div class="tile-3d"><img src="assets/ico-clients.jpg" alt=""></div>
         <div>
           <h2 style="margin:0">${tr('إدارة حسابات العملاء', 'Gestion des comptes', 'Client Accounts')} (${S.A.length})</h2>
-          <div class="mut">${proCount} PRO · ${trialCount} ${tr('عرض مجاني', 'essais', 'trials')} · ${newCount} ${tr('تسجيل جديد', 'nouveaux', 'new')} · ${f(totalVol)}</div>
+          <div class="mut">${proCount} PRO · ${starterCount} ${tr('تاجر (600)', 'Starter', 'Starter')} · ${trialCount} ${tr('عرض مجاني', 'essais', 'trials')} · ${newCount} ${tr('تسجيل جديد', 'nouveaux', 'new')} · ${f(totalVol)}</div>
         </div>
       </div>
       <button class="p" onclick="accForm()">+ ${tr('حساب عميل', 'Nouveau compte', 'New account')}</button>
@@ -831,6 +842,7 @@ export function accounts() {
       <button class="filter-pill ${flt === 'all' ? 'on' : ''}" onclick="S.accFilter='all';render()">${t('filter_all')} (${S.A.length})</button>
       <button class="filter-pill ${flt === 'new' ? 'on' : ''}" onclick="S.accFilter='new';render()">${tr('تسجيل جديد', 'Nouveaux', 'New')} (${newCount})</button>
       <button class="filter-pill ${flt === 'pro' ? 'on' : ''}" onclick="S.accFilter='pro';render()">PRO ✦ (${proCount})</button>
+      <button class="filter-pill ${flt === 'starter' ? 'on' : ''}" onclick="S.accFilter='starter';render()">${tr('التاجر 600', 'Starter 600', 'Starter 600')} (${starterCount})</button>
       <button class="filter-pill ${flt === 'trial' ? 'on' : ''}" onclick="S.accFilter='trial';render()">${tr('عرض مجاني', 'Essai', 'Trial')} (${trialCount})</button>
       <button class="filter-pill ${flt === 'basic' ? 'on' : ''}" onclick="S.accFilter='basic';render()">Basic</button>
       <button class="filter-pill ${flt === 'off' ? 'on' : ''}" onclick="S.accFilter='off';render()">${tr('موقوف', 'Suspendus', 'Suspended')}</button>
@@ -841,19 +853,25 @@ export function accounts() {
       <input type="search" value="${esc(S.accSearch)}" placeholder="${esc(tr('ابحث باسم المحل أو البريد أو رقم الهاتف...', 'Rechercher boutique, email ou téléphone...', 'Search shop, email, or phone...'))}" oninput="S.accSearch=this.value;render()">
     </div>
 
-    ${list.map(({ a, i, trialInfo, isNew, phone }) => {
+    ${list.map(({ a, i, tier, trialInfo, isNew, phone }) => {
       const waInfo = S.WA_ADM[a.workspace_id] || { admin_enabled: true, monthly_used: 0, has_token: false };
       const selfTag = a.transfer_accounts?._signup_source === 'self'
         ? `<span class="tag paid">${tr('سجّل من الموقع 🆕', 'Inscrit web 🆕', 'Web signup 🆕')}</span>`
         : isNew ? `<span class="tag unpaid">${tr('جديد', 'Nouveau', 'New')}</span>` : '';
       const payReq = a.transfer_accounts?._pro_payment_request;
+      const reqIsStarter = payReq?.tier === 'starter';
+      const showPayReq = payReq && ((reqIsStarter && tier === 'basic') || (!reqIsStarter && tier !== 'pro'));
       return `
       <div class="card item">
         <div class="row">
           <div class="row-start" style="gap:6px;flex-wrap:wrap">
             <strong style="font-size:17px">${esc(a.name)}</strong>
-            ${a.plan === 'pro' ? '<span class="pro-pill">PRO ✦</span>' : '<span class="tag draft">Basic</span>'}
-            ${a.plan !== 'pro' ? `<span class="tag ${trialInfo.state === 'active' ? 'paid' : trialInfo.state === 'revoked' || trialInfo.state === 'expired' ? 'overdue' : 'unpaid'}">${esc(trialInfo.label)}</span>` : ''}
+            ${tier === 'pro'
+              ? '<span class="pro-pill">PRO ✦</span>'
+              : tier === 'starter'
+                ? `<span class="starter-pill">${tr('التاجر 600', 'Starter 600', 'Starter 600')}</span>`
+                : '<span class="tag draft">Basic</span>'}
+            ${tier === 'basic' ? `<span class="tag ${trialInfo.state === 'active' ? 'paid' : trialInfo.state === 'revoked' || trialInfo.state === 'expired' ? 'overdue' : 'unpaid'}">${esc(trialInfo.label)}</span>` : ''}
             ${selfTag}
           </div>
           <span class="tag ${a.active ? 'paid' : 'overdue'}">${a.active ? tr('مفعّل', 'Actif', 'Active') : tr('موقوف', 'Suspendu', 'Suspended')}</span>
@@ -862,14 +880,16 @@ export function accounts() {
           <bdi>${esc(a.email)}</bdi>${phone ? ` · <bdi dir="ltr">${esc(phone)}</bdi>` : ''}<br>
           ${t('nav_clients')} ${a.clients} · ${t('nav_invoices')} ${a.invoices} · ${f(+a.collected || 0)} · WA: ${waInfo.admin_enabled ? `${waInfo.monthly_used}/100` : tr('موقوف', 'Off', 'Off')}
         </div>
-        ${payReq && a.plan !== 'pro' ? `
+        ${showPayReq ? `
           <div class="mro-warn" style="margin-top:8px">
-            ${tr('طلب تفعيل Pro', 'Demande Pro', 'Pro request')} (${esc(payReq.method || '')} · ${esc(payReq.amount || '')} · Ref: <bdi dir="ltr">${esc(payReq.ref || '')}</bdi>)
+            ${reqIsStarter ? tr('طلب تفعيل باقة التاجر (600)', 'Demande Starter (600)', 'Starter (600) request') : tr('طلب تفعيل Pro (1,100)', 'Demande Pro (1,100)', 'Pro (1,100) request')} (${esc(payReq.method || '')} · ${esc(payReq.amount || '')} · Ref: <bdi dir="ltr">${esc(payReq.ref || '')}</bdi>)
           </div>
         ` : ''}
         <div class="row-start mt-2" style="flex-wrap:wrap">
-          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? tr('إرجاع للأساسية', 'Passer Basic', 'Set Basic') : tr('✦ تفعيل PRO', '✦ Activer PRO', '✦ Enable PRO')}</button>
-          ${a.plan !== 'pro' ? `
+          ${tier !== 'starter' ? `<button class="sm p" onclick="setPlan(${i},'starter')">${tr('تفعيل التاجر (600)', 'Activer Starter (600)', 'Set Starter (600)')}</button>` : ''}
+          ${tier !== 'pro' ? `<button class="sm acc" onclick="setPlan(${i},'pro')">${tr('✦ تفعيل PRO', '✦ Activer PRO', '✦ Enable PRO')}</button>` : ''}
+          ${tier !== 'basic' ? `<button class="sm" onclick="setPlan(${i},'basic')">${tr('إرجاع للأساسية', 'Passer Basic', 'Set Basic')}</button>` : ''}
+          ${tier === 'basic' ? `
             <button class="sm p" onclick="setAccountTrial(${i},'grant',30)">${tr('شهر مجاني (30 يوماً)', '1 mois gratuit', '1-month free')}</button>
             <button class="sm" onclick="setAccountTrial(${i},'grant',60)">${tr('تمديد شهرين', '+60 jours', '+60 days')}</button>
             ${trialInfo.state !== 'revoked' ? `<button class="sm danger" onclick="setAccountTrial(${i},'revoke')">${tr('إيقاف التجربة', 'Révoquer', 'Revoke')}</button>` : ''}
@@ -885,24 +905,55 @@ export function accounts() {
   `;
 }
 
-export async function setPlan(i) {
+export async function setPlan(i, targetTier = null) {
   const a = S.A[i];
   if (!a) return;
-  const nextPlan = a.plan === 'pro' ? 'basic' : 'pro';
+  const cur = accTier(a);
+  const nextTier = targetTier || (cur === 'pro' ? 'basic' : 'pro');
+  const dbPlan = nextTier === 'pro' ? 'pro' : 'basic';
   try {
     let done = false;
     try {
-      const r = await S.db.rpc('admin_set_plan', { w: a.workspace_id, p: nextPlan });
-      if (!r.error) done = true;
+      const { data: { session } } = await S.db.auth.getSession();
+      if (session?.access_token) {
+        const resp = await fetch(apiUrl('/api/admin/set-plan'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ workspace_id: a.workspace_id, tier: nextTier })
+        });
+        if (resp.ok) done = true;
+      }
     } catch (_) {}
+
     if (!done) {
-      ok(await S.db.from('workspaces').update({ plan: nextPlan }).eq('id', a.workspace_id));
+      let planSaved = false;
+      try {
+        const r = await S.db.rpc('admin_set_plan', { w: a.workspace_id, p: dbPlan });
+        if (!r.error) planSaved = true;
+      } catch (_) {}
+      const nextTa = { ...(a.transfer_accounts || {}) };
+      if (nextTier === 'starter') {
+        nextTa._plan_tier = 'starter';
+        nextTa._trial_revoked = true;
+      } else {
+        delete nextTa._plan_tier;
+        if (nextTier === 'pro') delete nextTa._trial_revoked;
+      }
+      if (!planSaved) {
+        ok(await S.db.from('workspaces').update({ plan: dbPlan, transfer_accounts: nextTa }).eq('id', a.workspace_id));
+      } else {
+        try {
+          await S.db.from('workspaces').update({ transfer_accounts: nextTa }).eq('id', a.workspace_id);
+        } catch (_) {}
+      }
     }
     await loadAcc();
     if (document.getElementById('dlg')?.open) detail(i);
-    toast(nextPlan === 'pro'
-      ? tr(`تم تفعيل باقة PRO لحساب «${a.name}» بنجاح ✦`, `PRO activé pour « ${a.name} » ✦`, `PRO activated for "${a.name}" ✦`)
-      : tr(`تم تحويل «${a.name}» إلى الباقة الأساسية`, `« ${a.name} » passé en Basic`, `"${a.name}" switched to Basic`));
+    toast(nextTier === 'pro'
+      ? tr(`تم تفعيل باقة PRO (1,100) لحساب «${a.name}» بنجاح ✦`, `PRO activé pour « ${a.name} » ✦`, `PRO activated for "${a.name}" ✦`)
+      : nextTier === 'starter'
+        ? tr(`تم تفعيل باقة التاجر (600 أوقية — بدون AI) لحساب «${a.name}» ✓`, `Forfait Commerçant Starter (600) activé pour « ${a.name} » ✓`, `Merchant Starter (600) activated for "${a.name}" ✓`)
+        : tr(`تم تحويل «${a.name}» إلى الباقة الأساسية`, `« ${a.name} » passé en Basic`, `"${a.name}" switched to Basic`));
   } catch (e) {
     fail(e);
   }
@@ -934,9 +985,15 @@ export async function toggle(i) {
 export async function detail(i) {
   const a = S.A[i];
   if (!a) return;
+  const tier = accTier(a);
   const trialInfo = calcAccTrial(a);
   const waInfo = S.WA_ADM[a.workspace_id] || { admin_enabled: true, monthly_used: 0 };
   const phone = a.transfer_accounts?.phone || '';
+  const tierDisplay = tier === 'pro'
+    ? 'PRO ✦ (1,100)'
+    : tier === 'starter'
+      ? tr('باقة التاجر (600 — بدون AI)', 'Starter (600 — sans IA)', 'Starter (600 — no AI)')
+      : `Basic (${esc(trialInfo.label)})`;
   try {
     let d = { clients: [], invoices: [], services: [], payments: [] };
     try {
@@ -947,14 +1004,16 @@ export async function detail(i) {
       <h2>${tr('إدارة حساب', 'Compte', 'Account')}: ${esc(a.name)}</h2>
       <div class="mut" style="margin-bottom:10px">
         <bdi>${esc(a.email)}</bdi>${phone ? ` · <bdi dir="ltr">${esc(phone)}</bdi>` : ''}<br>
-        ${tr('الباقة', 'Forfait', 'Plan')}: <strong>${a.plan === 'pro' ? 'PRO ✦' : `Basic (${esc(trialInfo.label)})`}</strong> · ${t('status_lbl')}: <strong>${a.active ? tr('مفعّل', 'Actif', 'Active') : tr('موقوف', 'Suspendu', 'Suspended')}</strong>
+        ${tr('الباقة', 'Forfait', 'Plan')}: <strong>${tierDisplay}</strong> · ${t('status_lbl')}: <strong>${a.active ? tr('مفعّل', 'Actif', 'Active') : tr('موقوف', 'Suspendu', 'Suspended')}</strong>
       </div>
 
       <div class="card" style="background:var(--surface-2);padding:12px;margin-bottom:12px">
         <strong style="display:block;margin-bottom:8px">${tr('التحكم السريع بالحساب', 'Actions rapides', 'Quick Controls')}</strong>
         <div class="row-start" style="flex-wrap:wrap;gap:6px">
-          <button class="sm ${a.plan === 'pro' ? '' : 'acc'}" onclick="setPlan(${i})">${a.plan === 'pro' ? tr('تحويل للأساسية', 'Passer Basic', 'Set Basic') : tr('✦ تفعيل باقة PRO', '✦ Activer PRO', '✦ Activate PRO')}</button>
-          ${a.plan !== 'pro' ? `
+          ${tier !== 'starter' ? `<button class="sm p" onclick="setPlan(${i},'starter')">${tr('تفعيل باقة التاجر (600)', 'Activer Starter (600)', 'Activate Starter (600)')}</button>` : ''}
+          ${tier !== 'pro' ? `<button class="sm acc" onclick="setPlan(${i},'pro')">${tr('✦ تفعيل باقة PRO', '✦ Activer PRO', '✦ Activate PRO')}</button>` : ''}
+          ${tier !== 'basic' ? `<button class="sm" onclick="setPlan(${i},'basic')">${tr('تحويل للأساسية', 'Passer Basic', 'Set Basic')}</button>` : ''}
+          ${tier === 'basic' ? `
             <button class="sm p" onclick="setAccountTrial(${i},'grant',30)">${tr('تفعيل شهر مجاني (30 يوماً)', '1 mois gratuit', '1-month free')}</button>
             <button class="sm" onclick="setAccountTrial(${i},'grant',60)">${tr('تمديد شهرين', '+60 jours', '+60 days')}</button>
             <button class="sm danger" onclick="setAccountTrial(${i},'revoke')">${tr('إيقاف التجربة', 'Révoquer', 'Revoke')}</button>

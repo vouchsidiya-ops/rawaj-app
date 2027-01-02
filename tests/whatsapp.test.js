@@ -11,7 +11,7 @@ import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext, genera
 import { extractInventoryResponse, compactInventoryContext, sanitizeInventoryMessages, generateInventoryReply } from '../lib/inventory-ai.js';
 import { compressImageBuffer, compressBase64Image } from '../lib/image-compress.js';
 import { normalizeMrPhoneStrict, verifyBankilyReceipt, mergeCatalogWithStock, checkStockAvailability } from '../lib/bankily-verify.js';
-import { createApp, getPlanQuotaLimit, TRIAL_DAYS, TRIAL_MS, evaluateTrial, MONTHLY_WA_LIMIT } from '../server.js';
+import { createApp, getPlanQuotaLimit, TRIAL_DAYS, TRIAL_MS, evaluateTrial, isStarterWorkspace, STARTER_NO_AI_MSG, MONTHLY_WA_LIMIT } from '../server.js';
 import {
   saveOfflineSnapshot,
   loadOfflineSnapshot,
@@ -305,7 +305,8 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v51');
+    assert.equal(hj.version, 'v52');
+    assert.equal(hj.starter_plan_supported, true);
     assert.equal(hj.offline_pwa_supported, true);
     assert.equal(hj.bankily_verify_supported, true);
     assert.equal(hj.invoice_truth_check_supported, true);
@@ -2389,6 +2390,182 @@ test('v51 Pre-Launch Hardening & UX Guard: strict CORS, security headers, rate l
   } finally {
     process.env.META_APP_SECRET = prevSecret;
     process.env.WHATSAPP_ENCRYPTION_KEY = prevEnc;
+    if (prevAiKey === undefined) delete process.env.AI_API_KEY;
+    else process.env.AI_API_KEY = prevAiKey;
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
+
+test('v52 Starter Tier (600 MRU / 6,000 MRU, No AI) + Admin Set-Plan + Simplified Arabic Terms + Dark Mode Badge Guard', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const prevAiKey = process.env.AI_API_KEY;
+  process.env.AI_API_KEY = 'AIzaSyTestKeyForRawajV52StarterTierTests0';
+
+  // 1. Unit assertions on evaluateTrial & isStarterWorkspace
+  const starterWs = { id: 'ws-v52-starter', name: 'متجر العيون', plan: 'basic', active: true, transfer_accounts: { _plan_tier: 'starter' } };
+  const proWs = { id: 'ws-v52-pro', name: 'متجر النور', plan: 'pro', active: true, transfer_accounts: {} };
+  const basicWs = { id: 'ws-v52-basic', name: 'متجر جديد', plan: 'basic', active: true, transfer_accounts: {} };
+
+  assert.equal(isStarterWorkspace(starterWs, false), true);
+  assert.equal(isStarterWorkspace(proWs, false), false);
+  assert.equal(isStarterWorkspace(starterWs, true), false, 'Admin overrides Starter AI block');
+
+  const stEval = evaluateTrial(starterWs, false);
+  assert.equal(stEval.isStarter, true);
+  assert.equal(stEval.expired, true);
+  assert.equal(stEval.active, false);
+
+  const basicEval = evaluateTrial(basicWs, false);
+  assert.equal(basicEval.isStarter, false);
+  assert.equal(basicEval.active, true);
+
+  // 2. End-to-end API assertions: Starter gets 403 with STARTER_NO_AI_MSG on all AI & WhatsApp routes; /api/billing/submit saves tier; /api/admin/set-plan toggles 3 tiers cleanly
+  const wsStore = new Map([
+    [starterWs.id, { ...starterWs, transfer_accounts: { ...starterWs.transfer_accounts } }],
+    [proWs.id, { ...proWs, transfer_accounts: {} }]
+  ]);
+  let mockIsAdmin = false;
+
+  const mockSb = {
+    from(table) {
+      let targetId = '';
+      const q = {
+        select() { return q; },
+        eq(col, val) { if (col === 'id' || col === 'workspace_id') targetId = val; return q; },
+        gte() { return q; },
+        order() { return q; },
+        limit() { return q; },
+        async maybeSingle() {
+          if (table === 'workspaces') return { data: wsStore.get(targetId) || null, error: null };
+          return { data: null, error: null };
+        },
+        async single() {
+          if (table === 'workspaces') return { data: wsStore.get(targetId) || null, error: null };
+          return { data: null, error: null };
+        },
+        update(patch) {
+          return {
+            eq: async (_c, id) => {
+              if (table === 'workspaces') {
+                const cur = wsStore.get(id);
+                if (cur) Object.assign(cur, patch);
+              }
+              return { data: null, error: null };
+            }
+          };
+        },
+        then(resolve) { return resolve({ data: [], count: 0, error: null }); }
+      };
+      return q;
+    }
+  };
+
+  const app = createApp({
+    serviceSupabaseFactory: () => mockSb,
+    authOverride: async () => ({ user: { id: 'u-v52' }, isAdmin: mockIsAdmin, userSb: mockSb }),
+    invoiceAiCaller: async () => JSON.stringify({ text: 'رد تجريبي ✓', actions: [] }),
+    inventoryAiCaller: async () => JSON.stringify({ text: 'رد المخزون ✓', actions: [] })
+  });
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+
+  try {
+    // 2a. Starter account is blocked with 403 + STARTER_NO_AI_MSG on all AI & WhatsApp routes
+    const blockedCalls = [
+      ['/api/invoice-agent', { workspace_id: starterWs.id, messages: [{ role: 'user', content: 'مرحبا' }], context: {} }],
+      ['/api/inventory-agent', { workspace_id: starterWs.id, message: 'كم منتج عندي؟', context: {} }],
+      ['/api/whatsapp/qr/start', { workspace_id: starterWs.id }],
+      ['/api/whatsapp/train', { workspace_id: starterWs.id, message: 'سعر الشاحن 800' }],
+      ['/api/whatsapp/send-invoice', { workspace_id: starterWs.id, invoice_number: 'RW-101', total: 500 }]
+    ];
+    for (const [ep, body] of blockedCalls) {
+      const r = await fetch(`${base}${ep}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const j = await r.json();
+      assert.equal(r.status, 403, `${ep} must reject Starter tier with 403`);
+      assert.equal(j.error, STARTER_NO_AI_MSG, `${ep} must return exact Starter no-AI upgrade message`);
+    }
+
+    // 2b. Pro account succeeds on AI route
+    const proAi = await fetch(`${base}/api/invoice-agent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: proWs.id, messages: [{ role: 'user', content: 'مرحبا' }], context: {} })
+    });
+    assert.equal(proAi.status, 200);
+
+    // 2c. /api/billing/submit persists tier='starter' cleanly
+    const billRes = await fetch(`${base}/api/billing/submit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: starterWs.id,
+        tier: 'starter',
+        cycle: 'annual',
+        method: 'Bankily',
+        ref: 'BK-6000-TEST',
+        phone: '46123456',
+        amount: '6,000 أوقية (سنوي — شهران مجاناً)'
+      })
+    });
+    assert.equal(billRes.status, 200);
+    const billJson = await billRes.json();
+    assert.equal(billJson.tier, 'starter');
+    assert.equal(wsStore.get(starterWs.id).transfer_accounts._pro_payment_request.tier, 'starter');
+
+    // 2d. /api/admin/set-plan blocks non-admin with 403, then allows Admin to switch starter -> pro -> basic -> starter
+    mockIsAdmin = false;
+    const nonAdm = await fetch(`${base}/api/admin/set-plan`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: starterWs.id, tier: 'pro' })
+    });
+    assert.equal(nonAdm.status, 403);
+
+    mockIsAdmin = true;
+    const toPro = await fetch(`${base}/api/admin/set-plan`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: starterWs.id, tier: 'pro' })
+    });
+    assert.equal(toPro.status, 200);
+    assert.equal(wsStore.get(starterWs.id).plan, 'pro');
+    assert.equal(wsStore.get(starterWs.id).transfer_accounts._plan_tier, undefined);
+
+    const toStarter = await fetch(`${base}/api/admin/set-plan`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: starterWs.id, tier: 'starter' })
+    });
+    assert.equal(toStarter.status, 200);
+    assert.equal(wsStore.get(starterWs.id).plan, 'basic', 'Starter stores safely under plan=basic without DB constraint break');
+    assert.equal(wsStore.get(starterWs.id).transfer_accounts._plan_tier, 'starter');
+    assert.equal(wsStore.get(starterWs.id).transfer_accounts._trial_revoked, true);
+
+    // 3. Static regression checks for v52 simplified Arabic merchant terms, 3-tier UI, and Dark Mode badge contrast
+    const i18nSrc = await fs.readFile(path.resolve('js/i18n.js'), 'utf8');
+    assert.ok(i18nSrc.includes("btn_collect: 'تسجيل دفع'"), 'i18n.js must replace تحصيل with تسجيل دفع');
+    assert.ok(i18nSrc.includes("filter_pending: 'دين'"), 'i18n.js must replace معلقة filter with دين');
+    assert.ok(i18nSrc.includes("status_unpaid: 'دين'"), 'i18n.js must replace معلقة status with دين');
+    assert.ok(i18nSrc.includes("btn_issue: 'تأكيد'"), 'i18n.js must replace اعتماد with تأكيد');
+    assert.ok(i18nSrc.includes("pay_state_paid: 'مدفوعة'"), 'New invoice status button must say مدفوعة');
+    assert.ok(i18nSrc.includes("pay_state_partial: 'دفع جزئي'"), 'New invoice status button must say دفع جزئي');
+    assert.ok(i18nSrc.includes("pay_state_unpaid: 'دين'"), 'New invoice status button must say دين');
+
+    const plansSrc = await fs.readFile(path.resolve('js/plans.js'), 'utf8');
+    assert.ok(plansSrc.includes('باقة التاجر'), 'plans.js must include باقة التاجر');
+    assert.ok(plansSrc.includes('600 أوقية / شهر'), 'plans.js must include 600 MRU monthly price');
+    assert.ok(plansSrc.includes('6,000 أوقية / سنة'), 'plans.js must include 6,000 MRU annual price');
+    assert.ok(plansSrc.includes('export function requireStarter'), 'plans.js must export requireStarter');
+
+    const cssSrc = await fs.readFile(path.resolve('css/styles.css'), 'utf8');
+    assert.ok(cssSrc.includes(':root[data-theme="dark"] .tag.unpaid'), 'styles.css must fix Dark Mode contrast for .tag.unpaid');
+    assert.ok(cssSrc.includes('.starter-pill'), 'styles.css must style .starter-pill');
+  } finally {
     if (prevAiKey === undefined) delete process.env.AI_API_KEY;
     else process.env.AI_API_KEY = prevAiKey;
     await new Promise(resolve => srv.close(resolve));

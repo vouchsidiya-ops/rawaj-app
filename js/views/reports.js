@@ -1,8 +1,8 @@
-import { S, isPro, clientName, paid, rem, run } from '../state.js';
+import { S, isPro, hasBusinessTier, clientName, paid, rem, run } from '../state.js';
 import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, M, day, sum, open_, ok, head } from '../utils.js';
 import { t, tr, payMethodLabel } from '../i18n.js';
-import { requirePro, getTrialStatus, consumeProTrial } from '../plans.js';
+import { requireStarter, getTrialStatus, consumeProTrial } from '../plans.js';
 import { dailyCashboxCardHTML, lateList } from './dashboard.js';
 
 function expCats() {
@@ -30,9 +30,9 @@ export function reports() {
   const margin = inc > 0 ? Math.round((net / inc) * 100) : 0;
   const avgInv = live.length ? Math.round(sum(live.map(v => v.t)) / live.length) : 0;
   const trSt = getTrialStatus();
-  const trialActive = !isPro() && trSt.active && trSt.started;
+  const trialActive = !hasBusinessTier() && trSt.active && trSt.started;
 
-  if (!isPro() && !trialActive) {
+  if (!hasBusinessTier() && !trialActive) {
     const canTryNow = trSt.active && !trSt.started;
     return `
       ${dailyCashboxCardHTML(false)}
@@ -44,13 +44,13 @@ export function reports() {
       </div>
 
       <div class="card mt-2" style="text-align:center;padding:22px 16px">
-        <h3>${t('reports_title')} PRO</h3>
-        <p class="mut" style="margin:8px 0 14px">${tr('اعرف صافي ربحك الحقيقي، تتبع المصروفات، وصدّر تقاريرك إلى Excel في الباقة الاحترافية.', 'Suivez votre bénéfice net, vos dépenses et exportez vers Excel avec le plan Pro.', 'Track your real net profit, expenses, and export reports to Excel with Pro.')}</p>
+        <h3>${t('reports_title')}</h3>
+        <p class="mut" style="margin:8px 0 14px">${tr('اعرف صافي ربحك الحقيقي، تتبع المصروفات، وصدّر تقاريرك إلى Excel في باقة التاجر (600 أوقية) أو Pro.', 'Suivez votre bénéfice net, vos dépenses et exportez vers Excel avec le Forfait Commerçant (600 MRU) ou Pro.', 'Track your real net profit, expenses, and export reports to Excel with Merchant Plan (600 MRU) or Pro.')}</p>
         ${canTryNow
           ? `<button type="button" class="acc" style="width:100%;margin-bottom:8px" onclick="startFreeTrialAndRender()">${t('trial_banner_cta')}</button>`
           : ''
         }
-        <button type="button" class="${canTryNow ? 'sm' : 'acc'}" onclick="showUpgrade('${esc(t('reports_title'))}','${esc(tr('افتح حساب صافي الربح، تتبع المصروفات، تحليل طرق الدفع، وتصدير Excel في الباقة الاحترافية.', 'Débloquez le bénéfice net, les dépenses, l’analyse des paiements et l’export Excel avec Pro.', 'Unlock net profit, expense tracking, payment analytics, and Excel export with Pro.'))}')">PRO ✦</button>
+        <button type="button" class="${canTryNow ? 'sm' : 'acc'}" onclick="showUpgrade('${esc(t('reports_title'))}','${esc(tr('افتح حساب صافي الربح، تتبع المصروفات، تحليل طرق الدفع، وتصدير Excel ابتداءً من باقة التاجر (600 أوقية/شهر).', 'Débloquez le bénéfice net, les dépenses et l’export Excel dès le Forfait Commerçant (600 MRU/mois).', 'Unlock net profit, expenses, and Excel export starting from Merchant Plan (600 MRU/mo).'))}',null,'starter')">${tr('افتح التقارير (من 600 أوقية)', 'Débloquer (dès 600 MRU)', 'Unlock (from 600 MRU)')}</button>
       </div>
 
       ${lateList()}
@@ -190,9 +190,9 @@ export function reports() {
 }
 
 export function expForm() {
-  if (!requirePro(
+  if (!requireStarter(
     tr('تتبع المصروفات وحساب الربح الصافي', 'Suivi des dépenses et bénéfice net', 'Expense tracking & net profit'),
-    tr('سجّل كل مصروفات محلك واعرف ربحك الحقيقي لحظة بلحظة في الباقة الاحترافية.', 'Enregistrez vos dépenses et suivez votre bénéfice réel avec Pro.', 'Record shop expenses and track real profit with Pro.')
+    tr('سجّل كل مصروفات محلك واعرف ربحك الحقيقي لحظة بلحظة في باقة التاجر (600 أوقية) أو Pro.', 'Enregistrez vos dépenses et suivez votre bénéfice réel dès le Forfait Commerçant (600 MRU).', 'Record shop expenses and track real profit starting from Merchant Plan (600 MRU).')
   )) return;
   open_(`
     <h2>${tr('مصروف جديد', 'Nouvelle dépense', 'New expense')}</h2>
@@ -258,9 +258,9 @@ function downloadCSV(filename, rows) {
 }
 
 export function csvInvoices() {
-  if (!requirePro(
+  if (!requireStarter(
     tr('تصدير الفواتير إلى Excel', 'Exporter les factures (Excel)', 'Export invoices to Excel'),
-    tr('صدّر كل فواتيرك بضغطة زر إلى Excel في الباقة الاحترافية.', 'Exportez toutes vos factures en un clic avec Pro.', 'Export all your invoices to Excel in one click with Pro.')
+    tr('صدّر كل فواتيرك بضغطة زر إلى Excel في باقة التاجر (600 أوقية) أو Pro.', 'Exportez toutes vos factures dès le Forfait Commerçant (600 MRU).', 'Export all your invoices to Excel starting from Merchant Plan (600 MRU).')
   )) return;
   const rows = [
     [tr('رقم الفاتورة', 'N° Facture', 'Invoice #'), t('client_name_lbl'), t('total_lbl'), t('paid_lbl'), t('remaining_lbl'), t('due_lbl')],
@@ -270,9 +270,9 @@ export function csvInvoices() {
 }
 
 export function csvExpenses() {
-  if (!requirePro(
+  if (!requireStarter(
     tr('تصدير المصروفات إلى Excel', 'Exporter les dépenses (Excel)', 'Export expenses to Excel'),
-    tr('صدّر سجل مصروفاتك كاملًا إلى Excel في الباقة الاحترافية.', 'Exportez toutes vos dépenses vers Excel avec Pro.', 'Export your full expense log to Excel with Pro.')
+    tr('صدّر سجل مصروفاتك كاملًا إلى Excel في باقة التاجر (600 أوقية) أو Pro.', 'Exportez toutes vos dépenses vers Excel dès le Forfait Commerçant (600 MRU).', 'Export your full expense log starting from Merchant Plan (600 MRU).')
   )) return;
   const rows = [
     [tr('التاريخ', 'Date', 'Date'), tr('الوصف', 'Description', 'Description'), tr('المبلغ', 'Montant', 'Amount')],

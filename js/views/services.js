@@ -1,7 +1,7 @@
 import { S, isPro, clientName, pst, run, persistInventoryMeta } from '../state.js';
 import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, PS, CY, psLabel, cyLabel, day, open_, ok, opts, kv, toast, apiUrl, getApiBase, formatChatHTML } from '../utils.js';
-import { LIMITS, canAddService, showUpgrade, hasProTrial, consumeProTrial } from '../plans.js';
+import { LIMITS, canAddService, showUpgrade, hasProTrial, consumeProTrial, getTrialStatus } from '../plans.js';
 import { t, tr } from '../i18n.js';
 
 function getInvAiChips() {
@@ -542,9 +542,16 @@ function localInventoryAiFallback(msg, hasPhoto) {
 async function executeInvAi(userContent, photoDataUrl, imageMime, isRetry = false) {
   if (S.INV_AI.wait) return;
   if (!isPro() && !hasProTrial()) {
+    const trSt = getTrialStatus();
     return showUpgrade(
-      tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
-      tr('انتهت مدة التجربة المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!')
+      trSt.isStarter
+        ? tr('وكيل المنتجات بالذكاء الاصطناعي (Pro)', 'Agent Produits IA (Pro)', 'Product Vision AI (Pro)')
+        : tr('انتهى الشهر المجاني', 'Mois gratuit terminé', 'Free month ended'),
+      trSt.isStarter
+        ? tr('باقة التاجر (600 أوقية) تشمل منتجات ومخزون بلا حدود ✓. تحليل الصور بالذكاء الاصطناعي متاح حصريًا في باقة Pro (1,100 أوقية).', 'Le Forfait Commerçant (600 MRU) inclut des produits illimités ✓. L’analyse photo IA est réservée à Pro (1,100 MRU).', 'Merchant Plan (600 MRU) includes unlimited products ✓. Photo AI analysis is exclusive to Pro (1,100 MRU).')
+        : tr('انتهت مدة التجربة المجانية تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة!', 'Essai gratuit terminé sans frais. Passez à Pro pour continuer !', 'Free trial ended with zero charges. Upgrade to Pro to continue!'),
+      null,
+      'pro'
     );
   }
 
@@ -709,7 +716,9 @@ export async function runInvAiAction(msgIdx, actIdx) {
     if (!canAddService()) {
       return showUpgrade(
         tr(`وصلت للحد الأقصى (${LIMITS.services} منتجات)`, `Limite atteinte (${LIMITS.services} produits)`, `Limit reached (${LIMITS.services} products)`),
-        tr('ارتقِ للاحترافية لإضافة منتجات ومخزون بلا حدود.', 'Passez à Pro pour des produits et un stock illimités.', 'Upgrade to Pro for unlimited products and stock.')
+        tr('اشترك في باقة التاجر (600 أوقية/شهر) أو Pro لإضافة منتجات ومخزون بلا حدود.', 'Passez à Starter (600 MRU) ou Pro pour des produits illimités.', 'Upgrade to Starter (600 MRU) or Pro for unlimited products.'),
+        null,
+        'starter'
       );
     }
     const row = { workspace_id: S.WS, name: a.name, default_price: +a.price || 0, category: a.cat || tr('منتجات', 'Produits', 'Products') };
@@ -1035,7 +1044,9 @@ export function itemForm(i) {
   if (isNew && !canAddService()) {
     return showUpgrade(
       tr(`وصلت للحد الأقصى للمنتجات (${LIMITS.services} منتج)`, `Limite de produits atteinte (${LIMITS.services})`, `Product limit reached (${LIMITS.services})`),
-      tr(`الباقة الأساسية تسمح بحفظ ${LIMITS.services} منتج. ارتقِ إلى الباقة الاحترافية لمخزون غير محدود مع الكاشير ووكيل المنتجات الذكي!`, `Le forfait Basic inclut ${LIMITS.services} produits. Passez à Pro pour un stock illimité !`, `Basic plan allows ${LIMITS.services} products. Upgrade to Pro for unlimited stock!`)
+      tr(`الباقة الأساسية تسمح بحفظ ${LIMITS.services} منتج. اشترك في باقة التاجر (600 أوقية/شهر) أو Pro لمخزون غير محدود!`, `Le forfait Basic inclut ${LIMITS.services} produits. Passez à Starter (600 MRU) ou Pro pour un stock illimité !`, `Basic plan allows ${LIMITS.services} products. Upgrade to Starter (600 MRU) or Pro for unlimited stock!`),
+      null,
+      'starter'
     );
   }
   const p = S.P[i] || { name: '', price: '', cost: '', qty: 1, minQty: 3, cat: '', photo: '' };
@@ -1119,7 +1130,9 @@ export function saveItem(e, i) {
   if (i < 0 && !canAddService()) {
     return showUpgrade(
       tr(`وصلت للحد الأقصى (${LIMITS.services} منتجات)`, `Limite atteinte (${LIMITS.services} produits)`, `Limit reached (${LIMITS.services} products)`),
-      tr('ارتقِ للاحترافية لإضافة منتجات ومخزون بلا حدود.', 'Passez à Pro pour des produits illimités.', 'Upgrade to Pro for unlimited products.')
+      tr('اشترك في باقة التاجر (600 أوقية/شهر) أو Pro لإضافة منتجات ومخزون بلا حدود.', 'Passez à Starter (600 MRU) ou Pro pour des produits illimités.', 'Upgrade to Starter (600 MRU) or Pro for unlimited products.'),
+      null,
+      'starter'
     );
   }
   const x = Object.fromEntries(new FormData(e.target));

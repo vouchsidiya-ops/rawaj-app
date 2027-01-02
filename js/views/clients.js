@@ -1,4 +1,4 @@
-import { S, isPro, clientName, clientWa, clientNotes, paid, rem, st, due, payLines, run } from '../state.js';
+import { S, isPro, hasBusinessTier, clientName, clientWa, clientNotes, paid, rem, st, due, payLines, run } from '../state.js';
 import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, wa, open_, ok, sum, day, SITE_URL } from '../utils.js';
 import { t, tr, statusLabel } from '../i18n.js';
@@ -262,7 +262,7 @@ export function statement(i) {
     `${t('paid_lbl')}: ${f(paidAll)}`,
     `${t('remaining_lbl')}: ${f(due(i))}`,
     ...payLines(),
-    ...(!isPro() ? ['', tr(`— أُصدر عبر منصة رواج: ${SITE_URL}`, `— Émis via Rawaj : ${SITE_URL}`, `— Issued via Rawaj: ${SITE_URL}`)] : [])
+    ...(!hasBusinessTier() ? ['', tr(`— أُصدر عبر منصة رواج: ${SITE_URL}`, `— Émis via Rawaj : ${SITE_URL}`, `— Issued via Rawaj: ${SITE_URL}`)] : [])
   ].join('\n');
   const waHref = phone ? wa(phone, text) : `https://wa.me/?text=${encodeURIComponent(text)}`;
 
@@ -279,7 +279,7 @@ export function statement(i) {
             <td><bdi>${f(v.t)}</bdi></td>
             <td style="text-align:end" class="${rem(v) > 0 ? 'overdue' : 'paid'}"><bdi>${f(rem(v))}</bdi></td>
           </tr>
-        `).join('') || `<tr><td colspan="3">${tr('لا توجد فواتير معتمدة', 'Aucune facture validée', 'No issued invoices')}</td></tr>`}
+        `).join('') || `<tr><td colspan="3">${tr('لا توجد فواتير مؤكدة', 'Aucune facture validée', 'No confirmed invoices')}</td></tr>`}
       </tbody>
     </table>
     <div class="card mt-2" style="background:var(--surface-2)">
@@ -316,7 +316,9 @@ export function clientForm(i) {
   if (isNew && !canAddClient()) {
     return showUpgrade(
       tr(`وصلت للحد الأقصى للعملاء (${LIMITS.clients} عميل)`, `Limite atteinte (${LIMITS.clients} clients)`, `Client limit reached (${LIMITS.clients} clients)`),
-      tr(`الباقة الأساسية تسمح بحفظ ${LIMITS.clients} عميل. ارتقِ إلى الباقة الاحترافية لحفظ عدد غير محدود من العملاء!`, `Le plan Basic inclut ${LIMITS.clients} clients. Passez à Pro pour des clients illimités !`, `Basic includes ${LIMITS.clients} clients. Upgrade to Pro for unlimited clients!`)
+      tr(`الباقة الأساسية تسمح بحفظ ${LIMITS.clients} عميل. اشترك في باقة التاجر (600 أوقية/شهر) أو Pro لعملاء بلا حدود!`, `Le plan Basic inclut ${LIMITS.clients} clients. Passez à Starter (600 MRU) ou Pro pour des clients illimités !`, `Basic includes ${LIMITS.clients} clients. Upgrade to Starter (600 MRU) or Pro for unlimited clients!`),
+      null,
+      'starter'
     );
   }
   const c = S.C[i] || ['', '', '', ''];
@@ -416,7 +418,7 @@ export function doDelClient(i) {
       const msg = String(delRes.error.message || '');
       if (/foreign key|23503|violates|policy/i.test(msg)) {
         throw new Error(tr(
-          'تعذر حذف العميل لأن لديه فواتير معتمدة محمية في قاعدة البيانات.',
+          'تعذر حذف العميل لأن لديه فواتير مؤكدة محمية في قاعدة البيانات.',
           'Impossible de supprimer ce client car il a des factures protégées dans la base de données.',
           'Cannot delete this client because they have protected invoices in the database.'
         ));
@@ -438,7 +440,9 @@ export function saveClient(e, i) {
   if (i < 0 && !canAddClient()) {
     return showUpgrade(
       tr(`وصلت للحد الأقصى (${LIMITS.clients} عميل)`, `Limite atteinte (${LIMITS.clients} clients)`, `Limit reached (${LIMITS.clients} clients)`),
-      tr('ارتقِ للاحترافية لإضافة عملاء بلا حدود.', 'Passez à Pro pour ajouter des clients illimités.', 'Upgrade to Pro for unlimited clients.')
+      tr('اشترك في باقة التاجر (600 أوقية/شهر) أو Pro لإضافة عملاء بلا حدود.', 'Passez à Starter (600 MRU) ou Pro pour ajouter des clients illimités.', 'Upgrade to Starter (600 MRU) or Pro for unlimited clients.'),
+      null,
+      'starter'
     );
   }
   const x = Object.fromEntries(new FormData(e.target));

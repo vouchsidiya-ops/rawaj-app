@@ -2,14 +2,14 @@ import { S, isPro, run, get, rem, paid, st, pn, clientName, clientWa, due as cli
 import { isOfflineNow } from '../offline.js';
 import { esc, f, M, day, wa, open_, ok, fail, toast, sum, apiUrl, formatChatHTML } from '../utils.js';
 import { t, tr, statusLabel, payMethodLabel } from '../i18n.js';
-import { LIMITS, proTrialLeft, proTrialLabel, hasProTrial, consumeProTrial } from '../plans.js';
+import { LIMITS, proTrialLeft, proTrialLabel, hasProTrial, consumeProTrial, getTrialStatus } from '../plans.js';
 
 function getChips() {
   return [
     tr('رتّب لي الفواتير حسب الأولوية والديون', 'Trie mes factures par priorité et dettes', 'Sort my invoices by priority and debt'),
     tr('ما هي الفواتير المتأخرة الآن؟', 'Quelles factures sont en retard ?', 'Which invoices are overdue right now?'),
     tr('من أكثر عميل عليه مبالغ متبقية؟', 'Quel client a le plus gros solde dû ?', 'Which client owes the most?'),
-    tr('لخّص لي وضع الفواتير والتحصيل', 'Résume mes factures et encaissements', 'Summarize my invoices and collections')
+    tr('لخّص لي وضع الفواتير والدفعات', 'Résume mes factures et encaissements', 'Summarize my invoices and collections')
   ];
 }
 
@@ -119,8 +119,8 @@ function localAnswer(q) {
   if (/مسود|brouillon|draft/i.test(text)) {
     return {
       text: drafts.length
-        ? `${tr(`المسودات غير المعتمدة (${drafts.length})`, `Brouillons non validés (${drafts.length})`, `Unissued drafts (${drafts.length})`)}:\n${drafts.map(v => `• **${v.n}** — ${clientName(v.c)} — ${f(v.t)}`).join('\n')}`
-        : tr('لا توجد مسودات معلّقة حاليًا.', 'Aucun brouillon en attente.', 'No pending drafts right now.'),
+        ? `${tr(`المسودات غير المؤكدة (${drafts.length})`, `Brouillons non validés (${drafts.length})`, `Unconfirmed drafts (${drafts.length})`)}:\n${drafts.map(v => `• **${v.n}** — ${clientName(v.c)} — ${f(v.t)}`).join('\n')}`
+        : tr('لا توجد مسودات غير مؤكدة حاليًا.', 'Aucun brouillon en attente.', 'No pending drafts right now.'),
       actions: drafts.length
         ? [{ type: 'filter', status: 'draft' }, ...drafts.slice(0, 2).map(v => ({ type: 'issue_draft', invoice: v.n }))]
         : []
@@ -139,12 +139,12 @@ function localAnswer(q) {
   }
 
   // 6. Organize / sort / priorities
-  if (/رتب|رتّب|نظم|نظّم|أولوي|تحصيل|تنظيم|trie|priorit|sort|organi/i.test(text)) {
+  if (/رتب|رتّب|نظم|نظّم|أولوي|تحصيل|تخليص|تنظيم|trie|priorit|sort|organi/i.test(text)) {
     const sorted = open.slice().sort((a, b) => (a.due < b.due ? -1 : 1)).slice(0, 5);
     return {
       text: sorted.length
         ? tr(
-            `رتّبت لك أولويات التحصيل (الأقرب والأكثر تأخرًا أولًا):\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nاضغط «رتّب الآن» أدناه لتطبيق الترتيب مباشرة في شاشة الفواتير.`,
+            `رتّبت لك أولويات التخليص (الأقرب والأكثر تأخرًا أولًا):\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nاضغط «رتّب الآن» أدناه لتطبيق الترتيب مباشرة في شاشة الفواتير.`,
             `Priorités de recouvrement triées (les plus urgentes d’abord) :\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nCliquez sur « Trier » ci-dessous pour appliquer ce tri.`,
             `Collection priorities sorted (most urgent first):\n${sorted.map((v, i) => `${i + 1}. ${line(v).slice(2)}`).join('\n')}\n\nClick "Sort now" below to apply in Invoices.`
           )
@@ -158,7 +158,7 @@ function localAnswer(q) {
   // 7. General summary
   return {
     text: tr(
-      `ملخص فواتير **${S.BIZ}**:\n• إجمالي الفواتير: **${S.V.length}** (${drafts.length} مسودة)\n• إجمالي المحصّل: **${f(totalCollected)}**\n• المتبقي غير المسدد: **${f(totalDue)}** (${open.length} فواتير)\n• المتأخرة: **${overdue.length}**`,
+      `ملخص فواتير **${S.BIZ}**:\n• إجمالي الفواتير: **${S.V.length}** (${drafts.length} مسودة)\n• إجمالي المدفوع: **${f(totalCollected)}**\n• المتبقي (دين): **${f(totalDue)}** (${open.length} فواتير)\n• المتأخرة: **${overdue.length}**`,
       `Résumé des factures — **${S.BIZ}** :\n• Total factures : **${S.V.length}** (${drafts.length} brouillons)\n• Total encaissé : **${f(totalCollected)}**\n• Reste à encaisser : **${f(totalDue)}** (${open.length} factures)\n• En retard : **${overdue.length}**`,
       `Invoice summary — **${S.BIZ}**:\n• Total invoices: **${S.V.length}** (${drafts.length} drafts)\n• Total collected: **${f(totalCollected)}**\n• Remaining unpaid: **${f(totalDue)}** (${open.length} invoices)\n• Overdue: **${overdue.length}**`
     ),
@@ -210,9 +210,9 @@ function actionLabel(a) {
       return `🧾 ${tr('إنشاء فاتورة لـ', 'Créer une facture pour', 'Create invoice for')} <b>${esc(a.client)}</b> — ${f(tot)}`;
     }
     case 'record_payment':
-      return `💵 ${tr('تسجيل دفعة', 'Enregistrer un paiement', 'Record payment')} ${f(a.amount)} — <b>${esc(a.invoice)}</b> (${esc(payMethodLabel(a.method))})`;
+      return `💵 ${tr('تسجيل دفع', 'Enregistrer un paiement', 'Record payment')} ${f(a.amount)} — <b>${esc(a.invoice)}</b> (${esc(payMethodLabel(a.method))})`;
     case 'issue_draft':
-      return `✅ ${tr('اعتماد المسودة', 'Valider le brouillon', 'Issue draft')} <b>${esc(a.invoice)}</b>`;
+      return `✅ ${tr('تأكيد المسودة', 'Valider le brouillon', 'Confirm draft')} <b>${esc(a.invoice)}</b>`;
     case 'open_invoice':
       return `📄 ${tr('فتح الفاتورة', 'Ouvrir la facture', 'Open invoice')} <b>${esc(a.invoice)}</b>`;
     case 'remind':
@@ -248,6 +248,7 @@ function actionsHTML(m, mi) {
 
 /* ---------- Main View ---------- */
 export function assistantView() {
+  const trSt = getTrialStatus();
   const isTrial = !isPro() && hasProTrial();
   const blocked = !isPro() && !isTrial;
   const live = S.V.filter(v => !v.draft);
@@ -275,9 +276,13 @@ export function assistantView() {
   if (blocked) {
     return h + `
       <div class="card mt-2" style="text-align:center">
-        <strong>${tr('انتهى الشهر المجاني تلقائياً بدون أي خصم', 'Mois gratuit terminé sans frais', 'Free month ended with zero charges')}</strong>
-        <p class="mut">${tr('اشترك في Pro للمتابعة.', 'Passez à Pro pour continuer.', 'Upgrade to Pro to continue.')}</p>
-        <button class="acc" onclick="proSubscribeModal('monthly')">${t('pay_in_app_btn')}</button>
+        <strong>${trSt.isStarter
+          ? tr('باقة التاجر (600 أوقية) لا تشمل مساعد الفواتير بالذكاء الاصطناعي', 'Le Forfait Commerçant (600 MRU) n’inclut pas l’assistant IA', 'Merchant Plan (600 MRU) does not include the AI Invoice Assistant')
+          : tr('انتهى الشهر المجاني تلقائياً بدون أي خصم', 'Mois gratuit terminé sans frais', 'Free month ended with zero charges')}</strong>
+        <p class="mut">${trSt.isStarter
+          ? tr('كل فواتيرك وعملائك ومنتجاتك وتقاريرك غير محدودة ✓. للترقية لمزايا الذكاء الاصطناعي اختر باقة Pro (1,100 أوقية/شهر).', 'Vos factures, clients, produits et rapports sont illimités ✓. Passez à Pro (1,100 MRU/mois) pour activer l’IA.', 'Your invoices, clients, products & reports are unlimited ✓. Upgrade to Pro (1,100 MRU/mo) to unlock AI.')
+          : tr('اشترك في Pro للمتابعة.', 'Passez à Pro pour continuer.', 'Upgrade to Pro to continue.')}</p>
+        <button class="acc" onclick="proSubscribeModal('monthly','pro')">${t('pay_in_app_btn')}</button>
       </div>
     `;
   }
@@ -590,14 +595,14 @@ export async function runAgentAction(mi, ai) {
     if (a.type === 'issue_draft') {
       const v = get(a.invoice);
       if (!v) return toast(tr('الفاتورة غير موجودة', 'Facture introuvable', 'Invoice not found'));
-      if (!v.draft) return toast(tr('هذه الفاتورة معتمدة بالفعل', 'Déjà validée', 'Already issued'));
+      if (!v.draft) return toast(tr('هذه الفاتورة مؤكدة بالفعل', 'Déjà validée', 'Already confirmed'));
       await run(async () => {
         if (S.DEMO) {
           v.draft = false;
         } else {
           ok(await S.db.from('invoices').update({ is_draft: false }).eq('id', v.id));
         }
-      }, `${tr('تم اعتماد الفاتورة', 'Facture validée', 'Invoice issued')} ${v.n} ✓`);
+      }, `${tr('تم تأكيد الفاتورة', 'Facture validée', 'Invoice confirmed')} ${v.n} ✓`);
       markDone(mi, ai);
       window.render();
       return;

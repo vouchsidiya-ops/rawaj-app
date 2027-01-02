@@ -85,6 +85,9 @@ export const S = {
 };
 
 export const isPro = () => S.ADM || S.PLAN === 'pro';
+export const isStarter = () => !S.ADM && S.PLAN !== 'pro' && (S.PLAN === 'starter' || S.BZ?._plan_tier === 'starter');
+export const hasBusinessTier = () => isPro() || isStarter();
+export const getPlanTier = () => (isPro() ? 'pro' : isStarter() ? 'starter' : 'basic');
 
 export const clientName = i => S.C[i]?.[0] || tr('عميل محذوف', 'Client supprimé', 'Deleted client');
 export const clientWa = i => S.C[i]?.[1] || '';
@@ -406,10 +409,18 @@ export function updateDemoBanner() {
   const sw = document.getElementById('demoPlanSwitch');
   const ex = document.getElementById('demoExitBtn');
   if (txt) {
-    txt.textContent = S.PLAN === 'pro' ? t('demo_pro_banner') : t('demo_basic_banner');
+    txt.textContent = isPro()
+      ? t('demo_pro_banner')
+      : isStarter()
+        ? tr('معاينة تجريبية: باقة التاجر (600 أوقية — بدون AI)', 'Mode démo : Forfait Commerçant (600 MRU — sans IA)', 'Demo: Merchant Starter (600 MRU — no AI)')
+        : t('demo_basic_banner');
   }
   if (sw) {
-    sw.textContent = S.PLAN === 'pro' ? t('demo_switch_basic') : t('demo_switch_pro');
+    sw.textContent = isPro()
+      ? tr('جرّب التاجر (600)', 'Tester Starter', 'Try Starter')
+      : isStarter()
+        ? t('demo_switch_basic')
+        : t('demo_switch_pro');
   }
   if (ex) {
     ex.textContent = t('login_your_acc');
@@ -584,7 +595,7 @@ export async function load() {
         ['payments', 'paid_at'],
         ['expenses', 'spent_on']
       ].map(async ([tbl, o]) => ok(await S.db.from(tbl).select('*').order(o)))),
-      (async () => ok(await S.db.from('workspaces').select('name,transfer_accounts,brand').eq('id', S.WS)))()
+      (async () => ok(await S.db.from('workspaces').select('name,plan,transfer_accounts,brand').eq('id', S.WS)))()
     ]);
   } catch (err) {
     if (isNetworkError(err) && (S.C.length || S.V.length || S.P.length || restoreOfflineState(S.WS))) {
@@ -599,9 +610,10 @@ export async function load() {
 
   S.OFFLINE = false;
   const wsRow = wsRows?.[0];
+  if (wsRow?.plan) S.PLAN = wsRow.plan;
   S.BR = wsRow?.brand || null;
-  S.BIZ = (S.BR?.name && isPro()) ? S.BR.name : (S.ADM ? t('brand') : wsRow?.name || S.BIZ);
   S.BZ = wsRow?.transfer_accounts || {};
+  S.BIZ = (S.BR?.name && isPro()) ? S.BR.name : (S.ADM ? t('brand') : wsRow?.name || S.BIZ);
   if (!S.USER?.email && S.db?.auth?.getUser) {
     try {
       const { data: { user } } = await S.db.auth.getUser();
@@ -790,7 +802,7 @@ function populateDemoData(startPlan) {
     {
       role: 'assistant',
       content: tr(
-        `ملخص سريع لفواتير **${shopName}**:\n• إجمالي الفواتير: **5** (تشمل فاتورة متأخرة ومسودة).\n• المتبقي للتحصيل: **16,500 أوقية**.\nاضغط «رتّب الآن» لترتيب الفواتير حسب الأولوية.`,
+        `ملخص سريع لفواتير **${shopName}**:\n• إجمالي الفواتير: **5** (تشمل فاتورة متأخرة ومسودة).\n• المتبقي غير المسدد: **16,500 أوقية**.\nاضغط «رتّب الآن» لترتيب الفواتير حسب الأولوية.`,
         `Résumé rapide pour **${shopName}** :\n• Total des factures : **5** (dont 1 en retard et 1 brouillon).\n• Reste à encaisser : **16,500 MRU**.\nCliquez pour trier les factures par priorité.`,
         `Quick summary for **${shopName}**:\n• Total invoices: **5** (including 1 overdue and 1 draft).\n• Remaining to collect: **16,500 MRU**.\nClick below to sort invoices by priority.`
       ),
@@ -881,19 +893,28 @@ export function refreshDemoLocale() {
     }
     return;
   }
+  const wasStarter = isStarter();
   populateDemoData(S.PLAN);
+  if (wasStarter) {
+    S.BZ._plan_tier = 'starter';
+    S.BZ._trial_revoked = true;
+  }
 }
 
 export function enterDemo(startPlan = 'pro') {
   resetApp();
   S.DEMO = true;
-  S.PLAN = startPlan;
+  S.PLAN = startPlan === 'pro' ? 'pro' : 'basic';
   S.WS = 'demo-ws';
   if (startPlan === 'basic') {
     localStorage.removeItem('rawaj_pro_trial_start_demo-ws');
     localStorage.removeItem('rawaj_pro_trial_demo-ws');
   }
-  populateDemoData(startPlan);
+  populateDemoData(S.PLAN);
+  if (startPlan === 'starter') {
+    S.BZ._plan_tier = 'starter';
+    S.BZ._trial_revoked = true;
+  }
   document.getElementById('sidebar').hidden = false;
   document.getElementById('nav').hidden = false;
   document.getElementById('quickInvBtn').hidden = false;
@@ -903,7 +924,9 @@ export function enterDemo(startPlan = 'pro') {
   scrollTo(0, 0);
   toast(startPlan === 'pro'
     ? tr('مرحبًا بك في المعاينة — الباقة الاحترافية ✦', 'Bienvenue en mode démo — Pro ✦', 'Welcome to Demo Mode — Pro ✦')
-    : tr('مرحبًا بك في المعاينة — الباقة الأساسية', 'Bienvenue en mode démo — Basic', 'Welcome to Demo Mode — Basic'));
+    : startPlan === 'starter'
+      ? tr('مرحبًا بك في المعاينة — باقة التاجر (600 أوقية)', 'Bienvenue en mode démo — Starter (600 MRU)', 'Welcome to Demo Mode — Starter (600 MRU)')
+      : tr('مرحبًا بك في المعاينة — الباقة الأساسية', 'Bienvenue en mode démo — Basic', 'Welcome to Demo Mode — Basic'));
 }
 
 export function exitDemo() {

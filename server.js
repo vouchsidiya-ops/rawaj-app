@@ -33,36 +33,49 @@ export function phoneToSynthEmail(raw) {
   return d ? `wa${d}@rawaj.app` : '';
 }
 
+export const STARTER_NO_AI_MSG = 'باقة التاجر (600 أوقية) لا تشمل مزايا الذكاء الاصطناعي ووكيل واتساب. ارتقِ إلى باقة Pro (1,100 أوقية) لتفعيلها.';
+const TRIAL_EXPIRED_MSG = 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.';
+
+export function isStarterWorkspace(ws, isAdmin = false) {
+  if (isAdmin || ws?.plan === 'pro') return false;
+  return ws?.plan === 'starter' || ws?.transfer_accounts?._plan_tier === 'starter';
+}
+
 export function getPlanQuotaLimit(plan, isAdmin = false) {
   return (isAdmin || plan === 'pro') ? MONTHLY_WA_LIMIT : MONTHLY_WA_LIMIT;
 }
 
 /**
  * Evaluate the 1-month (30-day) free PRO trial for Basic accounts.
+ * Starter (600 MRU/mo) accounts have unlimited core tools WITHOUT AI/WhatsApp agent, so AI access is blocked (isStarter=true, expired=true).
  * Once 30 days pass (or if revoked), expired=true and PRO access ends automatically with zero charges.
  */
 export function evaluateTrial(ws, isAdmin = false, nowMs = Date.now()) {
   if (isAdmin || ws?.plan === 'pro') {
-    return { isTrial: false, active: true, started: false, expired: false, remainingMs: Infinity, days: TRIAL_DAYS };
+    return { isTrial: false, isStarter: false, active: true, started: false, expired: false, remainingMs: Infinity, days: TRIAL_DAYS };
+  }
+  if (isStarterWorkspace(ws, isAdmin)) {
+    return { isTrial: true, isStarter: true, active: false, started: true, expired: true, remainingMs: 0, days: TRIAL_DAYS };
   }
   const ta = ws?.transfer_accounts || {};
   const customDays = Number(ta._trial_days || 0);
   const days = customDays >= 1 && customDays <= 90 ? customDays : TRIAL_DAYS;
   const durMs = days * 24 * 60 * 60 * 1000;
   if (ta._trial_revoked) {
-    return { isTrial: true, active: false, started: true, expired: true, remainingMs: 0, days };
+    return { isTrial: true, isStarter: false, active: false, started: true, expired: true, remainingMs: 0, days };
   }
   const startIso = typeof ta._trial_started_at === 'string' && ta._trial_started_at ? ta._trial_started_at : null;
   if (!startIso) {
-    return { isTrial: true, active: true, started: false, expired: false, remainingMs: durMs, days };
+    return { isTrial: true, isStarter: false, active: true, started: false, expired: false, remainingMs: durMs, days };
   }
   const startMs = Date.parse(startIso);
   if (!Number.isFinite(startMs)) {
-    return { isTrial: true, active: true, started: false, expired: false, remainingMs: durMs, days };
+    return { isTrial: true, isStarter: false, active: true, started: false, expired: false, remainingMs: durMs, days };
   }
   const remainingMs = Math.max(0, (startMs + durMs) - nowMs);
   return {
     isTrial: true,
+    isStarter: false,
     active: remainingMs > 0,
     started: true,
     expired: remainingMs <= 0,
@@ -72,7 +85,7 @@ export function evaluateTrial(ws, isAdmin = false, nowMs = Date.now()) {
 }
 
 async function ensureTrialStarted(ws, db) {
-  if (!ws || ws.plan === 'pro') return;
+  if (!ws || ws.plan === 'pro' || isStarterWorkspace(ws, false)) return;
   const ta = ws.transfer_accounts || {};
   if (ta._trial_started_at || ta._trial_revoked) return;
   const nowIso = new Date().toISOString();
@@ -88,7 +101,7 @@ async function ensureTrialStarted(ws, db) {
 async function checkWaAllowance(sb, ws, isAdmin = false) {
   const trial = evaluateTrial(ws, isAdmin);
   if (trial.isTrial && trial.expired) {
-    return { allowed: false, used: 0, limit: 0, isTrial: true, expired: true };
+    return { allowed: false, used: 0, limit: 0, isTrial: true, isStarter: Boolean(trial.isStarter), expired: true };
   }
   const limit = MONTHLY_WA_LIMIT;
   try {
@@ -101,11 +114,11 @@ async function checkWaAllowance(sb, ws, isAdmin = false) {
       .eq('workspace_id', ws.id)
       .eq('direction', 'out')
       .gte('created_at', monthStart.toISOString());
-    if (error) return { allowed: true, used: 0, limit, isTrial: trial.isTrial, expired: false };
+    if (error) return { allowed: true, used: 0, limit, isTrial: trial.isTrial, isStarter: false, expired: false };
     const used = count || 0;
-    return { allowed: used < limit, used, limit, isTrial: trial.isTrial, expired: false };
+    return { allowed: used < limit, used, limit, isTrial: trial.isTrial, isStarter: false, expired: false };
   } catch {
-    return { allowed: true, used: 0, limit, isTrial: trial.isTrial, expired: false };
+    return { allowed: true, used: 0, limit, isTrial: trial.isTrial, isStarter: false, expired: false };
   }
 }
 
@@ -1550,8 +1563,9 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v51',
+      version: 'v52',
       cors: true,
+      starter_plan_supported: true,
       offline_pwa_supported: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(aiKey),
@@ -1816,17 +1830,19 @@ export function createApp(opts = {}) {
     }
   });
 
-  // In-app Pro subscription payment submission (Bankily / Sedad / Masrvi)
+  // In-app Pro / Starter subscription payment submission (Bankily / Sedad / Masrvi)
   app.post('/api/billing/submit', async (req, res) => {
     try {
-      const { workspace_id, cycle, method, ref, phone, amount } = req.body || {};
+      const { workspace_id, tier, cycle, method, ref, phone, amount } = req.body || {};
       if (!workspace_id || !ref) return res.status(400).json({ error: 'بيانات الدفع ناقصة' });
 
-      const { userSb } = await authenticateMember(req, workspace_id);
+      const { userSb } = await authMember(req, workspace_id);
       const { ws, db } = await loadWorkspace(getAdminSb(), workspace_id, userSb);
+      const cleanTier = tier === 'starter' ? 'starter' : 'pro';
       const nextTa = {
         ...(ws.transfer_accounts || {}),
         _pro_payment_request: {
+          tier: cleanTier,
           cycle: cycle === 'annual' ? 'annual' : 'monthly',
           amount: String(amount || '').slice(0, 60),
           method: String(method || 'Bankily').slice(0, 30),
@@ -1836,13 +1852,49 @@ export function createApp(opts = {}) {
         }
       };
       await db.from('workspaces').update({ transfer_accounts: nextTa }).eq('id', ws.id);
-      return res.json({ ok: true });
+      ws.transfer_accounts = nextTa;
+      wsCache.delete(ws.id);
+      return res.json({ ok: true, tier: cleanTier });
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'تعذر تسجيل طلب الاشتراك' });
     }
   });
 
-  // Invoice Assistant agent endpoint (Pro 100/mo fair-use, Basic 1-month (30-day) free trial)
+  // Admin-only 3-tier plan switcher (basic | starter | pro) — zero-migration safe via transfer_accounts._plan_tier
+  app.post('/api/admin/set-plan', async (req, res) => {
+    try {
+      const { workspace_id, tier } = req.body || {};
+      const cleanTier = tier === 'pro' ? 'pro' : tier === 'starter' ? 'starter' : tier === 'basic' ? 'basic' : '';
+      if (!workspace_id || !cleanTier) return res.status(400).json({ error: 'بيانات الباقة غير صالحة' });
+
+      const { isAdmin, userSb } = await authMember(req, workspace_id);
+      if (!isAdmin) return res.status(403).json({ error: 'هذا الإجراء للمشرف فقط' });
+
+      const { ws, db } = await loadWorkspace(getAdminSb(), workspace_id, userSb);
+      const dbPlan = cleanTier === 'pro' ? 'pro' : 'basic';
+      const nextTa = { ...(ws.transfer_accounts || {}) };
+      if (cleanTier === 'starter') {
+        nextTa._plan_tier = 'starter';
+        nextTa._trial_revoked = true;
+      } else {
+        delete nextTa._plan_tier;
+        if (cleanTier === 'pro') delete nextTa._trial_revoked;
+      }
+      const { error } = await db
+        .from('workspaces')
+        .update({ plan: dbPlan, transfer_accounts: nextTa })
+        .eq('id', ws.id);
+      if (error) throw error;
+      ws.plan = dbPlan;
+      ws.transfer_accounts = nextTa;
+      wsCache.delete(ws.id);
+      return res.json({ ok: true, tier: cleanTier, plan: dbPlan });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر تحديث الباقة' });
+    }
+  });
+
+  // Invoice Assistant agent endpoint (Pro 100/mo fair-use, Basic 1-month (30-day) free trial; blocked on Starter 600)
   app.post('/api/invoice-agent', async (req, res) => {
     const t0 = Date.now();
     aiInFlight += 1;
@@ -1861,7 +1913,7 @@ export function createApp(opts = {}) {
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial) {
         if (trial.expired) {
-          return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.' });
+          return res.status(403).json({ error: trial.isStarter ? STARTER_NO_AI_MSG : TRIAL_EXPIRED_MSG });
         }
         await ensureTrialStarted(ws, db);
       }
@@ -1913,7 +1965,7 @@ export function createApp(opts = {}) {
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial) {
         if (trial.expired) {
-          return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.' });
+          return res.status(403).json({ error: trial.isStarter ? STARTER_NO_AI_MSG : TRIAL_EXPIRED_MSG });
         }
         await ensureTrialStarted(ws, db);
       }
@@ -1961,7 +2013,7 @@ export function createApp(opts = {}) {
     }
   });
 
-  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 100/mo, Basic 1-month (30-day) free trial)
+  // 0. WhatsApp Companion Device QR / Pairing Code Endpoints (Pro 100/mo, Basic 1-month (30-day) free trial; blocked on Starter 600)
   app.post('/api/whatsapp/qr/start', async (req, res) => {
     try {
       const { workspace_id, pairing_phone, force } = req.body || {};
@@ -1975,9 +2027,11 @@ export function createApp(opts = {}) {
       const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
-          error: allowance.expired
-            ? 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
-            : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
+          error: allowance.isStarter
+            ? STARTER_NO_AI_MSG
+            : allowance.expired
+              ? TRIAL_EXPIRED_MSG
+              : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);
@@ -2297,9 +2351,11 @@ export function createApp(opts = {}) {
       const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
-          error: allowance.expired || allowance.isTrial
-            ? 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
-            : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
+          error: allowance.isStarter
+            ? STARTER_NO_AI_MSG
+            : allowance.expired || allowance.isTrial
+              ? TRIAL_EXPIRED_MSG
+              : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);
@@ -2408,9 +2464,11 @@ export function createApp(opts = {}) {
       const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
-          error: allowance.expired || allowance.isTrial
-            ? 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
-            : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
+          error: allowance.isStarter
+            ? STARTER_NO_AI_MSG
+            : allowance.expired || allowance.isTrial
+              ? TRIAL_EXPIRED_MSG
+              : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);
@@ -2719,7 +2777,7 @@ export function createApp(opts = {}) {
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
-        return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.' });
+        return res.status(403).json({ error: trial.isStarter ? STARTER_NO_AI_MSG : TRIAL_EXPIRED_MSG });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
       const cap = consumeAiMonthlyCap(ws.id, 'train', isAdmin);
@@ -2798,7 +2856,7 @@ export function createApp(opts = {}) {
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
-        return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.' });
+        return res.status(403).json({ error: trial.isStarter ? STARTER_NO_AI_MSG : TRIAL_EXPIRED_MSG });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
       const cap = consumeAiMonthlyCap(ws.id, 'train', isAdmin);
@@ -2882,15 +2940,17 @@ export function createApp(opts = {}) {
     try {
       const { workspace_id, audio_base64, mime_type } = req.body || {};
       if (!workspace_id || !audio_base64) return res.status(400).json({ error: 'التسجيل الصوتي مطلوب' });
-      const { isAdmin, userSb } = await authenticateMember(req, workspace_id);
-      const serviceSb = tryGetServiceSupabase();
+      const { isAdmin, userSb } = await authMember(req, workspace_id);
+      const serviceSb = getAdminSb();
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
-          error: allowance.expired
-            ? 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.'
-            : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
+          error: allowance.isStarter
+            ? STARTER_NO_AI_MSG
+            : allowance.expired
+              ? TRIAL_EXPIRED_MSG
+              : 'وصلت إلى حد 100 رسالة لوكيل واتساب هذا الشهر.'
         });
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);
@@ -2971,7 +3031,7 @@ export function createApp(opts = {}) {
       const { ws, db } = await loadWorkspace(serviceSb, workspace_id, userSb);
       const trial = evaluateTrial(ws, isAdmin);
       if (trial.isTrial && trial.expired) {
-        return res.status(403).json({ error: 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم.' });
+        return res.status(403).json({ error: trial.isStarter ? STARTER_NO_AI_MSG : TRIAL_EXPIRED_MSG });
       }
       if (trial.isTrial) await ensureTrialStarted(ws, db);
 
@@ -3088,9 +3148,11 @@ export function createApp(opts = {}) {
       const allowance = await checkWaAllowance(db, ws, isAdmin);
       if (!allowance.allowed) {
         return res.status(403).json({
-          error: allowance.expired
-            ? 'انتهت فترة الشهر المجاني تلقائيًا بدون أي خصم. اشترك في Pro للمتابعة.'
-            : `وصلت إلى حد الحصة الشهرية (${allowance.limit} رسالة) لوكيل واتساب هذا الشهر.`
+          error: allowance.isStarter
+            ? STARTER_NO_AI_MSG
+            : allowance.expired
+              ? TRIAL_EXPIRED_MSG
+              : `وصلت إلى حد الحصة الشهرية (${allowance.limit} رسالة) لوكيل واتساب هذا الشهر.`
         });
       }
       if (allowance.isTrial) await ensureTrialStarted(ws, db);

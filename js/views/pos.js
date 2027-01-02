@@ -1,16 +1,16 @@
-import { S, isPro, payLines, run, getGoal, setGoalVal, deductStockForItems, getBrandIdentity } from '../state.js';
+import { S, isPro, hasBusinessTier, payLines, run, getGoal, setGoalVal, deductStockForItems, getBrandIdentity } from '../state.js';
 import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
 import { esc, f, day, open_, ok, pal, font, logoURL, toast } from '../utils.js';
 import { t, tr } from '../i18n.js';
 import { ico } from '../icons.js';
-import { requirePro, proTag } from '../plans.js';
+import { requireStarter, bizTag } from '../plans.js';
 import { methodPillsHTML, nextInvoiceNumber } from './invoices.js';
 
-/* --- 1. Quick POS (Instant Sale) [PRO] --- */
+/* --- 1. Quick POS (Instant Sale) [Starter / PRO] --- */
 export function quickPOS(trialAllowed = false) {
-  if (!trialAllowed && !requirePro(
+  if (!trialAllowed && !requireStarter(
     tr('كاشير البيع السريع (نقطة البيع الفورية)', 'Caisse rapide (POS instantané)', 'Quick POS (Instant Sale)'),
-    tr('أتمّ عمليات البيع وأصدر فاتورة وإيصالًا فوريًا خلال 5 ثوانٍ مع دعم Bankily وSedad وMasrvi — حصريًا في الباقة الاحترافية.', 'Encaissez vos ventes et créez un reçu en 5 secondes avec Bankily, Sedad et Masrvi — inclus dans Pro.', 'Complete sales and issue an instant receipt in 5 seconds with Bankily, Sedad & Masrvi — included in Pro.'),
+    tr('أتمّ عمليات البيع وأصدر فاتورة وإيصالًا فوريًا خلال 5 ثوانٍ مع دعم Bankily وSedad وMasrvi — متاح في باقة التاجر (600 أوقية) وPro.', 'Encaissez vos ventes et créez un reçu en 5 secondes avec Bankily, Sedad et Masrvi — inclus dès Starter (600 MRU).', 'Complete sales and issue an instant receipt in 5 seconds — included in Merchant Plan (600 MRU) & Pro.'),
     () => quickPOS(true)
   )) return;
 
@@ -329,7 +329,7 @@ export function paymentCardModal() {
       ${accounts.length
         ? `<button class="p" onclick="copyPayCardText()">${tr('نسخ الكل', 'Tout copier', 'Copy all')}</button>
            <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(shareTxt)}">${tr('مشاركة واتساب', 'Partager WhatsApp', 'Share WhatsApp')}</a>
-           <button class="acc" onclick="downloadPayCardPNG()">${tr('تنزيل PNG', 'Télécharger PNG', 'Download PNG')} ${proTag()}</button>`
+           <button class="acc" onclick="downloadPayCardPNG()">${tr('تنزيل PNG', 'Télécharger PNG', 'Download PNG')} ${bizTag()}</button>`
         : ''
       }
       <button onclick="bizForm()">${tr('تعديل الحسابات', 'Modifier les comptes', 'Edit accounts')}</button>
@@ -338,9 +338,9 @@ export function paymentCardModal() {
 }
 
 export async function downloadPayCardPNG() {
-  if (!requirePro(
+  if (!requireStarter(
     tr('تنزيل بطاقة الدفع الرقمية كصورة PNG', 'Télécharger la carte de paiement PNG', 'Download Payment Card PNG'),
-    tr('حمّل بطاقة دفع فاخرة بشعارك وأرقام Bankily وSedad وMasrvi لإرسالها في واتساب — حصرية للباقة الاحترافية.', 'Téléchargez votre carte de paiement avec vos comptes Bankily, Sedad et Masrvi — inclus dans Pro.', 'Download a branded payment card with your Bankily, Sedad & Masrvi numbers — included in Pro.')
+    tr('حمّل بطاقة دفع فاخرة بشعارك وأرقام Bankily وSedad وMasrvi لإرسالها في واتساب — متاحة في باقة التاجر (600 أوقية) وPro.', 'Téléchargez votre carte de paiement avec vos comptes Bankily, Sedad et Masrvi — inclus dès Starter (600 MRU).', 'Download a branded payment card with your Bankily, Sedad & Masrvi numbers — included in Starter (600 MRU) & Pro.')
   )) return;
 
   const bi = getBrandIdentity();
@@ -349,7 +349,7 @@ export async function downloadPayCardPNG() {
   c.width = 1080;
   c.height = 680;
   const g = c.getContext('2d');
-  const ft = (S.BR && isPro()) ? font(S.BR.heading_font) : 'Cairo';
+  const ft = (S.BR && hasBusinessTier()) ? font(S.BR.heading_font) : 'Cairo';
   await document.fonts.load(`700 54px "${ft}"`, S.BIZ);
 
   const grad = g.createLinearGradient(0, 0, 1080, 680);
@@ -416,7 +416,7 @@ export function goalForm() {
   const cur = getGoal();
   open_(`
     <h2>${tr('هدف المبيعات الشهري 🎯', 'Objectif mensuel 🎯', 'Monthly Sales Goal 🎯')}</h2>
-    <p class="mut">${tr('حدد المبلغ الذي تطمح لتحصيله هذا الشهر ليتابع رواج تقدمك يوميًا.', 'Définissez votre objectif mensuel pour suivre vos progrès chaque jour.', 'Set your monthly collection target to track progress daily.')}</p>
+    <p class="mut">${tr('حدد المبلغ الذي تطمح لجمعه هذا الشهر ليتابع رواج تقدمك يوميًا.', 'Définissez votre objectif mensuel pour suivre vos progrès chaque jour.', 'Set your monthly collection target to track progress daily.')}</p>
     <form onsubmit="saveGoal(event)">
       <label>${tr('الهدف الشهري (بالأوقية)', 'Objectif mensuel (MRU)', 'Monthly target (MRU)')}
         <input name="g" type="number" min="0" step="100" value="${cur || 50000}" required>
