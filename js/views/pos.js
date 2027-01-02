@@ -6,6 +6,116 @@ import { ico } from '../icons.js';
 import { requireStarter, bizTag } from '../plans.js';
 import { methodPillsHTML, nextInvoiceNumber } from './invoices.js';
 
+let POS_SEARCH = '';
+let POS_CAT = 'all';
+let BARCODE_STREAM = null;
+
+export function stopBarcodeScan() {
+  if (BARCODE_STREAM) {
+    try { BARCODE_STREAM.getTracks().forEach(tr => tr.stop()); } catch (_) {}
+    BARCODE_STREAM = null;
+  }
+  const ov = document.getElementById('barcodeScanOverlay');
+  if (ov) ov.remove();
+}
+
+export async function scanBarcode(mode = 'pos', targetInputId = '') {
+  stopBarcodeScan();
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+    toast(tr(
+      'ماسح الكاميرا التلقائي يعمل على Chrome أندرويد — يمكنك كتابة الباركود أو استخدام قارئ USB/Bluetooth مباشرة في خانة البحث ✓',
+      'Le scanner caméra fonctionne sur Chrome Android — vous pouvez saisir le code ou utiliser un lecteur USB/Bluetooth directement ✓',
+      'Camera scanner works on Chrome Android — you can type or use a USB/Bluetooth barcode reader directly ✓'
+    ));
+    const el = targetInputId ? document.getElementById(targetInputId) : document.getElementById('posSearchInput');
+    el?.focus();
+    return;
+  }
+  try {
+    const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code'] });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    BARCODE_STREAM = stream;
+    const ov = document.createElement('div');
+    ov.id = 'barcodeScanOverlay';
+    ov.className = 'barcode-overlay';
+    ov.innerHTML = `
+      <div class="barcode-box">
+        <div class="row" style="margin-bottom:8px">
+          <strong>📷 ${tr('وجّه الكاميرا نحو الباركود', 'Pointez la caméra vers le code-barres', 'Point camera at barcode')}</strong>
+          <button type="button" class="sm danger" onclick="stopBarcodeScan()">✕</button>
+        </div>
+        <video id="barcodeVideo" autoplay playsinline muted></video>
+      </div>
+    `;
+    document.body.appendChild(ov);
+    const vid = document.getElementById('barcodeVideo');
+    vid.srcObject = stream;
+    await vid.play().catch(() => {});
+
+    const tick = async () => {
+      if (!BARCODE_STREAM || !document.getElementById('barcodeScanOverlay')) return;
+      try {
+        const codes = await detector.detect(vid);
+        const val = String(codes?.[0]?.rawValue || '').trim();
+        if (val) {
+          stopBarcodeScan();
+          if (mode === 'input' && targetInputId) {
+            const inp = document.getElementById(targetInputId);
+            if (inp) inp.value = val;
+            toast(tr(`تم مسح الباركود: ${val} ✓`, `Code scanné : ${val} ✓`, `Barcode scanned: ${val} ✓`));
+          } else {
+            posBarcodeMatch(val);
+          }
+          return;
+        }
+      } catch (_) {}
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  } catch (_) {
+    stopBarcodeScan();
+    toast(tr('تعذّر فتح الكاميرا — امنح إذن الكاميرا أو اكتب الباركود يدويًا.', 'Impossible d’ouvrir la caméra — vérifiez la permission.', 'Could not open camera — check camera permission.'));
+  }
+}
+
+export function posBarcodeMatch(rawCode) {
+  const code = String(rawCode || '').trim().toLowerCase();
+  if (!code) return false;
+  const idx = S.P.findIndex(p => p.barcode && String(p.barcode).trim().toLowerCase() === code);
+  if (idx >= 0) {
+    POS_SEARCH = '';
+    posTap(idx);
+    toast(tr(`تمت إضافة «${S.P[idx].name}» بالباركود ✓`, `« ${S.P[idx].name} » ajouté par code-barres ✓`, `Added "${S.P[idx].name}" via barcode ✓`));
+    return true;
+  }
+  toast(tr(`لا يوجد منتج بالباركود «${rawCode}»`, `Aucun produit avec le code « ${rawCode} »`, `No product with barcode "${rawCode}"`));
+  return false;
+}
+
+export function posSetSearch(val) {
+  POS_SEARCH = String(val || '');
+  renderPOSModal(true);
+}
+
+export function posSearchKey(e) {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const q = String(e.target?.value || '').trim();
+  if (!q) return;
+  if (posBarcodeMatch(q)) return;
+  const low = q.toLowerCase();
+  const exactIdx = S.P.findIndex(p => String(p.name || '').toLowerCase().includes(low));
+  if (exactIdx >= 0) {
+    POS_SEARCH = '';
+    posTap(exactIdx);
+  }
+}
+
+export function posSetCat(cat) {
+  POS_CAT = cat || 'all';
+  renderPOSModal();
+}
+
 /* --- 1. Quick POS (Instant Sale) [Starter / PRO] --- */
 export function quickPOS(trialAllowed = false) {
   if (!trialAllowed && !requireStarter(
@@ -25,37 +135,61 @@ export function quickPOS(trialAllowed = false) {
   }
 
   S.posCart = [];
+  POS_SEARCH = '';
+  POS_CAT = 'all';
   renderPOSModal();
 }
 
-function renderPOSModal() {
+function renderPOSModal(keepFocus = false) {
   const total = S.posCart.reduce((a, it) => a + it.qty * it.price, 0);
   const mroTxt = total > 0 ? `≈ ${(Math.round(total * 10)).toLocaleString('en-US')} ${t('mro_equiv')}` : '';
   const clientOpts = [
     ...S.C.map((c, i) => `<option value="${i}">${esc(c[0])}</option>`),
     `<option value="__walkin__" ${S.C.length ? '' : 'selected'}>${tr('زبون نقدي عابر', 'Client de passage', 'Walk-in customer')}</option>`
   ].join('');
+  const cats = [...new Set(S.P.map(p => String(p.cat || '').trim()).filter(Boolean))];
+  const qLow = POS_SEARCH.trim().toLowerCase();
+  const filteredProds = S.P.map((p, i) => ({ p, i })).filter(({ p }) => {
+    if (POS_CAT !== 'all' && String(p.cat || '').trim() !== POS_CAT) return false;
+    if (!qLow) return true;
+    return String(p.name || '').toLowerCase().includes(qLow)
+      || String(p.cat || '').toLowerCase().includes(qLow)
+      || String(p.barcode || '').toLowerCase().includes(qLow);
+  });
 
   open_(`
     <div class="row-start" style="gap:10px;margin-bottom:10px">
       <span class="set-ico acc">${ico('bolt', 20)}</span>
       <div>
         <h2 style="margin:0">${t('quick_pos')}</h2>
-        <div class="mut">${tr('اضغط على المنتجات لإضافتها وعدّل السعر عند الحاجة', 'Touchez les produits pour les ajouter et ajustez le prix si besoin', 'Tap products to add and adjust price if needed')}</div>
+        <div class="mut">${tr('ابحث أو امسح الباركود أو اضغط على المنتج لإضافته فورًا', 'Recherchez, scannez le code-barres ou touchez un produit', 'Search, scan barcode, or tap a product to add')}</div>
       </div>
     </div>
 
+    <div class="row" style="gap:6px;flex-wrap:nowrap;margin-bottom:8px">
+      <input id="posSearchInput" type="search" value="${esc(POS_SEARCH)}" placeholder="${esc(tr('ابحث بالاسم أو امسح الباركود…', 'Rechercher nom ou code-barres…', 'Search name or barcode…'))}" oninput="posSetSearch(this.value)" onkeydown="posSearchKey(event)" style="flex:1;min-width:0;min-height:40px">
+      <button type="button" class="sm p" onclick="scanBarcode('pos')" title="${esc(tr('مسح الباركود بالكاميرا', 'Scanner code-barres', 'Scan barcode'))}">📷 ${tr('باركود', 'Scan', 'Scan')}</button>
+    </div>
+
+    ${cats.length > 1 ? `
+      <div class="filter-bar" style="margin-bottom:8px">
+        <button type="button" class="filter-pill ${POS_CAT === 'all' ? 'on' : ''}" onclick="posSetCat('all')">${t('filter_all')} (${S.P.length})</button>
+        ${cats.map(c => `<button type="button" class="filter-pill ${POS_CAT === c ? 'on' : ''}" onclick="posSetCat('${esc(c).replace(/'/g, "\\'")}')">${esc(c)}</button>`).join('')}
+      </div>
+    ` : ''}
+
     <div class="pos-grid">
-      ${S.P.map((p, i) => {
+      ${filteredProds.length ? filteredProds.map(({ p, i }) => {
         const inCart = S.posCart.find(x => x.idx === i);
         return `
           <button type="button" class="pos-chip ${inCart ? 'on' : ''}" onclick="posTap(${i})">
             <span class="pos-name">${esc(p.name)}</span>
             <strong class="pos-price"><bdi>${f(p.price)}</bdi></strong>
+            ${p.barcode ? `<span class="mut" style="font-size:10.5px"><bdi dir="ltr">${esc(p.barcode)}</bdi></span>` : ''}
             ${inCart ? `<span class="pos-qty">×${inCart.qty}</span>` : ''}
           </button>
         `;
-      }).join('')}
+      }).join('') : `<p class="mut" style="grid-column:1/-1;text-align:center;margin:8px 0">${tr('لا توجد منتجات مطابقة للبحث.', 'Aucun produit correspondant.', 'No matching products.')}</p>`}
     </div>
 
     <div class="card mt-2" style="background:var(--surface-2);padding:12px">
@@ -105,6 +239,10 @@ function renderPOSModal() {
       <button class="acc mt-1" style="width:100%" ${total > 0 ? '' : 'disabled'}>${tr('إتمام البيع وإصدار الإيصال', 'Valider la vente et créer le reçu', 'Complete sale & issue receipt')} (${f(total)})</button>
     </form>
   `);
+  if (keepFocus) {
+    const inp = document.getElementById('posSearchInput');
+    if (inp) { inp.focus({ preventScroll: true }); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  }
 }
 
 export function posTap(svcIdx) {

@@ -157,7 +157,7 @@ function productsListView(stats) {
   const filtered = S.P
     .map((p, i) => ({ p, i }))
     .filter(({ p }) => {
-      const matchQ = !q || String(p.name || '').toLowerCase().includes(q) || String(p.cat || '').toLowerCase().includes(q);
+      const matchQ = !q || String(p.name || '').toLowerCase().includes(q) || String(p.cat || '').toLowerCase().includes(q) || String(p.barcode || '').toLowerCase().includes(q);
       if (!matchQ) return false;
       const qty = Number(p.qty || 0);
       const minQ = Number(p.minQty ?? 3);
@@ -177,7 +177,7 @@ function productsListView(stats) {
 
     <div class="search-box">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input type="search" value="${esc(S.prodSearch)}" placeholder="${esc(tr('ابحث باسم المنتج أو التصنيف...', 'Rechercher par nom ou catégorie...', 'Search by product or category...'))}" oninput="S.prodSearch=this.value;render()">
+      <input type="search" value="${esc(S.prodSearch)}" placeholder="${esc(tr('ابحث باسم المنتج أو التصنيف أو الباركود...', 'Rechercher par nom, catégorie ou code-barres...', 'Search by product, category, or barcode...'))}" oninput="S.prodSearch=this.value;render()">
     </div>
 
     ${filtered.length
@@ -203,7 +203,7 @@ function productsListView(stats) {
                 <div class="prod-thumb"><img src="${esc(imgSrc)}" alt="${esc(p.name)}"></div>
                 <div class="fin-body">
                   <strong class="fin-title">${esc(p.name)}</strong>
-                  <div class="fin-sub">${p.cat ? esc(p.cat) + ' · ' : ''}${tr('مُباع', 'Vendu', 'Sold')}: ${Number(p.soldQty || 0)}</div>
+                  <div class="fin-sub">${p.cat ? esc(p.cat) + ' · ' : ''}${p.barcode ? `<bdi dir="ltr">${esc(p.barcode)}</bdi> · ` : ''}${tr('مُباع', 'Vendu', 'Sold')}: ${Number(p.soldQty || 0)}</div>
                 </div>
                 <div class="fin-end">
                   <strong class="fin-amt"><bdi>${f(price)}</bdi></strong>
@@ -1074,7 +1074,15 @@ export function itemForm(i) {
         <label>${tr('السعر الصافي (التكلفة)', 'Prix d’achat (coût)', 'Cost price')} <input name="cost" type="number" min="0" step="0.01" required value="${p.cost ?? 0}" oninput="updateProdProfitPreview()"></label>
         <label>${tr('سعر البيع للزبون', 'Prix de vente', 'Selling price')} <input name="price" type="number" min="0" step="0.01" required value="${p.price}" oninput="updateProdProfitPreview()"></label>
       </div>
-      <label>${tr('تنبيه نفاد المخزون عند أقل من', 'Alerte stock faible sous', 'Low stock alert below')} <input name="minQty" type="number" min="0" step="1" value="${p.minQty ?? 3}"></label>
+      <div class="grid" style="margin-top:0">
+        <label>${tr('تنبيه نفاد المخزون عند أقل من', 'Alerte stock faible sous', 'Low stock alert below')} <input name="minQty" type="number" min="0" step="1" value="${p.minQty ?? 3}"></label>
+        <label>${tr('الباركود / الرمز (اختياري)', 'Code-barres / SKU (optionnel)', 'Barcode / SKU (optional)')}
+          <div class="row" style="gap:5px;flex-wrap:nowrap;margin-top:6px">
+            <input id="prodBarcodeInput" name="barcode" dir="ltr" maxlength="64" placeholder="6123456789" value="${esc(p.barcode || '')}" style="margin:0;flex:1;min-width:0">
+            <button type="button" class="sm p" onclick="scanBarcode('input','prodBarcodeInput')" title="${esc(tr('مسح بالكاميرا', 'Scanner', 'Scan'))}">📷</button>
+          </div>
+        </label>
+      </div>
 
       <div id="prodProfitBox" class="card mt-1" style="background:var(--surface-2);padding:10px 12px;font-size:13px"></div>
 
@@ -1141,7 +1149,8 @@ export function saveItem(e, i) {
     cost: Math.max(0, +x.cost || 0),
     qty: Math.max(0, Math.round(+x.qty || 0)),
     minQty: Math.max(0, Math.round(+x.minQty || 0)),
-    photo: FORM_PHOTO_DRAFT || ''
+    photo: FORM_PHOTO_DRAFT || '',
+    barcode: String(x.barcode || '').trim().slice(0, 64)
   };
   const offlineNew = !S.DEMO && i < 0 && (isOfflineNow() || S.OFFLINE);
   run(async () => {

@@ -628,7 +628,7 @@ export function plansComparisonHTML(inModal = true) {
     [tr('الفواتير شهريًا', 'Factures / mois', 'Invoices / mo'), `${LIMITS.invoicesPerMonth}`, tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)'), tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)')],
     [tr('الزبناء والمنتجات', 'Clients & produits', 'Clients & products'), `${LIMITS.clients} / ${LIMITS.services}`, tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)'), tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)')],
     [tr('التقارير والأرباح', 'Rapports & profits', 'Profit reports'), '—', '✓', '✓'],
-    [tr('Excel + نسخ احتياطي', 'Excel + sauvegarde', 'Excel + backup'), '—', '✓', '✓'],
+    [tr('Excel + نسخ احتياطي واستعادة', 'Excel + sauvegarde & restauration', 'Excel + backup & restore'), '✓', '✓', '✓'],
     [tr('تذكير واتساب اليدوي', 'Rappel WhatsApp manuel', 'Manual WA reminder'), '✓', '✓', '✓'],
     [tr('إزالة علامة رواج', 'Sans marque Rawaj', 'No Rawaj watermark'), '—', '✓', '✓'],
     [t('nav_whatsapp'), tr('شهر تجربة', '1 mois essai', '1-mo trial'), '—', tr(`${PRO_WA_QUOTA} رسالة/شهر`, `${PRO_WA_QUOTA} msg/mois`, `${PRO_WA_QUOTA} msg/mo`)],
@@ -662,6 +662,7 @@ export function plansComparisonHTML(inModal = true) {
           <li><strong>${tr(`${LIMITS.invoicesPerMonth} فاتورة في الشهر`, `${LIMITS.invoicesPerMonth} factures / mois`, `${LIMITS.invoicesPerMonth} invoices / month`)}</strong></li>
           <li><strong>${tr(`${LIMITS.clients} زبون و ${LIMITS.services} منتج`, `${LIMITS.clients} clients et ${LIMITS.services} produits`, `${LIMITS.clients} clients & ${LIMITS.services} products`)}</strong></li>
           <li><strong>${tr('فواتير متعددة الأصناف + دفع جزئي متعدد', 'Multi-articles + paiements partiels multiples', 'Multi-item + multiple partial payments')}</strong></li>
+          <li><strong>${tr('نسخ احتياطي واستعادة (JSON) + تصدير Excel مجانًا', 'Sauvegarde/restauration (JSON) + export Excel gratuit', 'Free JSON backup/restore + Excel export')}</strong></li>
           <li><strong>${t('trial_banner_cta')}</strong></li>
         </ul>
       </div>

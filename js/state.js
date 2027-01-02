@@ -1,6 +1,6 @@
 import { day, ok, fail, toast, PAYK, payKeyLabel, logoURL, IMG_OK, hex, pal, esc } from './utils.js';
 import { t, tr, applyLangToShell } from './i18n.js';
-import { isOfflineNow, isNetworkError, saveOfflineSnapshot, loadOfflineSnapshot, getOfflineQueue, mergePreservingLockedTransferKeys } from './offline.js';
+import { isOfflineNow, isNetworkError, saveOfflineSnapshot, loadOfflineSnapshot, getOfflineQueue, enqueueOfflineAction, mergePreservingLockedTransferKeys } from './offline.js';
 
 export const S = {
   DEMO: false,
@@ -208,7 +208,8 @@ export async function persistInventoryMeta() {
       qty: Math.max(0, Math.round(Number(p.qty) || 0)),
       minQty: Math.max(0, Math.round(Number(p.minQty ?? 3) || 0)),
       soldQty: Math.max(0, Math.round(Number(p.soldQty) || 0)),
-      photo: typeof p.photo === 'string' ? p.photo : ''
+      photo: typeof p.photo === 'string' ? p.photo : '',
+      barcode: String(p.barcode || '').trim().slice(0, 64)
     };
   }
   const payload = {
@@ -219,7 +220,12 @@ export async function persistInventoryMeta() {
   S.BZ._inventory = payload;
   try { localStorage.setItem(invStoreKey(), JSON.stringify(payload)); } catch (_) {}
   if (!S.DEMO && S.WS) persistOfflineState();
-  if (S.DEMO || !S.db || !S.WS || isOfflineNow() || S.OFFLINE) return;
+  if (S.DEMO || !S.WS) return;
+  if (!S.db || isOfflineNow() || S.OFFLINE) {
+    enqueueOfflineAction(S.WS, 'update_inventory_meta', { inventory: payload });
+    updateOfflineBanner();
+    return;
+  }
   try {
     const { data: wsRow } = await S.db.from('workspaces').select('transfer_accounts').eq('id', S.WS).maybeSingle();
     const safeTa = mergePreservingLockedTransferKeys(wsRow?.transfer_accounts || {}, S.BZ);
@@ -248,6 +254,30 @@ export async function deductStockForItems(items) {
       changed = true;
     }
     prod.soldQty = Math.max(0, Number(prod.soldQty || 0)) + q;
+    changed = true;
+  }
+  if (changed) {
+    await persistInventoryMeta();
+  }
+}
+
+export async function restoreStockForItems(items) {
+  if (!Array.isArray(items) || !items.length) return;
+  let changed = false;
+  for (const it of items) {
+    const prod = S.P.find(p =>
+      (it.service_id && p.id === it.service_id) ||
+      (it.description && p.name && String(it.description).startsWith(p.name))
+    );
+    if (!prod) continue;
+    let q = Number(it.qty || 0);
+    if (!(q > 0)) {
+      const m = String(it.description || '').match(/×(\d+)/);
+      q = m ? Number(m[1]) : 1;
+    }
+    q = Math.max(1, Math.round(q));
+    prod.qty = Math.max(0, Math.round(Number(prod.qty || 0) + q));
+    prod.soldQty = Math.max(0, Math.round(Number(prod.soldQty || 0) - q));
     changed = true;
   }
   if (changed) {
@@ -651,6 +681,7 @@ export async function load() {
       minQty: Math.max(0, Math.round(Number(meta.minQty ?? 3) || 0)),
       soldQty: Math.max(0, Math.round(Number(meta.soldQty) || 0)),
       photo: typeof meta.photo === 'string' ? meta.photo : '',
+      barcode: String(meta.barcode || '').trim().slice(0, 64),
       cycle: x.cycle,
       status: x.status,
       client: x.client_id ? ci(x.client_id) : '',

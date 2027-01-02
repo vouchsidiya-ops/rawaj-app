@@ -260,25 +260,35 @@ function downloadCSV(filename, rows) {
 }
 
 export function csvInvoices() {
-  if (!requireStarter(
-    tr('تصدير الفواتير إلى Excel', 'Exporter les factures (Excel)', 'Export invoices to Excel'),
-    tr('صدّر كل فواتيرك بضغطة زر إلى Excel في باقة التاجر (600 أوقية) أو Pro.', 'Exportez toutes vos factures dès le Forfait Commerçant (600 MRU).', 'Export all your invoices to Excel starting from Merchant Plan (600 MRU).')
-  )) return;
   const rows = [
-    [tr('رقم الفاتورة', 'N° Facture', 'Invoice #'), t('client_name_lbl'), t('total_lbl'), t('paid_lbl'), t('remaining_lbl'), t('due_lbl')],
-    ...S.V.filter(v => !v.draft).map(v => [v.n, clientName(v.c), v.t, paid(v), rem(v), v.due])
+    [
+      tr('رقم الفاتورة', 'N° Facture', 'Invoice #'),
+      t('client_name_lbl'),
+      t('total_lbl'),
+      t('paid_lbl'),
+      t('remaining_lbl'),
+      t('due_lbl'),
+      tr('طرق الدفع والمراجع', 'Paiements & Références', 'Payments & Refs')
+    ],
+    ...S.V.filter(v => !v.draft).map(v => [
+      v.n,
+      clientName(v.c),
+      v.t,
+      paid(v),
+      rem(v),
+      v.due,
+      (v.pay || []).map(p => `${p.m}${p.r ? ':' + p.r : ''} (${p.a})`).join(' | ')
+    ])
   ];
   downloadCSV('rawaj-invoices.csv', rows);
+  toast(tr('تم تصدير الفواتير إلى Excel (CSV) ✓', 'Factures exportées vers Excel (CSV) ✓', 'Invoices exported to Excel (CSV) ✓'));
 }
 
 export function csvExpenses() {
-  if (!requireStarter(
-    tr('تصدير المصروفات إلى Excel', 'Exporter les dépenses (Excel)', 'Export expenses to Excel'),
-    tr('صدّر سجل مصروفاتك كاملًا إلى Excel في باقة التاجر (600 أوقية) أو Pro.', 'Exportez toutes vos dépenses vers Excel dès le Forfait Commerçant (600 MRU).', 'Export your full expense log starting from Merchant Plan (600 MRU).')
-  )) return;
   const rows = [
     [tr('التاريخ', 'Date', 'Date'), tr('الوصف', 'Description', 'Description'), tr('المبلغ', 'Montant', 'Amount')],
     ...S.EX.map(x => [x.spent_on, x.title, x.amount])
   ];
   downloadCSV('rawaj-expenses.csv', rows);
+  toast(tr('تم تصدير المصروفات إلى Excel (CSV) ✓', 'Dépenses exportées vers Excel (CSV) ✓', 'Expenses exported to Excel (CSV) ✓'));
 }

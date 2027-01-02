@@ -4,14 +4,14 @@ import { fail, ok, day, cycleTheme, toast, open_, SITE_URL, APP_VERSION, esc, ap
 import { t, tr, setLang, applyLangToShell } from './i18n.js';
 import { ico } from './icons.js';
 import { showUpgrade, requireStarter, requirePro, plansComparisonHTML, toggleDemoPlan, runProTrialAction, startFreeTrialAndRender, setBillingCycle, proSubscribeModal, submitProPayment, supportWaLink, SUPPORT_PHONE_DISPLAY } from './plans.js';
-import { dash, openNotifications, dismissOnboarding } from './views/dashboard.js';
-import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
+import { dash, openNotifications, dismissOnboarding, cashboxAuditModal, updateCashboxAudit } from './views/dashboard.js';
+import { list, setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal, addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, printThermalReceipt, scanPayReceipt, sendReceiptWa, sendQuoteWa } from './views/invoices.js';
 import { clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient } from './views/clients.js';
 import { pages, setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, confirmDelPage, doDelPage, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, retryInvAi, runInvAiAction } from './views/services.js';
 import { reports, expForm, saveExp, delExp, csvInvoices, csvExpenses } from './views/reports.js';
 import { assistantView, loadAssistant, chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction } from './views/assistant.js';
-import { more, ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, adminResetSubmit, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
-import { quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
+import { more, ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, backupHubModal, setCsvImportKind, onBackupFilePick, applyBackupRestore, onCsvImportPick, applyCsvImport, plans, bizForm, saveBiz, reloadSet, settings, testAgentSpeed, saveSettings, saveKey, loadAcc, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, accounts, setPlan, toggle, detail, accForm, resetForm, adminResetSubmit, invite, linkForm, adminCall, passForm, savePass, logout } from './views/settings.js';
+import { quickPOS, posTap, posPrice, posQty, posCheckout, posSetSearch, posSearchKey, posSetCat, posBarcodeMatch, scanBarcode, stopBarcodeScan, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal } from './views/pos.js';
 import { whatsappView, loadWhatsApp, checkServerHealth, saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, toggleWaAntiBan, setWaAutoMarkPaid, clearWaOwnerAlert, openWaDirectForClient, onWaDirectClientSelect, pickWaDirectPhoto, clearWaDirectPhoto, sendWaDirect, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec } from './views/whatsapp.js';
 
 const VIEWS = [dash, list, pages, clients, accounts, assistantView, more, reports, whatsappView, newInvoiceView];
@@ -1197,19 +1197,19 @@ async function enter() {
 }
 
 Object.assign(window, {
-  S, brand, setLang, render, go, goBack, openNotifications, dismissOnboarding, togglePw, supportWaLink, refreshDemoLocale, syncOfflineNow,
+  S, brand, setLang, render, go, goBack, openNotifications, dismissOnboarding, cashboxAuditModal, updateCashboxAudit, togglePw, supportWaLink, refreshDemoLocale, syncOfflineNow,
   login, setAuthMode, setLoginMethod, resetWaOtpFlow, sendWaLoginOtp, verifyWaLoginOtp, openWaSupportReset,
   installApp, triggerNativeInstall, copyInstallLink, auth, signup, onSignupAvatarPick, clearSignupAvatar, forgotPassForm, sendWaResetOtp, submitWaResetPass, recoveryPassForm, saveRecoveryPass, enterLink, saveCfg, enterDemo, exitDemo, updateDemoBanner, cycleTheme, toast, day,
   showUpgrade, requireStarter, requirePro, toggleDemoPlan, runProTrialAction, startFreeTrialAndRender, setBillingCycle, proSubscribeModal, submitProPayment,
   setInvFilter, setInvSort, searchInv, quickPartialPicker, pickMethod, editDraft, newForm, newInvoiceView, toggleQuickClient, saveOnlyInv, saveAsDraft, setInvMode, setInitPct, stepLineQty, addInvLine, removeInvLine, pickInvSvc, recalcInvTotal,
-  addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, sendReceiptWa, sendQuoteWa,
+  addInv, dupInv, delDraft, doDelDraft, delInv, doDelInv, issue, doIssue, payForm, setPayAmt, setPayMode, updatePayRem, addPay, doPay, delPay, show, shareInvoice, printThermalReceipt, scanPayReceipt, sendReceiptWa, sendQuoteWa,
   clients, clientSheet, waTemplates, statement, record, clientForm, confirmDelClient, delClient, doDelClient, saveClient,
   setSvcTab, itemForm, delService, delStockInvoice, saveItem, pageForm, confirmDelPage, doDelPage, savePage, pickProdPhoto, clearFormPhoto, updateProdProfitPreview, stepProdQty, quickRestockPrompt, saveQuickRestock, stockIntakeForm, saveStockIntake, showStockInvoice, stockSummaryInvoice, pickInvAiChip, clearInvAiPhoto, clearInvAiChat, sendInvAi, retryInvAi, runInvAiAction,
   expForm, saveExp, delExp, csvInvoices, csvExpenses,
   chip, ask, retryAsk, copyAgentMsg, history_, openChat, delChat, newChat, runAgentAction,
-  ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, plans, bizForm, saveBiz,
+  ownerProfileForm, saveOwnerProfile, onProfileAvatarPick, setProfileAvatarFit, clearProfileAvatar, useLegacyBrandLogo, pickBrandPreset, onCustomBrandColor, siteLinkModal, exportBackup, backupHubModal, setCsvImportKind, onBackupFilePick, applyBackupRestore, onCsvImportPick, applyCsvImport, plans, bizForm, saveBiz,
   settings, testAgentSpeed, saveSettings, saveKey, setPlan, toggle, toggleAdminWa, setAccountTrial, renameAccountForm, saveAccountName, detail, accForm, resetForm, adminResetSubmit, invite, linkForm, adminCall, passForm, savePass, logout,
-  quickPOS, posTap, posPrice, posQty, posCheckout, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal,
+  quickPOS, posTap, posPrice, posQty, posCheckout, posSetSearch, posSearchKey, posSetCat, posBarcodeMatch, scanBarcode, stopBarcodeScan, paymentCardModal, copyPayCardText, downloadPayCardPNG, goalForm, saveGoal,
   saveApiServer, previewQrFlow, setWaSubtab, setWaConnMode, setWaInvoiceMedia, toggleWaAntiBan, setWaAutoMarkPaid, clearWaOwnerAlert, openWaDirectForClient, onWaDirectClientSelect, pickWaDirectPhoto, clearWaDirectPhoto, sendWaDirect, startWaQr, startWaPairing, demoCompleteQr, disconnectWaQr, pickWaSimChip, setWaAutoIssue, toggleWaShop, saveWaConfig, runWaSim, pickWaTrainChip, sendWaTrain, addWaRuleForm, delWaRule, saveWaInstructions, sendInvViaAgent, sendSelectedInvViaAgent, toggleWaVoiceRec
 });
 

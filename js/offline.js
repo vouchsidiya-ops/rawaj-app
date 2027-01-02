@@ -146,6 +146,12 @@ function saveIdMap(wsId, map, storage = null) {
 
 export function enqueueOfflineAction(wsId, type, payload, storage = null) {
   const list = getOfflineQueue(wsId, storage);
+  if (type === 'update_inventory_meta' && list.length && list[list.length - 1].type === 'update_inventory_meta') {
+    list[list.length - 1].payload = payload || {};
+    list[list.length - 1].createdAt = new Date().toISOString();
+    saveOfflineQueue(wsId, list, storage);
+    return list[list.length - 1];
+  }
   const item = {
     qid: makeTempId('q'),
     type,
@@ -210,8 +216,8 @@ async function execOneQueuedAction({ db, wsId, item, idMap, isAdmin }) {
     const { data, error } = await db.from('services_or_pages').insert(row).select('id').single();
     if (error) throw error;
     if (payload.tempId && data?.id) idMap[payload.tempId] = data.id;
-    // Also persist cost/qty/minQty/photo inside workspaces.transfer_accounts._inventory
-    if (data?.id && (payload.cost !== undefined || payload.qty !== undefined || payload.photo)) {
+    // Also persist cost/qty/minQty/photo/barcode inside workspaces.transfer_accounts._inventory
+    if (data?.id && (payload.cost !== undefined || payload.qty !== undefined || payload.photo || payload.barcode)) {
       try {
         const { data: wsRow } = await db.from('workspaces').select('transfer_accounts').eq('id', wsId).maybeSingle();
         const curTa = wsRow?.transfer_accounts || {};
@@ -222,11 +228,11 @@ async function execOneQueuedAction({ db, wsId, item, idMap, isAdmin }) {
           qty: Math.max(0, Math.round(Number(payload.qty) || 0)),
           minQty: Math.max(0, Math.round(Number(payload.minQty ?? 3) || 0)),
           soldQty: 0,
-          photo: typeof payload.photo === 'string' ? payload.photo : ''
+          photo: typeof payload.photo === 'string' ? payload.photo : '',
+          barcode: String(payload.barcode || '').trim().slice(0, 64)
         };
-        await db.from('workspaces').update({
-          transfer_accounts: { ...curTa, _inventory: { ...invMeta, items: itemsMap } }
-        }).eq('id', wsId);
+        const safeTa = mergePreservingLockedTransferKeys(curTa, { ...curTa, _inventory: { ...invMeta, items: itemsMap } });
+        await db.from('workspaces').update({ transfer_accounts: safeTa }).eq('id', wsId);
       } catch (_) {}
     }
     return;
@@ -368,6 +374,38 @@ async function execOneQueuedAction({ db, wsId, item, idMap, isAdmin }) {
   if (type === 'update_biz') {
     const { data: wsRow } = await db.from('workspaces').select('transfer_accounts').eq('id', wsId).maybeSingle();
     const safeTa = mergePreservingLockedTransferKeys(wsRow?.transfer_accounts || {}, payload.transferAccounts || {});
+    const { error } = await db.from('workspaces').update({ transfer_accounts: safeTa }).eq('id', wsId);
+    if (error) throw error;
+    return;
+  }
+
+  if (type === 'update_inventory_meta') {
+    const { data: wsRow } = await db.from('workspaces').select('transfer_accounts').eq('id', wsId).maybeSingle();
+    const curTa = wsRow?.transfer_accounts || {};
+    const curInv = curTa._inventory && typeof curTa._inventory === 'object' ? curTa._inventory : { items: {}, stock_invoices: [] };
+    const incomingInv = payload?.inventory && typeof payload.inventory === 'object' ? payload.inventory : {};
+    const nextItems = { ...(curInv.items || {}) };
+    if (incomingInv.items && typeof incomingInv.items === 'object') {
+      for (const [rawPid, meta] of Object.entries(incomingInv.items)) {
+        const mappedPid = resolveMappedId(rawPid, idMap);
+        if (!mappedPid || !meta || typeof meta !== 'object') continue;
+        nextItems[mappedPid] = {
+          cost: Math.max(0, Number(meta.cost) || 0),
+          qty: Math.max(0, Math.round(Number(meta.qty) || 0)),
+          minQty: Math.max(0, Math.round(Number(meta.minQty ?? 3) || 0)),
+          soldQty: Math.max(0, Math.round(Number(meta.soldQty) || 0)),
+          photo: typeof meta.photo === 'string' ? meta.photo : '',
+          barcode: String(meta.barcode || '').trim().slice(0, 64)
+        };
+      }
+    }
+    const nextStockInvs = Array.isArray(incomingInv.stock_invoices)
+      ? incomingInv.stock_invoices.slice(-40)
+      : (Array.isArray(curInv.stock_invoices) ? curInv.stock_invoices : []);
+    const safeTa = mergePreservingLockedTransferKeys(curTa, {
+      ...curTa,
+      _inventory: { items: nextItems, stock_invoices: nextStockInvs }
+    });
     const { error } = await db.from('workspaces').update({ transfer_accounts: safeTa }).eq('id', wsId);
     if (error) throw error;
     return;

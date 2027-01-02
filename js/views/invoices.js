@@ -1,12 +1,13 @@
-import { S, isPro, hasBusinessTier, clientName, clientWa, paid, rem, st, pn, payLines, get, run, deductStockForItems, getBrandIdentity } from '../state.js';
+import { S, isPro, hasBusinessTier, clientName, clientWa, paid, rem, st, pn, payLines, get, run, deductStockForItems, restoreStockForItems, getBrandIdentity } from '../state.js';
 import { isOfflineNow, makeTempId, enqueueOfflineAction } from '../offline.js';
-import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, sum, toast, SITE_URL } from '../utils.js';
+import { esc, f, M, L, day, wa, open_, ok, opts, pal, font, logoURL, useFonts, sum, toast, SITE_URL, apiUrl } from '../utils.js';
 import { t, tr, statusLabel, payMethodLabel } from '../i18n.js';
 import { ico } from '../icons.js';
-import { LIMITS, monthlyInvoiceCount, canAddInvoice, requireStarter, showUpgrade, bizTag } from '../plans.js';
+import { LIMITS, monthlyInvoiceCount, canAddInvoice, requireStarter, showUpgrade, bizTag, hasProTrial, consumeProTrial } from '../plans.js';
 
 export function invHead() {
   const bi = getBrandIdentity();
+  const taxMeta = [S.BZ?.nif ? `NIF: ${esc(S.BZ.nif)}` : '', S.BZ?.rc ? `RC: ${esc(S.BZ.rc)}` : ''].filter(Boolean).join(' · ');
   if (!bi.hasCustomIdentity && (!S.BR || !hasBusinessTier())) {
     return `
       <div class="row" style="padding-bottom:10px;border-bottom:2px solid var(--line);margin-bottom:12px">
@@ -17,6 +18,7 @@ export function invHead() {
           <div>
             <h1 style="font-size:19px">${esc(S.BIZ)}</h1>
             <div class="mut" style="font-size:11.5px">${t('slogan')}</div>
+            ${taxMeta ? `<div class="mut" style="font-size:11px"><bdi dir="ltr">${taxMeta}</bdi></div>` : ''}
           </div>
         </div>
       </div>
@@ -32,6 +34,7 @@ export function invHead() {
       <div>
         <b style="font-family:'${headingFont}','Cairo','Tajawal',sans-serif">${esc(S.BIZ)}</b>
         <small>${esc(bi.slogan || t('slogan'))}</small>
+        ${taxMeta ? `<small style="opacity:.85"><bdi dir="ltr">${taxMeta}</bdi></small>` : ''}
       </div>
     </div>
   `;
@@ -528,7 +531,7 @@ function getInvBuilderTotal() {
     const price = Math.max(0, Number(row.querySelector('input[name^="price_"]')?.value || 0));
     sub += qty * price;
   });
-  const disc = isPro() ? Math.min(90, Math.max(0, Number(document.getElementById('invDiscPct')?.value || 0))) : 0;
+  const disc = hasBusinessTier() ? Math.min(90, Math.max(0, Number(document.getElementById('invDiscPct')?.value || 0))) : 0;
   return Math.round(sub * (1 - disc / 100) * 100) / 100;
 }
 
@@ -1051,9 +1054,12 @@ export function delInv(n) {
 export function doDelInv(n) {
   const v = get(n);
   if (!v) return;
+  const shouldRestoreStock = !v.draft && Array.isArray(v.items) && v.items.length > 0;
+  const itemsToRestore = shouldRestoreStock ? v.items.slice() : [];
   run(async () => {
     if (S.DEMO) {
       S.V = S.V.filter(x => x.n !== n);
+      if (shouldRestoreStock) await restoreStockForItems(itemsToRestore);
       return;
     }
     if (isOfflineNow() || S.OFFLINE) {
@@ -1061,7 +1067,10 @@ export function doDelInv(n) {
     }
     try {
       const rpcRes = await S.db.rpc('delete_invoice_cascade', { p_invoice_id: v.id });
-      if (!rpcRes.error) return;
+      if (!rpcRes.error) {
+        if (shouldRestoreStock) await restoreStockForItems(itemsToRestore);
+        return;
+      }
     } catch (_) {}
 
     try { await S.db.from('payments').delete().eq('invoice_id', v.id); } catch (_) {}
@@ -1082,7 +1091,8 @@ export function doDelInv(n) {
     if (Array.isArray(delRes.data) && delRes.data.length === 0) {
       throw new Error(tr('قاعدة البيانات منعت حذف الفاتورة المؤكدة.', 'La base de données a refusé la suppression.', 'Database permission prevented deletion.'));
     }
-  }, tr('تم حذف الفاتورة نهائيًا ✓', 'Facture supprimée définitivement ✓', 'Invoice permanently deleted ✓'));
+    if (shouldRestoreStock) await restoreStockForItems(itemsToRestore);
+  }, tr('تم حذف الفاتورة واسترجاع المخزون ✓', 'Facture supprimée et stock rétabli ✓', 'Invoice deleted & stock restored ✓'));
 }
 
 export function issue(n) {
@@ -1176,11 +1186,23 @@ export function payForm(n, initialMode = 'partial') {
       <strong style="display:block;font-size:13.5px;margin-bottom:6px">${t('payment_method_lbl')}</strong>
       ${methodPillsHTML('payMethodVal', 'bankily', `updatePayRem(${r},${tot},${alreadyPaid})`)}
 
-      <details class="extra-opts mt-2">
+      <div class="card mt-2" style="background:var(--surface-2);padding:10px 12px">
+        <div class="row" style="gap:8px">
+          <div style="flex:1;min-width:0">
+            <strong style="font-size:13px;display:block">📷 ${tr('فحص صورة إيصال بنكيلي / سداد / مصرفي (AI)', 'Vérifier reçu Bankily / Sedad / Masrvi (IA)', 'Verify Bankily / Sedad / Masrvi receipt (AI)')}</strong>
+            <span class="mut" style="font-size:11.5px">${tr('يقرأ المبلغ والمرجع ويتحقق من التكرار ورقم المحل تلقائيًا', 'Lit montant/référence et vérifie doublon & destinataire', 'Extracts amount/ref & checks duplicate/recipient')}</span>
+          </div>
+          <input id="payReceiptFile" type="file" accept="image/*" hidden onchange="scanPayReceipt(event,'${n}',${r},${tot},${alreadyPaid})">
+          <button type="button" id="payScanBtn" class="sm acc" onclick="document.getElementById('payReceiptFile').click()">${tr('فحص إيصال', 'Scanner', 'Scan')}</button>
+        </div>
+        <div id="payScanResult" class="wa-direct-result" hidden></div>
+      </div>
+
+      <details id="payRefDetails" class="extra-opts mt-2">
         <summary>${t('pay_ref_placeholder')} · ${t('pay_date_lbl')}</summary>
         <div class="grid" style="margin-top:8px">
           <label style="margin:0">${t('pay_ref_placeholder')}
-            <input name="r" placeholder="${esc(tr('مثال: رقم إشعار Bankily', 'Ex : Référence Bankily', 'e.g. Bankily reference'))}">
+            <input id="payRefInput" name="r" placeholder="${esc(tr('مثال: رقم إشعار Bankily', 'Ex : Référence Bankily', 'e.g. Bankily reference'))}" oninput="updatePayRem(${r},${tot},${alreadyPaid})">
           </label>
           <label style="margin:0">${t('pay_date_lbl')}
             <input name="d" type="date" value="${day(0)}" max="${day(0)}" required>
@@ -1197,6 +1219,120 @@ export function payForm(n, initialMode = 'partial') {
   const dlgEl = document.getElementById('dlg');
   if (dlgEl) dlgEl.scrollTop = 0;
   if (isPartial) document.getElementById('payAmtInput')?.focus({ preventScroll: true });
+}
+
+async function compressReceiptFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(tr('تعذّرت قراءة الصورة', 'Lecture image échouée', 'Image read failed')));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve({ base64: String(reader.result || '').split(',')[1] || '', mime: file.type || 'image/jpeg' });
+      img.onload = () => {
+        const maxEdge = 1024;
+        const scale = Math.min(1, maxEdge / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || 1) * scale));
+        const h = Math.max(1, Math.round((img.height || 1) * scale));
+        const cv = document.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = cv.toDataURL('image/jpeg', 0.78);
+        resolve({ base64: dataUrl.split(',')[1] || '', mime: 'image/jpeg' });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function scanPayReceipt(e, invNum, r, tot, alreadyPaid) {
+  const file = e.target?.files?.[0];
+  if (e.target) e.target.value = '';
+  if (!file) return;
+
+  const box = document.getElementById('payScanResult');
+  const btn = document.getElementById('payScanBtn');
+  const showBox = (cls, html) => {
+    if (!box) return;
+    box.className = `wa-direct-result ${cls}`;
+    box.innerHTML = html;
+    box.hidden = false;
+  };
+
+  if (S.DEMO) {
+    const demoRef = 'BK-' + String(Date.now()).slice(-6);
+    const amtInp = document.getElementById('payAmtInput');
+    const refInp = document.getElementById('payRefInput');
+    const det = document.getElementById('payRefDetails');
+    if (amtInp) amtInp.value = r;
+    if (refInp) refInp.value = demoRef;
+    if (det) det.open = true;
+    const bankBtn = document.querySelector('[data-for="payMethodVal"] button[data-method="bankily"]');
+    if (bankBtn) pickMethod('payMethodVal', 'bankily', bankBtn);
+    updatePayRem(r, tot, alreadyPaid);
+    showBox('ok', esc(tr(`معاينة تجريبية: تم التحقق من إيصال Bankily ✓ — ${f(r)} · مرجع ${demoRef}`, `Démo : reçu Bankily vérifié ✓ — ${f(r)} · Réf ${demoRef}`, `Demo: Bankily receipt verified ✓ — ${f(r)} · Ref ${demoRef}`)));
+    return;
+  }
+
+  if (isOfflineNow() || S.OFFLINE) {
+    return showBox('err', esc(tr('فحص صور الإيصالات بالذكاء الاصطناعي يتطلب اتصالًا بالإنترنت.', 'La vérification IA des reçus nécessite Internet.', 'AI receipt verification requires internet.')));
+  }
+  if (!isPro() && !hasProTrial()) {
+    return showUpgrade(
+      tr('فحص إيصالات بنكيلي/سداد/مصرفي بالذكاء الاصطناعي', 'Vérification IA des reçus Bankily/Sedad/Masrvi', 'AI Receipt Verification'),
+      tr('ميزة Pro: افحص لقطات شاشة بنكيلي وسداد ومصرفي تلقائيًا لكشف التكرار والتحقق من رقم المحل والمبلغ.', 'Fonction Pro : scannez les captures Bankily/Sedad/Masrvi pour détecter les doublons et vérifier le bénéficiaire.', 'Pro feature: verify Bankily/Sedad/Masrvi screenshots automatically for duplicates and recipient match.')
+    );
+  }
+  if (!isPro()) consumeProTrial(tr('فاحص الإيصالات AI', 'Scanner de reçus IA', 'AI Receipt Verifier'));
+
+  if (btn) { btn.disabled = true; btn.textContent = tr('جارٍ الفحص…', 'Analyse…', 'Scanning…'); }
+  showBox('ok', esc(tr('جارٍ قراءة الإيصال والتحقق من المبلغ ورقم العملية…', 'Lecture du reçu et vérification en cours…', 'Reading receipt & checking ref/recipient…')));
+
+  try {
+    const { base64, mime } = await compressReceiptFile(file);
+    const { data: { session } } = await S.db.auth.getSession();
+    const curMethod = document.getElementById('payMethodVal')?.value || 'bankily';
+    const resp = await fetch(apiUrl('/api/payments/verify-receipt'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+      body: JSON.stringify({
+        workspace_id: S.WS,
+        invoice_number: invNum,
+        expected_amount: r,
+        method_hint: curMethod,
+        image_base64: base64,
+        image_mime: mime
+      })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.verification) {
+      throw new Error(data.error || tr('تعذّر تحليل صورة الإيصال، حاول بصورة أوضح.', 'Impossible d’analyser le reçu.', 'Could not analyze receipt image.'));
+    }
+    const ver = data.verification;
+    if (ver.method && ['bankily', 'sedad', 'masrvi'].includes(ver.method)) {
+      const mBtn = document.querySelector(`[data-for="payMethodVal"] button[data-method="${ver.method}"]`);
+      if (mBtn) pickMethod('payMethodVal', ver.method, mBtn);
+    }
+    const amtInp = document.getElementById('payAmtInput');
+    const refInp = document.getElementById('payRefInput');
+    const det = document.getElementById('payRefDetails');
+    if (ver.amount > 0 && amtInp) amtInp.value = Math.min(r, ver.amount);
+    if (ver.reference && refInp) { refInp.value = ver.reference; if (det) det.open = true; }
+    updatePayRem(r, tot, alreadyPaid);
+
+    const warnHtml = (ver.warnings || []).length
+      ? `<ul style="margin:6px 0 0;padding-inline-start:18px;font-weight:600">${ver.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>`
+      : '';
+    showBox(ver.ok ? 'ok' : 'err', `${esc(ver.summaryAr)}${warnHtml}`);
+  } catch (err) {
+    showBox('err', esc(err.message || tr('تعذّر فحص الإيصال', 'Échec de vérification', 'Verification failed')));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = tr('فحص إيصال', 'Scanner', 'Scan'); }
+  }
 }
 
 export function setPayAmt(val, r, tot, alreadyPaid) {
@@ -1443,6 +1579,10 @@ export function show(n) {
         <button class="sm" onclick="print()">PDF</button>
         <button class="sm" onclick="dupInv('${n}')">${tr('تكرار', 'Dupliquer', 'Duplicate')} ${bizTag()}</button>
       </div>
+      <div class="grid mt-1" style="margin-top:8px;gap:8px">
+        <button type="button" class="sm" onclick="printThermalReceipt('${n}',58)">🖨️ ${tr('إيصال حراري 58mm', 'Ticket 58mm', 'Thermal 58mm')}</button>
+        <button type="button" class="sm" onclick="printThermalReceipt('${n}',80)">🖨️ ${tr('إيصال حراري 80mm', 'Ticket 80mm', 'Thermal 80mm')}</button>
+      </div>
       ${(S.WA.qr_connected || S.DEMO) ? `
         <div class="grid mt-1" style="margin-top:8px">
           <button type="button" class="sm p" onclick="sendInvViaAgent('${n}','image')">${tr('إرسال صورة عبر الوكيل', 'Envoyer image (Agent)', 'Send image (Agent)')}</button>
@@ -1452,6 +1592,63 @@ export function show(n) {
       ${!v.draft ? `<button type="button" class="sm danger mt-1" style="width:100%;margin-top:8px" onclick="delInv('${n}')">${t('btn_delete_inv')}</button>` : ''}
     </div>
   `);
+}
+
+export function printThermalReceipt(n, widthMm = 80) {
+  const v = get(n);
+  if (!v) return;
+  const items = (v.items && v.items.length) ? v.items : [{ description: pn(v), unit_price: v.t }];
+  const s = st(v);
+  const taxMeta = [S.BZ?.nif ? `NIF: ${S.BZ.nif}` : '', S.BZ?.rc ? `RC: ${S.BZ.rc}` : ''].filter(Boolean).join(' · ');
+  const mroEquiv = v.t > 0 ? `≈ ${(Math.round(v.t * 10)).toLocaleString('en-US')} ${t('mro_equiv')}` : '';
+
+  let el = document.getElementById('thermalPrintRoot');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'thermalPrintRoot';
+    document.body.appendChild(el);
+  }
+  el.className = `thermal-ticket ${widthMm === 58 ? 'w58' : 'w80'}`;
+  el.innerHTML = `
+    <div class="tt-head">
+      <div class="tt-shop">${esc(S.BIZ)}</div>
+      ${S.BZ?.phone ? `<div class="tt-sub"><bdi dir="ltr">${esc(S.BZ.phone)}</bdi></div>` : ''}
+      ${taxMeta ? `<div class="tt-sub"><bdi dir="ltr">${esc(taxMeta)}</bdi></div>` : ''}
+    </div>
+    <div class="tt-sep"></div>
+    <div class="tt-meta">
+      <div><strong>${tr('فاتورة', 'Facture', 'Invoice')}:</strong> <bdi dir="ltr">${esc(n)}</bdi></div>
+      <div><strong>${t('due_lbl')}:</strong> <bdi dir="ltr">${esc(v.due)}</bdi></div>
+      <div><strong>${t('client_name_lbl')}:</strong> ${esc(clientName(v.c))}</div>
+      <div><strong>${t('status_lbl')}:</strong> ${esc(statusLabel(s))}</div>
+    </div>
+    <div class="tt-sep"></div>
+    <div class="tt-items">
+      ${items.map(it => `<div class="tt-line"><span>${esc(it.description)}</span><strong><bdi>${f(it.unit_price)}</bdi></strong></div>`).join('')}
+    </div>
+    <div class="tt-sep"></div>
+    <div class="tt-line tt-total"><span>${t('total_lbl')}</span><strong><bdi>${f(v.t)}</bdi></strong></div>
+    ${mroEquiv ? `<div class="tt-sub" style="text-align:center">${esc(mroEquiv)}</div>` : ''}
+    <div class="tt-line"><span>${t('paid_lbl')}</span><span><bdi>${f(paid(v))}</bdi></span></div>
+    <div class="tt-line"><span>${t('remaining_lbl')}</span><strong><bdi>${f(rem(v))}</bdi></strong></div>
+    ${(v.pay || []).length ? `
+      <div class="tt-sep"></div>
+      ${v.pay.map(p => `<div class="tt-sub"><bdi dir="ltr">${esc(p.d)}</bdi> · ${esc(payMethodLabel(p.m))}${p.r ? ` (${esc(p.r)})` : ''}: ${f(p.a)}</div>`).join('')}
+    ` : ''}
+    ${payLines().length ? `<div class="tt-sep"></div><div class="tt-sub">${payLines().map(esc).join('<br>')}</div>` : ''}
+    <div class="tt-sep"></div>
+    <div class="tt-foot">${tr('شكرًا لتعاملكم معنا', 'Merci pour votre confiance', 'Thank you for your business')}</div>
+  `;
+
+  const cls = widthMm === 58 ? 'printing-thermal-58' : 'printing-thermal-80';
+  document.body.classList.add('printing-thermal', cls);
+  const cleanup = () => {
+    document.body.classList.remove('printing-thermal', 'printing-thermal-58', 'printing-thermal-80');
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  window.print();
+  setTimeout(cleanup, 1500);
 }
 
 export async function shareInvoice(n) {
@@ -1471,7 +1668,8 @@ export async function shareInvoice(n) {
     [t('remaining_lbl'), f(rem(v))],
     [t('due_lbl'), v.due]
   ];
-  const pl = payLines();
+  const taxMeta = [S.BZ?.nif ? `NIF: ${S.BZ.nif}` : '', S.BZ?.rc ? `RC: ${S.BZ.rc}` : ''].filter(Boolean).join(' · ');
+  const pl = [...payLines(), ...(taxMeta ? [taxMeta] : [])];
   const c = document.createElement('canvas');
   c.width = 1080;
   c.height = 540 + rows.length * 88 + pl.length * 54;

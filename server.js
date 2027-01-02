@@ -6,15 +6,17 @@ import express from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { resolveInvoiceState } from './lib/invoice-state.js';
 import { encryptToken, decryptToken, verifyMetaSignature, timingSafeEqualStr } from './lib/crypto.js';
-import { generateWhatsAppReply, trainWhatsAppAgent, normalizeTraining, transcribeVoiceNote, pickVariedGreeting } from './lib/whatsapp-ai.js';
+import { generateWhatsAppReply, trainWhatsAppAgent, normalizeTraining, transcribeVoiceNote, pickVariedGreeting, extractJson, extractTextFromGeminiParts } from './lib/whatsapp-ai.js';
 import { WhatsAppQRManager } from './lib/whatsapp-qr.js';
 import { generateInvoiceReply } from './lib/invoice-ai.js';
 import { generateInventoryReply } from './lib/inventory-ai.js';
 import { renderInvoicePng, renderInvoicePdf } from './lib/invoice-render.js';
 import { compressImageBuffer, compressBase64Image } from './lib/image-compress.js';
+import { runHedgedModels, fetchWithAbort } from './lib/ai-hedge.js';
 import {
   normalizeMrPhoneStrict,
   verifyBankilyReceipt,
+  verifyMobileMoneyReceipt,
   mergeCatalogWithStock,
   checkStockAvailability
 } from './lib/bankily-verify.js';
@@ -1563,10 +1565,14 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v53',
+      version: 'v54',
       cors: true,
       starter_plan_supported: true,
       trial_start_endpoint_supported: true,
+      receipt_scanner_supported: true,
+      thermal_print_supported: true,
+      backup_restore_supported: true,
+      barcode_pos_supported: true,
       offline_pwa_supported: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(aiKey),
@@ -1888,6 +1894,158 @@ export function createApp(opts = {}) {
       });
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'تعذر تفعيل التجربة المجانية' });
+    }
+  });
+
+  // In-app AI mobile-money receipt screenshot verifier (Bankily / Sedad / Masrvi) — Pro & 30-day Trial
+  app.post('/api/payments/verify-receipt', async (req, res) => {
+    const t0 = Date.now();
+    aiInFlight += 1;
+    try {
+      const rl = checkRateLimit('ai', req, 30, 10 * 60 * 1000);
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'طلبات سريعة جدًا — انتظر بضع ثوانٍ ثم حاول مجددًا.' });
+      }
+      const { workspace_id, image_base64, image_mime, expected_amount, method_hint } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+      if (typeof image_base64 !== 'string' || image_base64.trim().length < 20) {
+        return res.status(400).json({ error: 'أرفق صورة إيصال صالحة للفحص.' });
+      }
+
+      const { isAdmin, userSb } = await authMember(req, workspace_id);
+      const { ws, db } = await loadWorkspace(getAdminSb(), workspace_id, userSb);
+      if (ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
+      const trial = evaluateTrial(ws, isAdmin);
+      if (trial.isTrial) {
+        if (trial.expired) {
+          return res.status(403).json({ error: trial.isStarter ? STARTER_NO_AI_MSG : TRIAL_EXPIRED_MSG });
+        }
+        await ensureTrialStarted(ws, db);
+      }
+
+      const cap = consumeAiMonthlyCap(ws.id, 'receipt', isAdmin);
+      if (!cap.allowed) {
+        return res.status(429).json({ error: `بلغت الحد الشهري العادل لفاحص الإيصالات (${cap.limit} طلب/شهر).` });
+      }
+
+      const comp = await compressBase64Image(image_base64, String(image_mime || 'image/jpeg'), {
+        maxEdge: 1024,
+        quality: 75,
+        maxBytes: 450 * 1024
+      });
+
+      const apiKey = String(process.env.AI_API_KEY || '').trim();
+      const promptText = [
+        'اقرأ لقطة شاشة إيصال التحويل المالي الموريتاني (Bankily أو Sedad أو Masrvi) بدقة عالية وأعد JSON فقط بدون أي شرح خارج JSON:',
+        '{"is_receipt":true|false,"method":"bankily"|"sedad"|"masrvi","amount":number,"reference":"string","date":"YYYY-MM-DD","time":"HH:MM","sender":"string","recipient":"string"}',
+        'قواعد صارمة:',
+        '- استخرج المبلغ بالأوقية الجديدة (MRU) كرقم فقط.',
+        '- استخرج رقم العملية/المرجع (Reference / ID / N° Opération) بدقة تامة.',
+        '- استخرج رقم/اسم المستلم (Beneficiary / Destinataire / المستلم).',
+        '- استخرج التاريخ بصيغة YYYY-MM-DD (إن كان يوم/شهر/سنة حوّله إلى YYYY-MM-DD).',
+        '- إذا لم تكن الصورة إيصال تحويل مالي، اجعل is_receipt=false.'
+      ].join('\n');
+
+      let rawReply = '';
+      let usedModel = 'custom';
+      if (typeof opts.receiptAiCaller === 'function') {
+        rawReply = await opts.receiptAiCaller({
+          imageBase64: comp.base64,
+          imageMime: comp.mimeType,
+          prompt: promptText,
+          methodHint: method_hint || 'bankily'
+        });
+      } else {
+        if (!apiKey || apiKey.length < 20) {
+          return res.status(503).json({ error: 'مفتاح الذكاء الاصطناعي غير مضبوط على الخادم لفحص الإيصالات.' });
+        }
+        const hedged = await runHedgedModels({
+          models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'],
+          hedgeDelayMs: 6500,
+          primaryTimeoutMs: 26000,
+          backupTimeoutMs: 22000,
+          totalTimeoutMs: 48000,
+          runModel: async (model, { signal, timeoutMs }) => {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+            const r = await fetchWithAbort(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{
+                  role: 'user',
+                  parts: [
+                    { text: promptText },
+                    { inlineData: { mimeType: comp.mimeType || 'image/jpeg', data: comp.base64 } }
+                  ]
+                }],
+                generationConfig: { temperature: 0.1, maxOutputTokens: 320 }
+              })
+            }, timeoutMs, signal);
+            if (!r.ok) {
+              const errTxt = await r.text().catch(() => '');
+              const e = new Error(`Gemini ${r.status}: ${errTxt.slice(0, 160)}`);
+              e.status = r.status;
+              throw e;
+            }
+            const data = await r.json();
+            const txt = extractTextFromGeminiParts(data?.candidates?.[0]?.content?.parts || []);
+            if (!txt) throw new Error('رد فارغ من نموذج الرؤية');
+            return txt;
+          }
+        });
+        rawReply = hedged.result;
+        usedModel = hedged.model;
+      }
+
+      let parsedReceipt = {};
+      if (typeof rawReply === 'object' && rawReply !== null) {
+        parsedReceipt = rawReply;
+      } else {
+        const rawTxt = String(rawReply || '').trim();
+        const fenced = rawTxt.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        const cand = fenced ? fenced[1].trim() : rawTxt;
+        const sIdx = cand.indexOf('{');
+        const eIdx = cand.lastIndexOf('}');
+        if (sIdx !== -1 && eIdx > sIdx) {
+          try { parsedReceipt = JSON.parse(cand.slice(sIdx, eIdx + 1)); } catch (_) {}
+        }
+      }
+
+      const existingRefs = new Set(getSeenPaymentRefs(ws.id));
+      if (db) {
+        try {
+          const { data: payRows } = await db
+            .from('payments')
+            .select('reference')
+            .eq('workspace_id', ws.id)
+            .order('created_at', { ascending: false })
+            .limit(300);
+          if (Array.isArray(payRows)) {
+            for (const pr of payRows) {
+              if (pr?.reference) existingRefs.add(String(pr.reference));
+            }
+          }
+        } catch (_) {}
+      }
+
+      const verification = verifyMobileMoneyReceipt({
+        receipt: parsedReceipt,
+        methodHint: method_hint || 'bankily',
+        shopAccounts: ws.transfer_accounts || {},
+        expectedAmount: Number(expected_amount || 0),
+        existingRefs: Array.from(existingRefs),
+        todayDate: currentToday()
+      });
+
+      const ms = Date.now() - t0;
+      res.setHeader('X-Response-Time-Ms', String(ms));
+      res.setHeader('X-AI-Model', String(usedModel));
+      return res.json({ ok: true, verification, model: usedModel, elapsed_ms: ms });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذّر فحص صورة الإيصال' });
+    } finally {
+      aiInFlight = Math.max(0, aiInFlight - 1);
     }
   });
 

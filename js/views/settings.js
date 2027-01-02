@@ -1,9 +1,9 @@
-import { S, isPro, isStarter, hasBusinessTier, run, resetApp, brand, getOwnerName, getLoginWhatsApp, getBrandIdentity, getOwnerInitials, avatarBadgeHTML, BRAND_PRESETS } from '../state.js';
-import { isOfflineNow, enqueueOfflineAction, clearOfflineWorkspace, mergePreservingLockedTransferKeys } from '../offline.js';
+import { S, isPro, isStarter, hasBusinessTier, run, resetApp, brand, getOwnerName, getLoginWhatsApp, getBrandIdentity, getOwnerInitials, avatarBadgeHTML, BRAND_PRESETS, persistInventoryMeta } from '../state.js';
+import { isOfflineNow, makeTempId, enqueueOfflineAction, clearOfflineWorkspace, mergePreservingLockedTransferKeys } from '../offline.js';
 import { esc, f, L, PAYK, payKeyLabel, open_, fail, ok, sum, toast, SITE_URL, APP_VERSION, getApiBase, apiUrl, pwInput, IMG_OK, compressAvatarFile, svgToPngDataUrl } from '../utils.js';
 import { t, tr, getLang, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
-import { plansComparisonHTML, requireStarter, requirePro, proTag, bizTag, supportWaLink, SUPPORT_PHONE_DISPLAY, getTrialStatus, getTrialStartIso, TRIAL_DAYS } from '../plans.js';
+import { LIMITS, plansComparisonHTML, requireStarter, requirePro, proTag, bizTag, supportWaLink, SUPPORT_PHONE_DISPLAY, getTrialStatus, getTrialStartIso, TRIAL_DAYS } from '../plans.js';
 
 let PROF_DRAFT = {
   avatar: '',
@@ -12,6 +12,8 @@ let PROF_DRAFT = {
   brandColor: '#0B3A46',
   brandAccent: '#F5A623'
 };
+let RESTORE_DRAFT = null;
+let CSV_DRAFT = { kind: 'products', rows: [] };
 
 function setRow(iconName, label, fn, endHtml = '', icoTone = '') {
   return `
@@ -430,7 +432,7 @@ export function more() {
       ${setRow('store', t('shop_info'), 'bizForm()')}
       ${setRow('star', t('plans_lbl'), 'plans()', `<span class="${isPro() ? 'pro-pill' : isStarter() ? 'starter-pill' : 'mut'}">${planBadge}</span>`, 'acc')}
       ${setRow('headset', t('contact_support'), "window.open(supportWaLink(),'_blank','noopener')", `<bdi dir="ltr">${SUPPORT_PHONE_DISPLAY}</bdi>`, 'ok')}
-      ${setRow('backup', t('backup_lbl'), 'exportBackup()', hasBusinessTier() ? '' : bizTag())}
+      ${setRow('backup', tr('النسخ الاحتياطي والاستيراد (JSON / Excel)', 'Sauvegarde & Import (JSON / Excel)', 'Backup & Import (JSON / Excel)'), 'backupHubModal()', `<span class="tag paid">${tr('مجاني', 'Gratuit', 'Free')}</span>`)}
       ${setRow('link', t('brand'), 'siteLinkModal()', '<bdi dir="ltr">rawaj-app.onrender.com</bdi>')}
       ${S.ADM ? setRow('shield', t('nav_accounts'), 'go(4)') + setRow('settings', t('admin_panel'), 'settings()') : ''}
       ${!S.DEMO ? setRow('key', t('change_pass'), 'passForm()') : ''}
@@ -444,28 +446,326 @@ export function more() {
 }
 
 export function exportBackup() {
-  if (!requireStarter(
-    tr('النسخ الاحتياطي الكامل (JSON)', 'Sauvegarde complète (JSON)', 'Full Backup (JSON)'),
-    tr('احفظ نسخة احتياطية كاملة من زبنائك وفواتيرك ومصروفاتك على جهازك بضغطة زر في باقة التاجر (600 أوقية) أو Pro.', 'Sauvegardez tous vos clients, factures et dépenses en un clic dès le Forfait Commerçant (600 MRU).', 'Save a full backup of your clients, invoices, and expenses in one click starting from Starter (600 MRU).')
-  )) return;
-
   const safeAccounts = Object.fromEntries(
     Object.entries(S.BZ || {}).filter(([k]) => !String(k).startsWith('_'))
   );
   const data = {
+    version: APP_VERSION,
     exported_at: new Date().toISOString(),
     business: S.BIZ,
     transfer_accounts: safeAccounts,
     clients: S.C,
     services: S.P,
     invoices: S.V,
-    expenses: S.EX
+    expenses: S.EX,
+    stock_invoices: S.STOCK_INVS || []
   };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   a.download = `rawaj-backup-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
-  toast(tr('تم تنزيل النسخة الاحتياطية', 'Sauvegarde téléchargée ✓', 'Backup downloaded ✓'));
+  toast(tr('تم تنزيل النسخة الاحتياطية الكاملة (JSON) ✓', 'Sauvegarde JSON complète téléchargée ✓', 'Full JSON backup downloaded ✓'));
+}
+
+export function parseCsvRows(rawText) {
+  const text = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const firstLine = (text.split('\n').find(l => l.trim()) || '');
+  const sep = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ',';
+  const rows = [];
+  let row = [];
+  let cur = '';
+  let inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"' && text[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') inQ = false;
+      else cur += ch;
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === sep) {
+      row.push(cur.trim());
+      cur = '';
+    } else if (ch === '\n') {
+      row.push(cur.trim());
+      if (row.some(cell => cell !== '')) rows.push(row);
+      row = [];
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  row.push(cur.trim());
+  if (row.some(cell => cell !== '')) rows.push(row);
+  return rows;
+}
+
+function renderBackupHubBody() {
+  const restorePreview = RESTORE_DRAFT ? `
+    <div class="card mt-1" style="background:var(--surface-2);padding:10px 12px;font-size:13px">
+      <strong>${tr('معاينة النسخة الجاهزة للاستعادة:', 'Aperçu de la sauvegarde :', 'Backup ready to restore:')}</strong>
+      <div class="mut mt-1">
+        ${t('nav_clients')}: <strong>${RESTORE_DRAFT.clients.length}</strong> ·
+        ${t('nav_products')}: <strong>${RESTORE_DRAFT.services.length}</strong> ·
+        ${tr('فواتير البضاعة', 'Achats stock', 'Stock invoices')}: <strong>${RESTORE_DRAFT.stock_invoices.length}</strong> ·
+        ${tr('المصروفات', 'Dépenses', 'Expenses')}: <strong>${RESTORE_DRAFT.expenses.length}</strong>
+      </div>
+      <div class="mut" style="font-size:12px;margin-top:4px">${tr('تُدمج السجلات الجديدة فقط بأمان دون حذف بياناتك الحالية أو تكرارها.', 'Fusionne uniquement les éléments manquants sans rien supprimer ni dupliquer.', 'Safely merges missing items without deleting or duplicating existing records.')}</div>
+      <button type="button" class="acc mt-1" style="width:100%" onclick="applyBackupRestore()">${tr('تأكيد استعادة البيانات الآن ✓', 'Confirmer la restauration ✓', 'Confirm restore now ✓')}</button>
+    </div>
+  ` : '';
+
+  const csvPreview = CSV_DRAFT.rows.length ? `
+    <div class="card mt-1" style="background:var(--surface-2);padding:10px 12px;font-size:12.5px">
+      <strong>${tr(`تمت قراءة ${CSV_DRAFT.rows.length} صف جاهز للاستيراد`, `${CSV_DRAFT.rows.length} lignes prêtes à importer`, `${CSV_DRAFT.rows.length} rows ready to import`)}</strong>
+      <div class="mut" style="margin-top:4px">
+        ${CSV_DRAFT.rows.slice(0, 4).map(r => `• ${esc(r.name)}${CSV_DRAFT.kind === 'products' ? ` — ${f(r.price)} (${tr('الكمية', 'Qté', 'Qty')}: ${r.qty})${r.barcode ? ` · ${esc(r.barcode)}` : ''}` : (r.whatsapp ? ` · ${esc(r.whatsapp)}` : '')}`).join('<br>')}
+        ${CSV_DRAFT.rows.length > 4 ? `<br>… +${CSV_DRAFT.rows.length - 4}` : ''}
+      </div>
+      <button type="button" class="p mt-1" style="width:100%" onclick="applyCsvImport()">${tr('استيراد القائمة الآن ✓', 'Importer maintenant ✓', 'Import list now ✓')}</button>
+    </div>
+  ` : '';
+
+  return `
+    <h2>🛡️ ${tr('بياناتك ملكك 100% — نسخ احتياطي واستيراد', 'Vos données à 100 % — Sauvegarde & Import', 'Your Data 100% — Backup & Import')}</h2>
+    <p class="mut" style="margin-top:0">${tr('تصدير واستعادة مجانًا في كل الباقات (بما فيها المجانية). نصيحة: نزّل نسخة كل جمعة واحفظها في واتسابك.', 'Gratuit sur tous les forfaits. Astuce : téléchargez une sauvegarde chaque vendredi.', 'Free on every plan. Tip: download a Friday backup and keep it in your WhatsApp.')}</p>
+
+    <div class="card" style="padding:12px">
+      <strong style="display:block;margin-bottom:8px">1) ${tr('تصدير فوري (مجاني لكل الباقات)', 'Export instantané (gratuit)', 'Instant export (free)')}</strong>
+      <div class="grid" style="margin-top:0;gap:8px">
+        <button type="button" class="p sm" onclick="exportBackup()">${tr('نسخة كاملة (JSON)', 'Sauvegarde (JSON)', 'Full Backup (JSON)')}</button>
+        <button type="button" class="sm" onclick="csvInvoices()">${tr('الفواتير (Excel CSV)', 'Factures (Excel)', 'Invoices (Excel)')}</button>
+        <button type="button" class="sm" onclick="csvExpenses()" style="grid-column:1/-1">${tr('المصروفات (Excel CSV)', 'Dépenses (Excel)', 'Expenses (Excel)')}</button>
+      </div>
+    </div>
+
+    <div class="card mt-2" style="padding:12px">
+      <strong style="display:block;margin-bottom:6px">2) ${tr('استعادة نسخة احتياطية (JSON Restore)', 'Restaurer une sauvegarde (JSON)', 'Restore Backup (JSON)')}</strong>
+      <input type="file" accept=".json,application/json" onchange="onBackupFilePick(event)" style="width:100%">
+      ${restorePreview}
+    </div>
+
+    <div class="card mt-2" style="padding:12px">
+      <strong style="display:block;margin-bottom:6px">3) ${tr('استيراد جماعي من Excel / CSV (من برنامج آخر)', 'Import massif Excel / CSV', 'Bulk Import from Excel / CSV')}</strong>
+      <div class="seg-tabs" style="margin:6px 0 8px">
+        <button type="button" class="${CSV_DRAFT.kind === 'products' ? 'on' : ''}" onclick="setCsvImportKind('products')">${t('nav_products')}</button>
+        <button type="button" class="${CSV_DRAFT.kind === 'clients' ? 'on' : ''}" onclick="setCsvImportKind('clients')">${t('nav_clients')}</button>
+      </div>
+      <div class="mut" style="font-size:12px;margin-bottom:6px">
+        ${CSV_DRAFT.kind === 'products'
+          ? tr('الأعمدة المدعومة: الاسم، سعر البيع، التكلفة، الكمية، التصنيف، الباركود (بفاصلة , أو ;)', 'Colonnes : Nom, Prix, Coût, Quantité, Catégorie, Code-barres (, ou ;)', 'Columns: Name, Price, Cost, Qty, Category, Barcode (, or ;)')
+          : tr('الأعمدة المدعومة: الاسم، رقم واتساب، النشاط، ملاحظات (بفاصلة , أو ;)', 'Colonnes : Nom, WhatsApp/Téléphone, Activité, Notes (, ou ;)', 'Columns: Name, WhatsApp/Phone, Business, Notes (, or ;)')}
+      </div>
+      <input type="file" accept=".csv,text/csv,text/plain" onchange="onCsvImportPick(event)" style="width:100%">
+      ${csvPreview}
+    </div>
+  `;
+}
+
+export function backupHubModal() {
+  RESTORE_DRAFT = null;
+  CSV_DRAFT = { kind: 'products', rows: [] };
+  open_(renderBackupHubBody());
+}
+
+export function setCsvImportKind(kind) {
+  CSV_DRAFT = { kind: kind === 'clients' ? 'clients' : 'products', rows: [] };
+  open_(renderBackupHubBody());
+}
+
+export function onBackupFilePick(e) {
+  const file = e.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || '{}'));
+      if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.clients) && !Array.isArray(parsed.services))) {
+        throw new Error(tr('ملف النسخة الاحتياطية غير صالح.', 'Fichier de sauvegarde invalide.', 'Invalid backup JSON file.'));
+      }
+      RESTORE_DRAFT = {
+        clients: Array.isArray(parsed.clients) ? parsed.clients : [],
+        services: Array.isArray(parsed.services) ? parsed.services : [],
+        expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+        stock_invoices: Array.isArray(parsed.stock_invoices) ? parsed.stock_invoices : [],
+        transfer_accounts: parsed.transfer_accounts && typeof parsed.transfer_accounts === 'object' ? parsed.transfer_accounts : {}
+      };
+      open_(renderBackupHubBody());
+    } catch (err) {
+      toast(err.message || tr('تعذّر قراءة ملف JSON', 'Impossible de lire le fichier JSON', 'Could not parse JSON file'));
+    }
+  };
+  reader.readAsText(file);
+}
+
+export function applyBackupRestore() {
+  const d = RESTORE_DRAFT;
+  if (!d) return;
+  if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
+    return toast(tr('الاستعادة الكاملة تتطلب اتصالًا بالإنترنت للمزامنة الآمنة.', 'La restauration complète nécessite Internet.', 'Full restore requires internet.'));
+  }
+  run(async () => {
+    const existingClients = new Set(S.C.map(c => String(c[0] || '').trim().toLowerCase()));
+    const existingProds = new Set(S.P.map(p => String(p.name || '').trim().toLowerCase()));
+    let addedC = 0;
+    let addedP = 0;
+
+    for (const c of d.clients) {
+      const name = String(Array.isArray(c) ? c[0] : c?.name || '').trim().slice(0, 80);
+      if (!name || existingClients.has(name.toLowerCase())) continue;
+      if (!hasBusinessTier() && S.C.length + addedC >= LIMITS.clients) break;
+      const waVal = String(Array.isArray(c) ? c[1] : c?.whatsapp || '').trim();
+      const bizVal = String(Array.isArray(c) ? c[2] : c?.business || '').trim();
+      const noteVal = String(Array.isArray(c) ? c[3] : c?.notes || '').trim();
+      existingClients.add(name.toLowerCase());
+      if (S.DEMO) {
+        S.C.push([name, waVal, bizVal, noteVal, makeTempId('c')]);
+      } else {
+        ok(await S.db.from('clients').insert({ workspace_id: S.WS, name, whatsapp: waVal, business: bizVal, notes: noteVal }));
+      }
+      addedC++;
+    }
+
+    for (const p of d.services) {
+      const name = String(p?.name || '').trim().slice(0, 80);
+      if (!name || existingProds.has(name.toLowerCase())) continue;
+      if (!hasBusinessTier() && S.P.length + addedP >= LIMITS.services) break;
+      const price = Math.max(0, Number(p?.price ?? p?.default_price ?? 0));
+      const cat = String(p?.cat ?? p?.category ?? 'منتجات').trim().slice(0, 40);
+      const extra = {
+        cost: Math.max(0, Number(p?.cost) || 0),
+        qty: Math.max(0, Math.round(Number(p?.qty) || 0)),
+        minQty: Math.max(0, Math.round(Number(p?.minQty ?? 3) || 0)),
+        soldQty: Math.max(0, Math.round(Number(p?.soldQty) || 0)),
+        photo: typeof p?.photo === 'string' && p.photo.length <= 95000 ? p.photo : '',
+        barcode: String(p?.barcode || '').trim().slice(0, 64)
+      };
+      existingProds.add(name.toLowerCase());
+      if (S.DEMO) {
+        S.P.push({ id: makeTempId('p'), name, price, cat, ...extra, url: '', cycle: 'campaign', status: 'available', client: '', end: '' });
+      } else {
+        const res = ok(await S.db.from('services_or_pages').insert({ workspace_id: S.WS, name, default_price: price, category: cat, cycle: 'campaign', status: 'available' }).select('id').single());
+        S.P.push({ id: res?.id || makeTempId('p'), name, price, cat, ...extra, url: '', cycle: 'campaign', status: 'available', client: '', end: '' });
+      }
+      addedP++;
+    }
+
+    if (d.stock_invoices.length) {
+      const seenStk = new Set((S.STOCK_INVS || []).map(x => x.number));
+      S.STOCK_INVS = [...(S.STOCK_INVS || []), ...d.stock_invoices.filter(x => x?.number && !seenStk.has(x.number))].slice(-40);
+    }
+
+    const safeIncomingTa = Object.fromEntries(
+      Object.entries(d.transfer_accounts || {}).filter(([k]) => !String(k).startsWith('_'))
+    );
+    if (Object.keys(safeIncomingTa).length) {
+      S.BZ = { ...(S.BZ || {}), ...safeIncomingTa };
+    }
+    await persistInventoryMeta();
+    RESTORE_DRAFT = null;
+  }, tr('تمت استعادة النسخة الاحتياطية بنجاح ✓', 'Sauvegarde restaurée avec succès ✓', 'Backup restored successfully ✓'));
+}
+
+export function onCsvImportPick(e) {
+  const file = e.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const rawRows = parseCsvRows(String(reader.result || ''));
+    if (!rawRows.length) return toast(tr('الملف فارغ.', 'Fichier vide.', 'File is empty.'));
+    const hdr = rawRows[0].map(h => h.toLowerCase());
+    const hasHeader = hdr.some(h => /name|nom|اسم|produit|منتج|prix|price|سعر|phone|tel|واتساب|هاتف|client|زبون/.test(h));
+    const dataRows = hasHeader ? rawRows.slice(1) : rawRows;
+    const findCol = (re, fallbackIdx) => {
+      if (!hasHeader) return fallbackIdx;
+      const idx = hdr.findIndex(h => re.test(h));
+      return idx >= 0 ? idx : fallbackIdx;
+    };
+
+    const parsed = [];
+    if (CSV_DRAFT.kind === 'products') {
+      const iName = findCol(/name|nom|اسم|منتج|produit|article|designation/, 0);
+      const iPrice = findCol(/sell|vente|prix|price|بيع|سعر(?!.*صافي|.*شراء|.*تكلف)/, 1);
+      const iCost = findCol(/cost|achat|co[uû]t|صافي|تكلف|شراء/, 2);
+      const iQty = findCol(/qty|quant|stock|كمي|مخزون/, 3);
+      const iCat = findCol(/cat|تصنيف|فئة|famille/, 4);
+      const iBar = findCol(/bar|code|sku|باركود|رمز/, 5);
+      for (const r of dataRows) {
+        const name = String(r[iName] || '').trim().slice(0, 80);
+        if (!name) continue;
+        const cleanNum = v => Number(String(v || '0').replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[^\d.]/g, '')) || 0;
+        parsed.push({
+          name,
+          price: Math.max(0, cleanNum(r[iPrice])),
+          cost: Math.max(0, cleanNum(r[iCost])),
+          qty: Math.max(0, Math.round(cleanNum(r[iQty] ?? 1))),
+          cat: String(r[iCat] || '').trim().slice(0, 40),
+          barcode: String(r[iBar] || '').trim().slice(0, 64)
+        });
+      }
+    } else {
+      const iName = findCol(/name|nom|اسم|زبون|client/, 0);
+      const iPhone = findCol(/phone|tel|wa|whats|واتساب|هاتف|رقم/, 1);
+      const iBiz = findCol(/biz|business|shop|soci|محل|نشاط|شركة/, 2);
+      const iNotes = findCol(/note|remarque|ملاحظ/, 3);
+      for (const r of dataRows) {
+        const name = String(r[iName] || '').trim().slice(0, 80);
+        if (!name) continue;
+        parsed.push({
+          name,
+          whatsapp: String(r[iPhone] || '').trim().slice(0, 24),
+          business: String(r[iBiz] || '').trim().slice(0, 60),
+          notes: String(r[iNotes] || '').trim().slice(0, 120)
+        });
+      }
+    }
+    CSV_DRAFT = { kind: CSV_DRAFT.kind, rows: parsed.slice(0, 250) };
+    open_(renderBackupHubBody());
+  };
+  reader.readAsText(file);
+}
+
+export function applyCsvImport() {
+  const { kind, rows } = CSV_DRAFT;
+  if (!rows.length) return;
+  if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
+    return toast(tr('الاستيراد الجماعي يتطلب اتصالًا بالإنترنت.', 'L’import massif nécessite Internet.', 'Bulk import requires internet.'));
+  }
+  run(async () => {
+    if (kind === 'products') {
+      const seen = new Set(S.P.map(p => String(p.name || '').trim().toLowerCase()));
+      let added = 0;
+      for (const item of rows) {
+        if (seen.has(item.name.toLowerCase())) continue;
+        if (!hasBusinessTier() && S.P.length + added >= LIMITS.services) break;
+        seen.add(item.name.toLowerCase());
+        const extra = { cost: item.cost, qty: item.qty, minQty: 3, soldQty: 0, photo: '', barcode: item.barcode };
+        if (S.DEMO) {
+          S.P.push({ id: makeTempId('p'), name: item.name, price: item.price, cat: item.cat, ...extra, url: '', cycle: 'campaign', status: 'available', client: '', end: '' });
+        } else {
+          const res = ok(await S.db.from('services_or_pages').insert({ workspace_id: S.WS, name: item.name, default_price: item.price, category: item.cat || 'منتجات', cycle: 'campaign', status: 'available' }).select('id').single());
+          S.P.push({ id: res?.id || makeTempId('p'), name: item.name, price: item.price, cat: item.cat, ...extra, url: '', cycle: 'campaign', status: 'available', client: '', end: '' });
+        }
+        added++;
+      }
+      if (added > 0) await persistInventoryMeta();
+    } else {
+      const seen = new Set(S.C.map(c => String(c[0] || '').trim().toLowerCase()));
+      let added = 0;
+      for (const item of rows) {
+        if (seen.has(item.name.toLowerCase())) continue;
+        if (!hasBusinessTier() && S.C.length + added >= LIMITS.clients) break;
+        seen.add(item.name.toLowerCase());
+        if (S.DEMO) {
+          S.C.push([item.name, item.whatsapp, item.business, item.notes, makeTempId('c')]);
+        } else {
+          ok(await S.db.from('clients').insert({ workspace_id: S.WS, name: item.name, whatsapp: item.whatsapp, business: item.business, notes: item.notes }));
+        }
+        added++;
+      }
+    }
+    CSV_DRAFT = { kind, rows: [] };
+  }, tr('تم استيراد القائمة بنجاح ✓', 'Liste importée avec succès ✓', 'List imported successfully ✓'));
 }
 
 export function plans() {
@@ -481,7 +781,18 @@ export function bizForm() {
     <p class="mut">${tr('تظهر على الفاتورة وفي بطاقة الدفع الرقمية ورسائل واتساب.', 'Affichées sur vos factures, la carte de paiement et les messages WhatsApp.', 'Displayed on your invoices, payment card, and WhatsApp messages.')}</p>
     <form onsubmit="saveBiz(event)">
       ${Object.keys(PAYK).map(k => `<label>${payKeyLabel(k)}<input name="${k}" maxlength="80" value="${esc(S.BZ[k] || '')}"></label>`).join('')}
-      <button class="p mt-1" style="width:100%">${tr('حفظ', 'Enregistrer', 'Save')}</button>
+      <details class="extra-opts mt-1" ${(S.BZ?.nif || S.BZ?.rc) ? 'open' : ''}>
+        <summary>${tr('بيانات رسمية اختيارية على الفاتورة (NIF / RC)', 'Infos légales optionnelles (NIF / RC)', 'Optional legal IDs on invoices (NIF / RC)')}</summary>
+        <div class="grid" style="margin-top:8px">
+          <label style="margin:0">${tr('الرقم الضريبي (NIF)', 'NIF (Fiscal)', 'Tax ID (NIF)')}
+            <input name="nif" dir="ltr" maxlength="40" placeholder="00123456" value="${esc(S.BZ?.nif || '')}">
+          </label>
+          <label style="margin:0">${tr('السجل التجاري (RC)', 'Registre (RC)', 'Commercial Reg (RC)')}
+            <input name="rc" dir="ltr" maxlength="40" placeholder="RC 12345" value="${esc(S.BZ?.rc || '')}">
+          </label>
+        </div>
+      </details>
+      <button class="p mt-2" style="width:100%">${tr('حفظ', 'Enregistrer', 'Save')}</button>
     </form>
   `);
 }
@@ -489,6 +800,8 @@ export function bizForm() {
 export function saveBiz(e) {
   e.preventDefault();
   const x = Object.fromEntries(new FormData(e.target));
+  x.nif = String(x.nif || '').trim().slice(0, 40);
+  x.rc = String(x.rc || '').trim().slice(0, 40);
   for (const [k, v] of Object.entries(S.BZ || {})) {
     if (k.startsWith('_')) x[k] = v;
   }

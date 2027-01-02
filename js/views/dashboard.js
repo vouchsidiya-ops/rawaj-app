@@ -87,6 +87,7 @@ export function dailyCashboxCardHTML(showExpBtn = false) {
           ${cb.todayExp > 0 ? `${t('expenses_lbl')}: <strong class="overdue"><bdi dir="ltr">-${f(cb.todayExp)}</bdi></strong>` : `${t('collected_lbl')}: <strong style="color:var(--ink)"><bdi>${f(cb.totalIn)}</bdi></strong>`}
         </span>
         <div class="fin-foot-btns">
+          <button type="button" class="sm" onclick="cashboxAuditModal()">${tr('جرد الدرج', 'Clôture caisse', 'Cash audit')}</button>
           ${showExpBtn ? `<button type="button" class="sm" onclick="expForm()">${t('new_expense')}</button>` : ''}
           <a class="btn sm p" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waText)}">
             ${ico('whatsapp', 15)}
@@ -96,6 +97,80 @@ export function dailyCashboxCardHTML(showExpBtn = false) {
       </div>
     </div>
   `;
+}
+
+function cashFloatKey(dateStr) {
+  return `rawaj_cash_float_${S.WS || 'demo'}_${dateStr}`;
+}
+
+export function cashboxAuditModal() {
+  const cb = calcDailyCashbox();
+  let savedFloat = 0;
+  try { savedFloat = Number(localStorage.getItem(cashFloatKey(cb.date)) || 0) || 0; } catch (_) {}
+  const expectedDrawer = Math.round((savedFloat + cb.cash - cb.todayExp) * 100) / 100;
+  open_(`
+    <h2>🧾 ${tr('جرد وإغلاق صندوق اليوم', 'Clôture & écart de caisse', 'Daily Cashbox Closing Audit')}</h2>
+    <p class="mut" style="margin-top:0">${tr('قارن النقد الموجود فعليًا في الدرج مع المتوقع لاكتشاف أي عجز أو فائض فورًا.', 'Comparez les espèces comptées au montant attendu pour détecter tout écart.', 'Compare counted cash in the drawer against expected cash to spot any variance.')}</p>
+    <div class="card" style="background:var(--surface-2);padding:12px;font-size:13.5px">
+      <div class="row"><span>${t('today_cash')}</span><strong><bdi>${f(cb.cash)}</bdi></strong></div>
+      <div class="row mt-1"><span>${t('expenses_lbl')}</span><strong class="overdue"><bdi dir="ltr">-${f(cb.todayExp)}</bdi></strong></div>
+      <div class="row mt-1" style="padding-top:6px;border-top:1px solid var(--line)"><span>Bankily / Sedad / Masrvi</span><strong><bdi>${f(cb.bankily + cb.sedad + cb.masrvi)}</bdi></strong></div>
+    </div>
+    <div class="grid mt-2" style="margin-top:10px">
+      <label style="margin:0">${tr('رصيد بداية اليوم (الفكة)', 'Fond de caisse initial', 'Opening float')}
+        <input id="cbFloatInput" type="number" min="0" step="1" value="${savedFloat}" oninput="updateCashboxAudit()">
+      </label>
+      <label style="margin:0">${tr('المعدود فعليًا في الدرج', 'Espèces comptées', 'Actual cash counted')}
+        <input id="cbCountedInput" type="number" min="0" step="1" placeholder="${expectedDrawer}" oninput="updateCashboxAudit()">
+      </label>
+    </div>
+    <div id="cbAuditResult" class="card mt-2" style="padding:12px"></div>
+    <a id="cbAuditWaBtn" class="btn p mt-2" style="width:100%" target="_blank" rel="noopener" href="#">
+      ${ico('whatsapp', 16)}<span>${tr('مشاركة تقرير الجرد عبر واتساب', 'Partager la clôture sur WhatsApp', 'Share closing report via WhatsApp')}</span>
+    </a>
+  `);
+  updateCashboxAudit();
+}
+
+export function updateCashboxAudit() {
+  const cb = calcDailyCashbox();
+  const floatVal = Math.max(0, Number(document.getElementById('cbFloatInput')?.value || 0) || 0);
+  try { localStorage.setItem(cashFloatKey(cb.date), String(floatVal)); } catch (_) {}
+  const countedRaw = document.getElementById('cbCountedInput')?.value;
+  const hasCounted = countedRaw !== undefined && countedRaw !== '';
+  const countedVal = hasCounted ? Math.max(0, Number(countedRaw) || 0) : null;
+  const expected = Math.round((floatVal + cb.cash - cb.todayExp) * 100) / 100;
+  const variance = hasCounted ? Math.round((countedVal - expected) * 100) / 100 : null;
+  const varStatus = !hasCounted
+    ? tr('أدخل المبلغ المعدود في الدرج لحساب الفرق', 'Saisissez le montant compté pour voir l’écart', 'Enter counted cash to see variance')
+    : Math.abs(variance) < 0.01
+      ? tr('مطابق تمامًا ✓ (لا يوجد عجز ولا فائض)', 'Caisse exacte ✓ (aucun écart)', 'Exact match ✓ (zero variance)')
+      : variance > 0
+        ? tr(`فائض في الدرج: +${f(variance)}`, `Excédent de caisse : +${f(variance)}`, `Cash surplus: +${f(variance)}`)
+        : tr(`عجز في الدرج: -${f(Math.abs(variance))}`, `Manquant de caisse : -${f(Math.abs(variance))}`, `Cash shortage: -${f(Math.abs(variance))}`);
+  const cls = !hasCounted ? 'mut' : Math.abs(variance) < 0.01 || variance > 0 ? 'paid' : 'overdue';
+
+  const box = document.getElementById('cbAuditResult');
+  if (box) {
+    box.innerHTML = `
+      <div class="row"><span>${tr('المتوقع في الدرج (نقدًا)', 'Attendu en caisse (espèces)', 'Expected cash in drawer')}</span><strong class="pri-val"><bdi>${f(expected)}</bdi></strong></div>
+      ${hasCounted ? `<div class="row mt-1"><span>${tr('المعدود فعليًا', 'Compté réellement', 'Actual counted')}</span><strong><bdi>${f(countedVal)}</bdi></strong></div>` : ''}
+      <div class="mt-1 ${cls}" style="font-weight:800;font-size:14px;padding-top:6px;border-top:1px solid var(--line)">${varStatus}</div>
+    `;
+  }
+  const waBtn = document.getElementById('cbAuditWaBtn');
+  if (waBtn) {
+    const lines = [
+      `🧾 ${tr('تقرير إغلاق وجرد الصندوق', 'Rapport de clôture de caisse', 'Cashbox Closing Audit')} — ${S.BIZ} (${cb.date})`,
+      `• ${tr('رصيد البداية', 'Fond initial', 'Opening float')}: ${f(floatVal)}`,
+      `• ${t('today_cash')}: ${f(cb.cash)}`,
+      ...(cb.todayExp > 0 ? [`• ${t('expenses_lbl')}: -${f(cb.todayExp)}`] : []),
+      `• ${tr('المتوقع بالدرج', 'Attendu', 'Expected')}: ${f(expected)}`,
+      ...(hasCounted ? [`• ${tr('المعدود فعليًا', 'Compté', 'Counted')}: ${f(countedVal)}`, `• ${varStatus}`] : []),
+      `• Bankily: ${f(cb.bankily)} | Sedad: ${f(cb.sedad)} | Masrvi: ${f(cb.masrvi)}`
+    ];
+    waBtn.href = `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
+  }
 }
 
 function onbSkipKey() {

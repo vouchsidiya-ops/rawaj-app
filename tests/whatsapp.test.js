@@ -10,7 +10,7 @@ import { buildInvoiceSvg, renderInvoicePng, renderInvoicePdf } from '../lib/invo
 import { extractInvoiceResponse, sanitizeInvoiceMessages, compactContext, generateInvoiceReply } from '../lib/invoice-ai.js';
 import { extractInventoryResponse, compactInventoryContext, sanitizeInventoryMessages, generateInventoryReply } from '../lib/inventory-ai.js';
 import { compressImageBuffer, compressBase64Image } from '../lib/image-compress.js';
-import { normalizeMrPhoneStrict, verifyBankilyReceipt, mergeCatalogWithStock, checkStockAvailability } from '../lib/bankily-verify.js';
+import { normalizeMrPhoneStrict, verifyBankilyReceipt, verifyMobileMoneyReceipt, mergeCatalogWithStock, checkStockAvailability } from '../lib/bankily-verify.js';
 import { createApp, getPlanQuotaLimit, TRIAL_DAYS, TRIAL_MS, evaluateTrial, isStarterWorkspace, STARTER_NO_AI_MSG, MONTHLY_WA_LIMIT } from '../server.js';
 import {
   saveOfflineSnapshot,
@@ -307,9 +307,13 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v53');
+    assert.equal(hj.version, 'v54');
     assert.equal(hj.starter_plan_supported, true);
     assert.equal(hj.trial_start_endpoint_supported, true);
+    assert.equal(hj.receipt_scanner_supported, true);
+    assert.equal(hj.thermal_print_supported, true);
+    assert.equal(hj.backup_restore_supported, true);
+    assert.equal(hj.barcode_pos_supported, true);
     assert.equal(hj.offline_pwa_supported, true);
     assert.equal(hj.bankily_verify_supported, true);
     assert.equal(hj.invoice_truth_check_supported, true);
@@ -2757,11 +2761,11 @@ test('v53: terminology rename (بيع سريع / زبون / الزبناء), DB-
       }
     }
 
-    // 5. Verify v53 version bumps, DB-lock client guards, and mobile/Dark Mode CSS polish
+    // 5. Verify v54 version bumps, DB-lock client guards, and mobile/Dark Mode CSS polish
     const utilsSrc = await fs.readFile(path.resolve('js/utils.js'), 'utf8');
-    assert.ok(utilsSrc.includes("APP_VERSION = 'v53'"), 'js/utils.js must declare v53');
+    assert.ok(utilsSrc.includes("APP_VERSION = 'v54'"), 'js/utils.js must declare v54');
     const swSrc = await fs.readFile(path.resolve('sw.js'), 'utf8');
-    assert.ok(swSrc.includes("CACHE = 'rawaj-v53'"), 'sw.js must bump cache to rawaj-v53');
+    assert.ok(swSrc.includes("CACHE = 'rawaj-v54'"), 'sw.js must bump cache to rawaj-v54');
     const plansSrc = await fs.readFile(path.resolve('js/plans.js'), 'utf8');
     assert.ok(plansSrc.includes("/api/trial/start"), 'plans.js must use /api/trial/start');
     assert.ok(!plansSrc.includes(".from('workspaces').update"), 'plans.js must not directly update workspaces table');
@@ -2775,6 +2779,260 @@ test('v53: terminology rename (بيع سريع / زبون / الزبناء), DB-
     await new Promise(resolve => srv.close(resolve));
   }
 });
+
+test('v54: free backup/restore & CSV import, offline stock sync, NIF/RC, POS barcode/search, thermal 58/80mm print, cashbox audit & multi-wallet AI receipt verifier', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+
+  // 1. Unit-test verifyMobileMoneyReceipt across Bankily, Sedad, and Masrvi
+  const today = '2027-01-02';
+  const shopAccounts = { bankily: '27690914', sedad: '36112233', masrvi: '46998877' };
+  const okSedad = verifyMobileMoneyReceipt({
+    receipt: { is_receipt: true, method: 'Sedad', amount: 1500, reference: 'SD-994411', date: today, recipient: '+222 36 11 22 33' },
+    shopAccounts,
+    expectedAmount: 1500,
+    existingRefs: ['SD-000001'],
+    todayDate: today
+  });
+  assert.equal(okSedad.ok, true);
+  assert.equal(okSedad.status, 'valid_full');
+  assert.equal(okSedad.method, 'sedad');
+  assert.equal(okSedad.amount, 1500);
+
+  const partialMasrvi = verifyMobileMoneyReceipt({
+    receipt: { is_receipt: true, method: 'Masrvi', amount: 600, reference: 'MS-778899', date: today, recipient: '46998877' },
+    shopAccounts,
+    expectedAmount: 1000,
+    existingRefs: [],
+    todayDate: today
+  });
+  assert.equal(partialMasrvi.ok, true);
+  assert.equal(partialMasrvi.status, 'valid_partial');
+  assert.equal(partialMasrvi.method, 'masrvi');
+
+  const dupBankily = verifyMobileMoneyReceipt({
+    receipt: { is_receipt: true, method: 'Bankily', amount: 1000, reference: 'BK-55555', date: today, recipient: '27690914' },
+    shopAccounts,
+    expectedAmount: 1000,
+    existingRefs: ['bk-55555'],
+    todayDate: today
+  });
+  assert.equal(dupBankily.ok, false);
+  assert.equal(dupBankily.status, 'rejected');
+  assert.ok(dupBankily.reasons.includes('duplicate_ref'));
+
+  const wrongRecip = verifyMobileMoneyReceipt({
+    receipt: { is_receipt: true, method: 'Bankily', amount: 1000, reference: 'BK-88888', date: today, recipient: '44001122' },
+    shopAccounts,
+    expectedAmount: 1000,
+    existingRefs: [],
+    todayDate: today
+  });
+  assert.equal(wrongRecip.ok, false);
+  assert.ok(wrongRecip.reasons.includes('wrong_recipient'));
+
+  const stale = verifyMobileMoneyReceipt({
+    receipt: { is_receipt: true, method: 'Bankily', amount: 1000, reference: 'BK-77777', date: '2026-12-25', recipient: '27690914' },
+    shopAccounts,
+    expectedAmount: 1000,
+    existingRefs: [],
+    todayDate: today
+  });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.status, 'warning');
+  assert.ok(stale.reasons.includes('stale_date'));
+
+  // 2. Test POST /api/payments/verify-receipt endpoint (Pro success, duplicate DB ref reject, Starter 403)
+  const proWs = { id: 'ws-v54-pro', name: 'متجر رواج', plan: 'pro', active: true, transfer_accounts: { bankily: '27690914', sedad: '36112233', masrvi: '46998877' } };
+  const starterWs = { id: 'ws-v54-starter', name: 'متجر تاجر', plan: 'basic', active: true, transfer_accounts: { _plan_tier: 'starter', _trial_revoked: true } };
+  const wsMap = new Map([[proWs.id, proWs], [starterWs.id, starterWs]]);
+  const payRows = [{ reference: 'BK-OLD-111' }];
+  let nextReceiptPayload = { is_receipt: true, method: 'sedad', amount: 1500, reference: 'SD-NEW-222', date: today, recipient: '36112233' };
+
+  const mockSb = {
+    from(table) {
+      let tid = null;
+      const q = {
+        select() { return q; },
+        eq(_c, v) { tid = v; return q; },
+        order() { return q; },
+        limit() { return q; },
+        async single() {
+          if (table === 'workspaces') return { data: wsMap.get(tid) || null, error: null };
+          return { data: null, error: null };
+        },
+        async maybeSingle() { return q.single(); },
+        then(resolve) {
+          if (table === 'payments') return resolve({ data: payRows, error: null });
+          return resolve({ data: [], error: null });
+        }
+      };
+      return q;
+    }
+  };
+
+  const tinyPng = await sharp({ create: { width: 40, height: 40, channels: 3, background: { r: 255, g: 255, b: 255 } } }).png().toBuffer();
+  const tinyB64 = tinyPng.toString('base64');
+
+  const app = createApp({
+    serviceSupabaseFactory: () => mockSb,
+    authOverride: async () => ({ user: { id: 'u-v54' }, isAdmin: false, userSb: mockSb }),
+    todayDateFn: () => today,
+    receiptAiCaller: async () => JSON.stringify(nextReceiptPayload)
+  });
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    // 2a. Valid Sedad receipt on Pro
+    const rOk = await fetch(`${base}/api/payments/verify-receipt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: proWs.id, image_base64: tinyB64, image_mime: 'image/png', expected_amount: 1500, method_hint: 'sedad' })
+    });
+    assert.equal(rOk.status, 200);
+    const jOk = await rOk.json();
+    assert.equal(jOk.ok, true);
+    assert.equal(jOk.verification.ok, true);
+    assert.equal(jOk.verification.method, 'sedad');
+    assert.equal(jOk.verification.reference, 'SD-NEW-222');
+
+    // 2b. Duplicate reference from DB payments rejected
+    nextReceiptPayload = { is_receipt: true, method: 'bankily', amount: 1500, reference: 'BK-OLD-111', date: today, recipient: '27690914' };
+    const rDup = await fetch(`${base}/api/payments/verify-receipt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: proWs.id, image_base64: tinyB64, image_mime: 'image/png', expected_amount: 1500 })
+    });
+    assert.equal(rDup.status, 200);
+    const jDup = await rDup.json();
+    assert.equal(jDup.verification.ok, false);
+    assert.equal(jDup.verification.status, 'rejected');
+    assert.ok(jDup.verification.reasons.includes('duplicate_ref'));
+
+    // 2c. Starter account blocked with 403 + STARTER_NO_AI_MSG
+    const rStarter = await fetch(`${base}/api/payments/verify-receipt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: starterWs.id, image_base64: tinyB64, image_mime: 'image/png', expected_amount: 500 })
+    });
+    assert.equal(rStarter.status, 403);
+    assert.equal((await rStarter.json()).error, STARTER_NO_AI_MSG);
+
+    // 3. Offline stock sync test: coalesced update_inventory_meta + tempId->UUID remapping + locked key preservation
+    const memStore = new Map();
+    const fakeStorage = {
+      getItem: k => (memStore.has(k) ? memStore.get(k) : null),
+      setItem: (k, v) => { memStore.set(k, String(v)); },
+      removeItem: k => { memStore.delete(k); }
+    };
+    const wsId = 'ws-offline-v54';
+    const serverWs = {
+      id: wsId,
+      transfer_accounts: {
+        bankily: '27690914',
+        _plan_tier: 'starter',
+        _trial_revoked: true,
+        _inventory: { items: {}, stock_invoices: [] }
+      }
+    };
+    const offlineDb = {
+      from(tbl) {
+        return {
+          insert(row) {
+            return {
+              select() {
+                return {
+                  async single() {
+                    if (tbl === 'services_or_pages') return { data: { id: 'uuid-prod-1' }, error: null };
+                    return { data: { id: 'uuid-gen' }, error: null };
+                  }
+                };
+              }
+            };
+          },
+          select() {
+            return {
+              eq() {
+                return {
+                  async maybeSingle() { return { data: serverWs, error: null }; }
+                };
+              }
+            };
+          },
+          update(patch) {
+            return {
+              async eq() {
+                Object.assign(serverWs, patch);
+                return { data: null, error: null };
+              }
+            };
+          }
+        };
+      }
+    };
+    enqueueOfflineAction(wsId, 'add_product', { tempId: 'tmp_p1', name: 'شاحن أصلي', price: 500, cost: 300, qty: 10, barcode: '6123456789012' }, fakeStorage);
+    enqueueOfflineAction(wsId, 'update_inventory_meta', { inventory: { items: { tmp_p1: { cost: 300, qty: 9, minQty: 3, soldQty: 1, photo: '', barcode: '6123456789012' } }, stock_invoices: [] } }, fakeStorage);
+    enqueueOfflineAction(wsId, 'update_inventory_meta', { inventory: { items: { tmp_p1: { cost: 300, qty: 7, minQty: 3, soldQty: 3, photo: '', barcode: '6123456789012' } }, stock_invoices: [{ number: 'STK-101', totalCost: 3000 }] } }, fakeStorage);
+    assert.equal(getOfflineQueue(wsId, fakeStorage).length, 2, 'Consecutive update_inventory_meta actions must coalesce into 1');
+    const syncRes = await syncOfflineQueue({ db: offlineDb, wsId, storage: fakeStorage });
+    assert.equal(syncRes.synced, 2);
+    assert.equal(syncRes.remaining, 0);
+    assert.equal(serverWs.transfer_accounts._plan_tier, 'starter', 'Offline inventory sync must preserve DB-locked _plan_tier');
+    assert.equal(serverWs.transfer_accounts._trial_revoked, true, 'Offline inventory sync must preserve DB-locked _trial_revoked');
+    assert.equal(serverWs.transfer_accounts._inventory.items['uuid-prod-1'].qty, 7, 'Offline stock qty must sync under remapped UUID');
+    assert.equal(serverWs.transfer_accounts._inventory.items['uuid-prod-1'].barcode, '6123456789012', 'Offline barcode must persist');
+    assert.equal(serverWs.transfer_accounts._inventory.stock_invoices.length, 1);
+
+    // 4. Optional NIF/RC rendered on invoice SVG when set, omitted when empty
+    const svgWithTax = buildInvoiceSvg({
+      shopName: 'متجر الأمل',
+      invoiceNumber: 'RW-540',
+      date: today,
+      items: [{ description: 'حاسوب', unit_price: 25000 }],
+      total: 25000,
+      transferAccounts: { nif: '00668095', rc: 'RC-9988' }
+    });
+    assert.ok(svgWithTax.includes('NIF: 00668095'), 'Invoice SVG must render optional NIF');
+    assert.ok(svgWithTax.includes('RC: RC-9988'), 'Invoice SVG must render optional RC');
+
+    const svgNoTax = buildInvoiceSvg({
+      shopName: 'متجر الأمل',
+      invoiceNumber: 'RW-541',
+      date: today,
+      items: [{ description: 'حاسوب', unit_price: 25000 }],
+      total: 25000,
+      transferAccounts: {}
+    });
+    assert.ok(!svgNoTax.includes('NIF:'), 'Invoice SVG must omit NIF when not configured');
+
+    // 5. Static regression guards for v54 upgrades
+    const invSrc = await fs.readFile(path.resolve('js/views/invoices.js'), 'utf8');
+    assert.ok(invSrc.includes("const disc = hasBusinessTier() ? Math.min(90"), 'Starter live discount preview bug must stay fixed');
+    assert.ok(invSrc.includes('export function printThermalReceipt'), 'Thermal 58/80mm print must be exported');
+    assert.ok(invSrc.includes('export async function scanPayReceipt'), 'In-app AI receipt scanner must be exported');
+    assert.ok(invSrc.includes('restoreStockForItems'), 'Deleting confirmed invoice must restore stock');
+
+    const setSrc = await fs.readFile(path.resolve('js/views/settings.js'), 'utf8');
+    assert.ok(setSrc.includes('export function backupHubModal'), 'Backup/Restore/CSV hub must exist');
+    assert.ok(setSrc.includes('export function parseCsvRows'), 'CSV parser must exist');
+    assert.ok(setSrc.includes('stock_invoices: S.STOCK_INVS'), 'Backup JSON must include stock_invoices');
+    assert.ok(setSrc.includes('name="nif"') && setSrc.includes('name="rc"'), 'Optional NIF/RC inputs must exist in bizForm');
+    assert.ok(!/export function exportBackup\(\)\s*\{\s*if\s*\(!requireStarter/.test(setSrc), 'JSON backup must be free on Basic tier');
+
+    const repSrc = await fs.readFile(path.resolve('js/views/reports.js'), 'utf8');
+    assert.ok(!/export function csvInvoices\(\)\s*\{\s*if\s*\(!requireStarter/.test(repSrc), 'Excel CSV invoices export must be free on Basic tier');
+    assert.ok(!/export function csvExpenses\(\)\s*\{\s*if\s*\(!requireStarter/.test(repSrc), 'Excel CSV expenses export must be free on Basic tier');
+
+    const posSrc = await fs.readFile(path.resolve('js/views/pos.js'), 'utf8');
+    assert.ok(posSrc.includes('export async function scanBarcode') && posSrc.includes('export function posSetSearch'), 'POS search & barcode scan must exist');
+
+    const dashSrc = await fs.readFile(path.resolve('js/views/dashboard.js'), 'utf8');
+    assert.ok(dashSrc.includes('export function cashboxAuditModal'), 'Cashbox closing audit modal must exist');
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
+
 
 
 
