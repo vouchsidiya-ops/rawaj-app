@@ -1072,7 +1072,7 @@ export function itemForm(i) {
       </div>
       <div class="grid" style="margin-top:0">
         <label>${tr('السعر الصافي (التكلفة)', 'Prix d’achat (coût)', 'Cost price')} <input name="cost" type="number" min="0" step="0.01" required value="${p.cost ?? 0}" oninput="updateProdProfitPreview()"></label>
-        <label>${tr('سعر البيع للعميل', 'Prix de vente', 'Selling price')} <input name="price" type="number" min="0" step="0.01" required value="${p.price}" oninput="updateProdProfitPreview()"></label>
+        <label>${tr('سعر البيع للزبون', 'Prix de vente', 'Selling price')} <input name="price" type="number" min="0" step="0.01" required value="${p.price}" oninput="updateProdProfitPreview()"></label>
       </div>
       <label>${tr('تنبيه نفاد المخزون عند أقل من', 'Alerte stock faible sous', 'Low stock alert below')} <input name="minQty" type="number" min="0" step="1" value="${p.minQty ?? 3}"></label>
 
@@ -1272,10 +1272,10 @@ export function confirmDelPage(i) {
       <div class="mro-warn" style="margin:10px 0">
         <strong>⚠️ ${tr('تنبيه: هذا السجل مرتبط ببيانات موجودة', 'Attention : lié à des données existantes', 'Warning: linked to existing data')}</strong><br>
         ${linkedInvs.length ? `${tr(`مرتبط بـ ${linkedInvs.length} فاتورة (${linkedInvs.slice(0, 3).map(v => v.n).join('، ')}).`, `Lié à ${linkedInvs.length} facture(s) (${linkedInvs.slice(0, 3).map(v => v.n).join(', ')}).`, `Linked to ${linkedInvs.length} invoice(s) (${linkedInvs.slice(0, 3).map(v => v.n).join(', ')}).`)} ` : ''}
-        ${linkedClient ? `${tr(`مرتبط بالعميل: ${esc(linkedClient)}.`, `Lié au client : ${esc(linkedClient)}.`, `Linked to client: ${esc(linkedClient)}.`)} ` : ''}
+        ${linkedClient ? `${tr(`مرتبط بالزبون: ${esc(linkedClient)}.`, `Lié au client : ${esc(linkedClient)}.`, `Linked to client: ${esc(linkedClient)}.`)} ` : ''}
         ${tr('عند الحذف ستبقى الفواتير السابقة محفوظة دون مسح، وسيُزال السجل من قائمة الصفحات فقط.', 'Les factures existantes seront conservées ; seule la page sera retirée.', 'Existing invoices will remain intact; only this page entry will be removed.')}
       </div>
-    ` : `<p class="mut" style="margin:6px 0">${tr('هذا السجل غير مرتبط بأي فاتورة أو عميل، ويمكن حذفه بأمان.', 'Cette page n’est liée à aucune facture ni client et peut être supprimée en toute sécurité.', 'This page is not linked to any invoice or client and can be safely deleted.')}</p>`}
+    ` : `<p class="mut" style="margin:6px 0">${tr('هذا السجل غير مرتبط بأي فاتورة أو زبون، ويمكن حذفه بأمان.', 'Cette page n’est liée à aucune facture ni client et peut être supprimée en toute sécurité.', 'This page is not linked to any invoice or client and can be safely deleted.')}</p>`}
     <div class="row-start mt-2" style="gap:8px">
       <button type="button" class="danger" style="flex:1" onclick="doDelPage(${i})">${tr('تأكيد الحذف', 'Confirmer la suppression', 'Confirm Delete')}</button>
       <button type="button" style="flex:1" onclick="dlg.close()">${t('btn_cancel')}</button>
@@ -1313,7 +1313,7 @@ export function pageForm(i) {
       <label>${tr('السعر الافتراضي', 'Prix par défaut', 'Default price')} <input name="price" type="number" min="0" required value="${p.price}"></label>
       <label>${tr('دورة الفوترة', 'Cycle', 'Billing cycle')} <select name="cycle">${Object.keys(CY).map(k => `<option value="${k}"${k === p.cycle ? ' selected' : ''}>${cyLabel(k)}</option>`).join('')}</select></label>
       <label>${t('status_lbl')} <select name="status">${Object.keys(PS).map(k => `<option value="${k}"${k === p.status ? ' selected' : ''}>${psLabel(k)}</option>`).join('')}</select></label>
-      <label>${t('client_name_lbl')} <select name="client"><option value="">${tr('بلا عميل', 'Aucun client', 'No client')}</option>${opts(S.C.map(c => c[0]), p.client)}</select></label>
+      <label>${t('client_name_lbl')} <select name="client"><option value="">${tr('بلا زبون', 'Aucun client', 'No client')}</option>${opts(S.C.map(c => c[0]), p.client)}</select></label>
       <label>${tr('نهاية الفترة', 'Fin de période', 'Period end')} <input name="end" type="date" value="${p.end}"></label>
       <p id="err" class="overdue"></p>
       <button class="p mt-1" style="width:100%">${t('btn_save')}</button>
@@ -1327,7 +1327,7 @@ export function savePage(e, i) {
   const x = Object.fromEntries(new FormData(e.target));
   x.price = +x.price;
   if ((x.status === 'rented' || x.status === 'renewal') && x.client === '') {
-    e.target.querySelector('#err').textContent = tr('اختر العميل لصفحة مؤجرة.', 'Choisissez un client pour une page louée.', 'Choose a client for a rented page.');
+    e.target.querySelector('#err').textContent = tr('اختر الزبون لصفحة مؤجرة.', 'Choisissez un client pour une page louée.', 'Choose a client for a rented page.');
     return;
   }
   if (x.status === 'available') {

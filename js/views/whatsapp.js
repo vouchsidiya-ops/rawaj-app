@@ -35,7 +35,7 @@ function getBaseSimChips() {
   return [
     tr('السلام عليكم، ما هي خدماتكم وأسعاركم؟', 'Bonjour, quels sont vos produits et vos prix ?', 'Hello, what are your products and prices?'),
     tr('أريد طلب تصوير منتجات احترافي', 'Je veux commander un pack produit', 'I want to order a product'),
-    tr('أرسل لي الفاتورة صورة وPDF', 'Envoyez-moi la facture en image et PDF', 'Send me the invoice as image and PDF'),
+    tr('أرسل لي الفاتورة صورة و PDF', 'Envoyez-moi la facture en image et PDF', 'Send me the invoice as image and PDF'),
     tr('كيف الجو اليوم في نواكشوط؟', 'Quel temps fait-il aujourd’hui à Nouakchott ?', 'How is the weather in Nouakchott today?')
   ];
 }
@@ -371,7 +371,7 @@ async function fetchQrStart(bodyPayload) {
 
 export async function startWaQr(force = false) {
   if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
-    return toast(tr('ربط واتساب يتطلب اتصالًا بالإنترنت — الفواتير والعملاء والدفعات تعمل بدون إنترنت ✓', 'La connexion WhatsApp nécessite Internet — factures, clients et paiements fonctionnent hors ligne ✓', 'Linking WhatsApp requires internet — invoices, clients & payments work offline ✓'));
+    return toast(tr('ربط واتساب يتطلب اتصالًا بالإنترنت — الفواتير والزبناء والدفعات تعمل بدون إنترنت ✓', 'La connexion WhatsApp nécessite Internet — factures, clients et paiements fonctionnent hors ligne ✓', 'Linking WhatsApp requires internet — invoices, clients & payments work offline ✓'));
   }
   if (!S.WA.admin_enabled) return toast(tr('تم إيقاف الوكيل لهذا الحساب من الإدارة', 'Agent désactivé pour ce compte par l’administration', 'Agent disabled for this account by admin'));
   if (!isPro() && !hasProTrial()) {
@@ -427,7 +427,7 @@ export async function startWaQr(force = false) {
 export async function startWaPairing(e) {
   e.preventDefault();
   if (!S.DEMO && (isOfflineNow() || S.OFFLINE)) {
-    return toast(tr('ربط واتساب يتطلب اتصالًا بالإنترنت — الفواتير والعملاء والدفعات تعمل بدون إنترنت ✓', 'La connexion WhatsApp nécessite Internet — factures, clients et paiements fonctionnent hors ligne ✓', 'Linking WhatsApp requires internet — invoices, clients & payments work offline ✓'));
+    return toast(tr('ربط واتساب يتطلب اتصالًا بالإنترنت — الفواتير والزبناء والدفعات تعمل بدون إنترنت ✓', 'La connexion WhatsApp nécessite Internet — factures, clients et paiements fonctionnent hors ligne ✓', 'Linking WhatsApp requires internet — invoices, clients & payments work offline ✓'));
   }
   if (!S.WA.admin_enabled) return toast(tr('تم إيقاف الوكيل لهذا الحساب من الإدارة', 'Agent désactivé par l’administration', 'Agent disabled by admin'));
   if (!isPro() && !hasProTrial()) {
@@ -577,7 +577,7 @@ export function whatsappView() {
             ? tr('وكيل واتساب التلقائي متاح في باقة Pro', 'Agent WhatsApp IA inclus dans Pro', 'WhatsApp AI Agent is included in Pro')
             : tr('انتهت التجربة تلقائيًا بدون أي خصم', 'Essai terminé automatiquement sans frais', 'Trial ended automatically with zero charges')}</h2>
           <p>${isStarterAcct
-            ? tr('أنت حاليًا على <strong>باقة التاجر (600 أوقية/شهر)</strong> — لديك فواتير وعملاء ومنتجات وتقارير بلا حدود + تذكير واتساب اليدوي ✓. لتفعيل الرد التلقائي بالذكاء الاصطناعي وقراءة الصوت والصور (100 رسالة/شهر)، ارتقِ إلى <strong>Pro (1,100 أوقية)</strong>.', 'Vous êtes sur le <strong>Forfait Commerçant (600 MRU/mois)</strong> — tout est illimité avec rappels WhatsApp manuels ✓. Passez à <strong>Pro (1,100 MRU)</strong> pour l’Agent WhatsApp IA (100 messages/mois).', 'You are on the <strong>Merchant Plan (600 MRU/mo)</strong> — unlimited shop tools & manual WhatsApp reminders ✓. Upgrade to <strong>Pro (1,100 MRU)</strong> for the WhatsApp AI Agent (100 messages/mo).')
+            ? tr('أنت حاليًا على <strong>باقة التاجر (600 أوقية/شهر)</strong> — لديك فواتير وزبناء ومنتجات وتقارير بلا حدود + تذكير واتساب اليدوي ✓. لتفعيل الرد التلقائي بالذكاء الاصطناعي وقراءة الصوت والصور (100 رسالة/شهر)، ارتقِ إلى <strong>Pro (1,100 أوقية)</strong>.', 'Vous êtes sur le <strong>Forfait Commerçant (600 MRU/mois)</strong> — tout est illimité avec rappels WhatsApp manuels ✓. Passez à <strong>Pro (1,100 MRU)</strong> pour l’Agent WhatsApp IA (100 messages/mois).', 'You are on the <strong>Merchant Plan (600 MRU/mo)</strong> — unlimited shop tools & manual WhatsApp reminders ✓. Upgrade to <strong>Pro (1,100 MRU)</strong> for the WhatsApp AI Agent (100 messages/mo).')
             : tr('انتهت فترة الشهر المجاني تلقائيًا دون خصم أي مبلغ. اشترك في <strong>Pro</strong> داخل التطبيق ببانكيلي أو سداد أو مصرفي لربط دائم وحصة <strong>100 رسالة شهريًا</strong>!', 'Votre mois gratuit est terminé sans aucun prélèvement. Passez à <strong>Pro</strong> pour une connexion permanente et <strong>100 messages/mois</strong> !', 'Your free month ended with zero charges. Upgrade to <strong>Pro</strong> for permanent connection and <strong>100 messages/month</strong>!')}</p>
           <div class="row-start">
             <button type="button" class="acc" onclick="proSubscribeModal('monthly','pro')">${t('pay_in_app_btn')}</button>
@@ -594,11 +594,11 @@ export function whatsappView() {
       <div class="grid">
         <div class="card">
           <strong>${tr('يسمع الفويس أوفر ويرد بذكاء', 'Écoute les notes vocales & répond', 'Listens to voice notes & replies')}</strong>
-          <p class="mut" style="margin:6px 0 0">${tr('يفهم رسائل العملاء الصوتية وتدرّبه أنت أيضًا بصوتك بدون أي قوالب.', 'Comprend les vocaux clients et se forme librement avec votre voix.', 'Understands customer voice notes and learns directly from your voice.')}</p>
+          <p class="mut" style="margin:6px 0 0">${tr('يفهم رسائل الزبناء الصوتية وتدرّبه أنت أيضًا بصوتك بدون أي قوالب.', 'Comprend les vocaux clients et se forme librement avec votre voix.', 'Understands customer voice notes and learns directly from your voice.')}</p>
         </div>
         <div class="card">
-          <strong>${tr('يرسل الفواتير صورة وPDF', 'Envoie les factures en image & PDF', 'Sends invoices as Image & PDF')}</strong>
-          <p class="mut" style="margin:6px 0 0">${tr('يرد بأسعارك الحقيقية ويرسل الفاتورة للعميل تلقائيًا أو بموافقتك.', 'Répond avec vos vrais tarifs et envoie la facture automatiquement ou après validation.', 'Replies with your real prices and sends invoices automatically or on approval.')}</p>
+          <strong>${tr('يرسل الفواتير صورة و PDF', 'Envoie les factures en image & PDF', 'Sends invoices as Image & PDF')}</strong>
+          <p class="mut" style="margin:6px 0 0">${tr('يرد بأسعارك الحقيقية ويرسل الفاتورة للزبون تلقائيًا أو بموافقتك.', 'Répond avec vos vrais tarifs et envoie la facture automatiquement ou après validation.', 'Replies with your real prices and sends invoices automatically or on approval.')}</p>
         </div>
       </div>
     `;
@@ -624,7 +624,7 @@ export function whatsappView() {
     : isTrialMode
       ? `<span class="pro-pill">${esc(proTrialLabel())}</span>`
       : waCfg.shop_enabled && (isConnected || S.DEMO)
-        ? `<span class="tag paid">${tr('شغّال ويرد على العملاء ✓', 'Actif et répond aux clients ✓', 'Active & replying ✓')}</span>`
+        ? `<span class="tag paid">${tr('شغّال ويرد على الزبناء ✓', 'Actif et répond aux clients ✓', 'Active & replying ✓')}</span>`
         : `<span class="tag draft">${tr('غير مربوط / متوقف', 'Non connecté / Arrêté', 'Disconnected / Stopped')}</span>`;
 
   const mediaMode = training.invoice_media || 'image';
@@ -662,7 +662,7 @@ export function whatsappView() {
 
       <strong style="display:block;margin:12px 0 4px">${tr('تعليم الفاتورة مدفوعة', 'Marquage facture payée', 'Mark invoice as paid')}</strong>
       <p class="mut" style="margin:0 0 8px">${waCfg.auto_mark_paid !== false
-        ? tr('تلقائي: عند التحقق من إيصال بانكيلي يعلّم الوكيل الفاتورة مدفوعة ويرسل نسخة «مدفوعة ✓» للعميل فورًا.', 'Auto : dès vérification du reçu Bankily, l’agent marque la facture payée et l’envoie.', 'Auto: once a Bankily receipt is verified, the agent marks it paid and sends the paid invoice.')
+        ? tr('تلقائي: عند التحقق من إيصال بانكيلي يعلّم الوكيل الفاتورة مدفوعة ويرسل نسخة «مدفوعة ✓» للزبون فورًا.', 'Auto : dès vérification du reçu Bankily, l’agent marque la facture payée et l’envoie.', 'Auto: once a Bankily receipt is verified, the agent marks it paid and sends the paid invoice.')
         : tr('يدوي: يبقي الوكيل الفاتورة غير مدفوعة وينبّهك لتأكيد الدفع وتعليمها مدفوعة بنفسك.', 'Manuel : l’agent garde la facture impayée et vous alerte pour la confirmer manuellement.', 'Manual: the agent keeps the invoice unpaid and alerts you to confirm and mark it paid yourself.')}</p>
       <div class="seg-tabs" id="waMarkPaidTabs">
         <button type="button" class="${waCfg.auto_mark_paid !== false ? 'on' : ''}" onclick="setWaAutoMarkPaid(true)">${tr('تلقائي من الوكيل', 'Automatique (Agent)', 'Automatic (Agent)')}</button>
@@ -915,8 +915,8 @@ export function whatsappView() {
 
     ${S.V.length ? `
       <div class="card mt-2">
-        <strong>🧾 ${tr('أرسل فاتورة لعميلك عبر الوكيل (صورة أو PDF)', 'Envoyer une facture via l’agent (Image ou PDF)', 'Send an invoice via Agent (Image or PDF)')}</strong>
-        <p class="mut" style="margin:4px 0 8px">${tr('اختر أي فاتورة من فواتيرك وأرسلها مباشرة إلى واتساب العميل:', 'Choisissez une facture et envoyez-la directement sur WhatsApp :', 'Pick any invoice and send it directly to the client’s WhatsApp:')}</p>
+        <strong>🧾 ${tr('أرسل فاتورة لزبونك عبر الوكيل (صورة أو PDF)', 'Envoyer une facture via l’agent (Image ou PDF)', 'Send an invoice via Agent (Image or PDF)')}</strong>
+        <p class="mut" style="margin:4px 0 8px">${tr('اختر أي فاتورة من فواتيرك وأرسلها مباشرة إلى واتساب الزبون:', 'Choisissez une facture et envoyez-la directement sur WhatsApp :', 'Pick any invoice and send it directly to the client’s WhatsApp:')}</p>
         <form onsubmit="sendSelectedInvViaAgent(event)">
           <label>${tr('اختر الفاتورة', 'Choisir la facture', 'Select invoice')}
             <select name="inv_num">
@@ -944,7 +944,7 @@ export function whatsappView() {
 
       <form onsubmit="sendWaDirect(event)" id="waDirectForm">
         ${S.C.length ? `
-          <label>${tr('اختر من قائمة عملاء المحل (اختياري)', 'Choisir un client de la boutique (optionnel)', 'Pick from shop clients (optional)')}
+          <label>${tr('اختر من قائمة زبناء المحل (اختياري)', 'Choisir un client de la boutique (optionnel)', 'Pick from shop clients (optional)')}
             <select id="waDirectClientPick" onchange="onWaDirectClientSelect(this.value)">
               <option value="">${tr('— أو اكتب رقم الزبون مباشرة أدناه —', '— Ou saisissez le numéro ci-dessous —', '— Or type customer number below —')}</option>
               ${S.C.map((c, idx) => `<option value="${idx}" ${waCfg.direct_phone && waNum(c[1]) === waNum(waCfg.direct_phone) ? 'selected' : ''}>${esc(c[0])}${c[1] ? ' · ' + esc(c[1]) : ''}</option>`).join('')}
@@ -1014,7 +1014,7 @@ export function whatsappView() {
         <div class="tile-3d"><img src="assets/ico-whatsapp.jpg" alt=""></div>
         <div>
           <h2 style="margin:0">${tr('وكيل واتساب الذكي', 'Agent WhatsApp IA', 'Smart WhatsApp Agent')}</h2>
-          <div class="mut">${tr('يقرأ الصور وإيصالات بانكيلي، يسمع الفويس أوفر 🎙️، يبيع من المخزون ويرسل الفواتير صورة وPDF', 'Lit les photos & reçus Bankily, écoute les vocaux 🎙️, vend du stock et envoie factures PNG & PDF', 'Reads photos & Bankily receipts, listens to voice notes 🎙️, sells from stock & sends PNG/PDF invoices')}</div>
+          <div class="mut">${tr('يقرأ الصور وإيصالات بانكيلي، يسمع الفويس أوفر 🎙️، يبيع من المخزون ويرسل الفواتير صورة و PDF', 'Lit les photos & reçus Bankily, écoute les vocaux 🎙️, vend du stock et envoie factures PNG & PDF', 'Reads photos & Bankily receipts, listens to voice notes 🎙️, sells from stock & sends PNG/PDF invoices')}</div>
         </div>
       </div>
       ${statusBadge}
@@ -1843,7 +1843,7 @@ export async function sendInvViaAgent(invNum, format = 'image') {
     return;
   }
 
-  if (!phone) return toast(tr('لا يوجد رقم واتساب مسجّل لهذا العميل', 'Aucun numéro WhatsApp pour ce client', 'No WhatsApp number for this client'));
+  if (!phone) return toast(tr('لا يوجد رقم واتساب مسجّل لهذا الزبون', 'Aucun numéro WhatsApp pour ce client', 'No WhatsApp number for this client'));
   toast(tr('جارٍ تجهيز وإرسال الفاتورة…', 'Préparation et envoi de la facture…', 'Preparing & sending invoice…'));
   try {
     const { data: { session } } = await S.db.auth.getSession();

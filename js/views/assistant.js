@@ -8,7 +8,7 @@ function getChips() {
   return [
     tr('رتّب لي الفواتير حسب الأولوية والديون', 'Trie mes factures par priorité et dettes', 'Sort my invoices by priority and debt'),
     tr('ما هي الفواتير المتأخرة الآن؟', 'Quelles factures sont en retard ?', 'Which invoices are overdue right now?'),
-    tr('من أكثر عميل عليه مبالغ متبقية؟', 'Quel client a le plus gros solde dû ?', 'Which client owes the most?'),
+    tr('من أكثر زبون عليه مبالغ متبقية؟', 'Quel client a le plus gros solde dû ?', 'Which client owes the most?'),
     tr('لخّص لي وضع الفواتير والدفعات', 'Résume mes factures et encaissements', 'Summarize my invoices and collections')
   ];
 }
@@ -95,7 +95,7 @@ function localAnswer(q) {
     const openC = cInvs.filter(v => !v.draft && rem(v) > 0);
     return {
       text: tr(
-        `وضع فواتير العميل **${cName}**:\n• عدد الفواتير: ${cInvs.length}\n• إجمالي المتبقي عليه: **${f(owed)}**\n${cInvs.slice(-5).map(line).join('\n') || 'لا توجد فواتير مسجلة.'}`,
+        `وضع فواتير الزبون **${cName}**:\n• عدد الفواتير: ${cInvs.length}\n• إجمالي المتبقي عليه: **${f(owed)}**\n${cInvs.slice(-5).map(line).join('\n') || 'لا توجد فواتير مسجلة.'}`,
         `Factures du client **${cName}** :\n• Nombre de factures : ${cInvs.length}\n• Reste dû total : **${f(owed)}**\n${cInvs.slice(-5).map(line).join('\n') || 'Aucune facture enregistrée.'}`,
         `Invoices for **${cName}**:\n• Total invoices: ${cInvs.length}\n• Total remaining: **${f(owed)}**\n${cInvs.slice(-5).map(line).join('\n') || 'No invoices recorded.'}`
       ),
@@ -132,8 +132,8 @@ function localAnswer(q) {
     const byClient = S.C.map((c, i) => ({ name: c[0], owed: clientDue(i) })).filter(x => x.owed > 0).sort((a, b) => b.owed - a.owed);
     return {
       text: byClient.length
-        ? `${tr('العملاء حسب أعلى دين متبقٍ', 'Clients par dette restante', 'Clients by highest balance')}:\n${byClient.slice(0, 5).map((x, idx) => `${idx + 1}. **${x.name}**: ${f(x.owed)}`).join('\n')}`
-        : tr('لا توجد ديون متبقية على أي عميل حاليًا ✓', 'Aucune dette restante actuellement ✓', 'No remaining client debts right now ✓'),
+        ? `${tr('الزبناء حسب أعلى دين متبقٍ', 'Clients par dette restante', 'Clients by highest balance')}:\n${byClient.slice(0, 5).map((x, idx) => `${idx + 1}. **${x.name}**: ${f(x.owed)}`).join('\n')}`
+        : tr('لا توجد ديون متبقية على أي زبون حاليًا ✓', 'Aucune dette restante actuellement ✓', 'No remaining client debts right now ✓'),
       actions: byClient.length ? [{ type: 'sort_invoices', by: 'highest_rem' }] : []
     };
   }
@@ -262,7 +262,7 @@ export function assistantView() {
       <div>
         <span class="pro-pill lg">${isPro() ? 'PRO' : isTrial ? `${t('trial_banner_cta')} · ${esc(proTrialLabel())}` : 'PRO'}</span>
         <h2 style="margin-top:8px">${esc(name)}</h2>
-        <p>${tr('ينظّم ويرتّب فواتيرك داخل التطبيق، يكشف المتأخرات والديون، ويجيب عن أي سؤال يخص فواتيرك وعملائك فورًا.', 'Organise vos factures, détecte les retards et répond instantanément à toute question sur vos clients.', 'Organizes your invoices, spots overdue balances, and answers any question about your clients instantly.')}</p>
+        <p>${tr('ينظّم ويرتّب فواتيرك داخل التطبيق، يكشف المتأخرات والديون، ويجيب عن أي سؤال يخص فواتيرك وزبنائك فورًا.', 'Organise vos factures, détecte les retards et répond instantanément à toute question sur vos clients.', 'Organizes your invoices, spots overdue balances, and answers any question about your clients instantly.')}</p>
         ${blocked ? `<button class="acc" onclick="showUpgrade('${esc(name)}')">${tr('افتح مساعد الفواتير في PRO', 'Débloquer avec PRO', 'Unlock with PRO')}</button>` : ''}
       </div>
       <div class="hero-art-stage" style="display:flex;justify-content:center">
@@ -280,7 +280,7 @@ export function assistantView() {
           ? tr('باقة التاجر (600 أوقية) لا تشمل مساعد الفواتير بالذكاء الاصطناعي', 'Le Forfait Commerçant (600 MRU) n’inclut pas l’assistant IA', 'Merchant Plan (600 MRU) does not include the AI Invoice Assistant')
           : tr('انتهى الشهر المجاني تلقائياً بدون أي خصم', 'Mois gratuit terminé sans frais', 'Free month ended with zero charges')}</strong>
         <p class="mut">${trSt.isStarter
-          ? tr('كل فواتيرك وعملائك ومنتجاتك وتقاريرك غير محدودة ✓. للترقية لمزايا الذكاء الاصطناعي اختر باقة Pro (1,100 أوقية/شهر).', 'Vos factures, clients, produits et rapports sont illimités ✓. Passez à Pro (1,100 MRU/mois) pour activer l’IA.', 'Your invoices, clients, products & reports are unlimited ✓. Upgrade to Pro (1,100 MRU/mo) to unlock AI.')
+          ? tr('كل فواتيرك وزبنائك ومنتجاتك وتقاريرك غير محدودة ✓. للترقية لمزايا الذكاء الاصطناعي اختر باقة Pro (1,100 أوقية/شهر).', 'Vos factures, clients, produits et rapports sont illimités ✓. Passez à Pro (1,100 MRU/mois) pour activer l’IA.', 'Your invoices, clients, products & reports are unlimited ✓. Upgrade to Pro (1,100 MRU/mo) to unlock AI.')
           : tr('اشترك في Pro للمتابعة.', 'Passez à Pro pour continuer.', 'Upgrade to Pro to continue.')}</p>
         <button class="acc" onclick="proSubscribeModal('monthly','pro')">${t('pay_in_app_btn')}</button>
       </div>
@@ -314,7 +314,7 @@ export function assistantView() {
               ${!isMe ? `${actionsHTML(m, i)}<div class="msg-actions"><button type="button" class="msg-copy" onclick="copyAgentMsg(${i})">${tr('نسخ', 'Copier', 'Copy')}</button></div>` : ''}
             </div>`;
         }).join('')
-      : `<div class="msg">${tr(`أهلًا 👋 أنا <strong>${name}</strong>. اسألني أي شيء عن فواتيرك وعملائك.`, `Bonjour 👋 Je suis <strong>${name}</strong>. Posez-moi toute question sur vos factures et clients.`, `Hi 👋 I’m <strong>${name}</strong>. Ask me anything about your invoices and clients.`)}</div>`}
+      : `<div class="msg">${tr(`أهلًا 👋 أنا <strong>${name}</strong>. اسألني أي شيء عن فواتيرك وزبنائك.`, `Bonjour 👋 Je suis <strong>${name}</strong>. Posez-moi toute question sur vos factures et clients.`, `Hi 👋 I’m <strong>${name}</strong>. Ask me anything about your invoices and clients.`)}</div>`}
     ${S.WAIT ? `<div class="msg msg-wait">${esc(S.WAIT_MSG || tr('جارٍ تحليل فواتيرك…', 'Analyse de vos factures…', 'Analyzing your invoices…'))}</div>` : ''}
     </div>
 
@@ -522,7 +522,7 @@ function markDone(mi, ai) {
 
 async function createInvoiceAction(a) {
   const ci = findClientIdx(a.client);
-  if (ci < 0) throw new Error(tr(`العميل «${a.client}» غير موجود. أضفه من تبويب العملاء أولًا ثم أعد الطلب.`, `Client « ${a.client} » introuvable. Ajoutez-le d’abord dans Clients.`, `Client "${a.client}" not found. Add them in Clients first.`));
+  if (ci < 0) throw new Error(tr(`الزبون «${a.client}» غير موجود. أضفه من تبويب الزبناء أولًا ثم أعد الطلب.`, `Client « ${a.client} » introuvable. Ajoutez-le d’abord dans Clients.`, `Client "${a.client}" not found. Add them in Clients first.`));
   const lines = a.items.map(it => {
     const svc = S.P.find(p => p.name && (it.description.includes(p.name) || p.name.includes(it.description)));
     return {
@@ -612,7 +612,7 @@ export async function runAgentAction(mi, ai) {
       if (!v) return toast(tr('الفاتورة غير موجودة', 'Facture introuvable', 'Invoice not found'));
       if (rem(v) <= 0) return toast(tr('هذه الفاتورة مسددة بالكامل', 'Déjà réglée', 'Already paid'));
       const phone = clientWa(v.c);
-      if (!phone) return toast(tr('لا يوجد رقم واتساب لهذا العميل', 'Aucun numéro WhatsApp', 'No WhatsApp number'));
+      if (!phone) return toast(tr('لا يوجد رقم واتساب لهذا الزبون', 'Aucun numéro WhatsApp', 'No WhatsApp number'));
       const msg = tr(
         `السلام عليكم ${clientName(v.c)}، تذكير ودي من ${S.BIZ}: المتبقي من الفاتورة ${v.n} هو ${f(rem(v))} واستحقاقها ${v.due}. شكرًا لتعاونكم!`,
         `Bonjour ${clientName(v.c)}, rappel aimable de ${S.BIZ} : reste dû sur la facture ${v.n} = ${f(rem(v))} (échéance ${v.due}). Merci !`,

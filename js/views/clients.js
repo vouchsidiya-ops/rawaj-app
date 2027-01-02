@@ -69,7 +69,7 @@ export function clients() {
     <div class="debt-navy-card">
       <div class="debt-navy-lbl">${t('total_debts')}</div>
       <div class="debt-navy-val"><bdi>${f(totalDebt)}</bdi></div>
-      <div class="debt-navy-sub">${S.C.length} ${t('clients_plural')} · ${debtorsCount} ${tr('عليه رصيد', 'avec solde', 'with balance')}</div>
+      <div class="debt-navy-sub">${S.C.length} ${t('clients_plural')} · ${debtorsCount} ${tr(debtorsCount === 1 ? 'عليه دين' : 'عليهم دين', 'avec solde', 'with balance')}</div>
     </div>
 
     <div class="row" style="gap:8px;margin-bottom:12px">
@@ -88,7 +88,7 @@ export function clients() {
     ${list.length
       ? list.map(({ c, i, d, totalPaid }) => {
           const invCount = S.V.filter(v => v.c == i && !v.draft).length;
-          const initial = (c[0] || tr('ع', 'C', 'C')).trim()[0];
+          const initial = (c[0] || tr('ز', 'C', 'C')).trim()[0];
           const isVip = totalPaid >= 15000;
           const badge = clientStatus(i);
           return `
@@ -103,7 +103,7 @@ export function clients() {
                   <div class="fin-sub"><bdi>${esc(c[1] || '—')}</bdi>${c[2] ? ' · ' + esc(c[2]) : ''}</div>
                 </div>
                 <div class="fin-end">
-                  <strong class="fin-amt" style="color:${d > 0 ? 'var(--bad)' : 'var(--pri)'}"><bdi>${f(d)}</bdi></strong>
+                  <strong class="fin-amt ${d > 0 ? 'overdue' : ''}"><bdi>${f(d)}</bdi></strong>
                   <div style="margin-top:3px"><span class="tag ${badge.cls}">${badge.label}</span></div>
                 </div>
               </div>
@@ -160,7 +160,7 @@ export function clientSheet(i) {
       <button type="button" class="sheet-act-btn p" onclick="dlg.close();newForm(${i})">${ico('receipt', 17)}<span>${t('btn_add_inv')}</span></button>
       <button type="button" class="sheet-act-btn" onclick="openWaDirectForClient(${i})">${ico('whatsapp', 17)}<span>${tr('أرسل عبر الوكيل', 'Envoyer via agent', 'Send via Agent')}</span></button>
       <button type="button" class="sheet-act-btn" onclick="statement(${i})">${ico('file', 17)}<span>${t('btn_statement')}</span></button>
-      <button type="button" class="sheet-act-btn" onclick="clientForm(${i})">${ico('edit', 17)}<span>${t('btn_edit')}</span></button>
+      <button type="button" class="sheet-act-btn" style="grid-column:1/-1" onclick="clientForm(${i})">${ico('edit', 17)}<span>${t('btn_edit')}</span></button>
     </div>
 
     ${d > 0 ? `
@@ -175,8 +175,8 @@ export function clientSheet(i) {
         <div class="fin-card" style="padding:10px 12px">
           <div class="fin-row" onclick="show('${esc(v.n)}')">
             <div class="fin-body">
-              <strong class="fin-title" style="font-size:14px">${esc(v.n)} · ${v.due}</strong>
-              <div class="fin-sub">${t('remaining_lbl')}: <strong class="${rem(v) > 0 ? 'overdue' : 'paid'}">${f(rem(v))}</strong></div>
+              <strong class="fin-title" style="font-size:14px"><bdi dir="ltr">${esc(v.n)}</bdi> · <bdi dir="ltr">${v.due}</bdi></strong>
+              <div class="fin-sub">${t('remaining_lbl')}: <strong class="${rem(v) > 0 ? 'overdue' : 'paid'}"><bdi>${f(rem(v))}</bdi></strong></div>
             </div>
             <div class="fin-end">
               <strong class="fin-amt" style="font-size:14.5px"><bdi>${f(v.t)}</bdi></strong>
@@ -219,11 +219,11 @@ export function waTemplates(i) {
       )
     ],
     [
-      tr('تذكير رسمي (عربي / Français)', 'Rappel officiel (FR / AR)', 'Formal reminder (EN / FR)'),
+      tr('تذكير رسمي — عربي / فرنسي', 'Rappel officiel (FR / AR)', 'Formal reminder (EN / FR)'),
       `Bonjour ${name},\nRappel de solde chez ${S.BIZ} — Facture ${invStrLat} : ${f(d)}.${payTxt}\nMerci pour votre coopération.`
     ],
     [
-      tr('رسالة شكر لعميل مميز', 'Message de remerciement client', 'Thank-you message'),
+      tr('رسالة شكر لزبون مميز', 'Message de remerciement client', 'Thank-you message'),
       tr(
         `السلام عليكم ${name}،\nشكرًا لثقتكم الدائمة بـ ${S.BIZ}! يسعدنا دائمًا خدمتكم، ولا تترددوا في التواصل معنا لأي طلب جديد.`,
         `Bonjour ${name},\nMerci pour votre confiance en ${S.BIZ} ! Nous sommes toujours ravis de vous servir.`,
@@ -256,7 +256,7 @@ export function statement(i) {
   const paidAll = l.reduce((a, v) => a + paid(v), 0);
   const phone = clientWa(i);
   const text = [
-    tr(`كشف حساب ${clientName(i)} لدى ${S.BIZ}`, `Relevé de compte — ${clientName(i)} (${S.BIZ})`, `Account statement — ${clientName(i)} (${S.BIZ})`),
+    tr(`كشف حساب الزبون ${clientName(i)} لدى ${S.BIZ}`, `Relevé de compte — ${clientName(i)} (${S.BIZ})`, `Account statement — ${clientName(i)} (${S.BIZ})`),
     ...l.map(v => `${v.n}: ${t('total_lbl')} ${f(v.t)} · ${t('paid_lbl')} ${f(paid(v))} · ${t('remaining_lbl')} ${f(rem(v))}`),
     `${t('total_billed')}: ${f(totAll)}`,
     `${t('paid_lbl')}: ${f(paidAll)}`,
@@ -275,9 +275,9 @@ export function statement(i) {
       <tbody>
         ${l.map(v => `
           <tr>
-            <td><strong>${esc(v.n)}</strong><div class="mut">${v.due} · ${statusLabel(st(v))}</div></td>
-            <td><bdi>${f(v.t)}</bdi></td>
-            <td style="text-align:end" class="${rem(v) > 0 ? 'overdue' : 'paid'}"><bdi>${f(rem(v))}</bdi></td>
+            <td><strong><bdi dir="ltr">${esc(v.n)}</bdi></strong><div class="mut"><bdi dir="ltr">${v.due}</bdi> · ${statusLabel(st(v))}</div></td>
+            <td style="white-space:nowrap"><bdi>${f(v.t)}</bdi></td>
+            <td style="text-align:end;white-space:nowrap" class="${rem(v) > 0 ? 'overdue' : 'paid'}"><bdi>${f(rem(v))}</bdi></td>
           </tr>
         `).join('') || `<tr><td colspan="3">${tr('لا توجد فواتير مؤكدة', 'Aucune facture validée', 'No confirmed invoices')}</td></tr>`}
       </tbody>
@@ -302,8 +302,8 @@ export function record(i) {
     <table>
       ${r.map(v => `
         <tr>
-          <td><strong>${esc(v.n)}</strong> · <span class="tag ${st(v)}">${statusLabel(st(v))}</span><div class="mut">${v.due}</div></td>
-          <td style="text-align:end">${t('remaining_lbl')} <bdi>${f(rem(v))}</bdi></td>
+          <td><strong><bdi dir="ltr">${esc(v.n)}</bdi></strong> · <span class="tag ${st(v)}">${statusLabel(st(v))}</span><div class="mut"><bdi dir="ltr">${v.due}</bdi></div></td>
+          <td style="text-align:end;white-space:nowrap">${t('remaining_lbl')} <bdi>${f(rem(v))}</bdi></td>
           <td style="text-align:end"><button class="sm" onclick="show('${v.n}')">${tr('فتح', 'Ouvrir', 'Open')}</button></td>
         </tr>
       `).join('') || `<tr><td>${t('no_invoices_yet')}</td></tr>`}
@@ -315,8 +315,8 @@ export function clientForm(i) {
   const isNew = i === undefined || i === null || i < 0;
   if (isNew && !canAddClient()) {
     return showUpgrade(
-      tr(`وصلت للحد الأقصى للعملاء (${LIMITS.clients} عميل)`, `Limite atteinte (${LIMITS.clients} clients)`, `Client limit reached (${LIMITS.clients} clients)`),
-      tr(`الباقة الأساسية تسمح بحفظ ${LIMITS.clients} عميل. اشترك في باقة التاجر (600 أوقية/شهر) أو Pro لعملاء بلا حدود!`, `Le plan Basic inclut ${LIMITS.clients} clients. Passez à Starter (600 MRU) ou Pro pour des clients illimités !`, `Basic includes ${LIMITS.clients} clients. Upgrade to Starter (600 MRU) or Pro for unlimited clients!`),
+      tr(`وصلت للحد الأقصى للزبناء (${LIMITS.clients} زبون)`, `Limite atteinte (${LIMITS.clients} clients)`, `Client limit reached (${LIMITS.clients} clients)`),
+      tr(`الباقة الأساسية تسمح بحفظ ${LIMITS.clients} زبون. اشترك في باقة التاجر (600 أوقية/شهر) أو Pro لزبناء بلا حدود!`, `Le plan Basic inclut ${LIMITS.clients} clients. Passez à Starter (600 MRU) ou Pro pour des clients illimités !`, `Basic includes ${LIMITS.clients} clients. Upgrade to Starter (600 MRU) or Pro for unlimited clients!`),
       null,
       'starter'
     );
@@ -346,10 +346,10 @@ export function confirmDelClient(i) {
     ${invCount > 0 ? `
       <div class="card mt-1" style="background:var(--bad-bg);border-color:var(--bad);padding:12px 14px">
         <strong class="overdue">${invCount} ${t('invoices_count_lbl')}${remDebt > 0 ? ` (${t('remaining_lbl')}: ${f(remDebt)})` : ''}</strong>
-        <p class="mut" style="margin:6px 0 0;font-size:13px">${tr('عند تأكيد الحذف، سيتم حذف العميل مع جميع فواتيره ودفعاته نهائيًا ولا يمكن التراجع.', 'La suppression effacera définitivement ce client ainsi que toutes ses factures et paiements.', 'Confirming will permanently delete this client along with all their invoices and payments.')}</p>
+        <p class="mut" style="margin:6px 0 0;font-size:13px">${tr('عند تأكيد الحذف، سيتم حذف الزبون مع جميع فواتيره ودفعاته نهائيًا ولا يمكن التراجع.', 'La suppression effacera définitivement ce client ainsi que toutes ses factures et paiements.', 'Confirming will permanently delete this client along with all their invoices and payments.')}</p>
       </div>
     ` : `
-      <p class="mut">${tr(`سيتم حذف العميل «${esc(c[0])}» نهائيًا.`, `Le client « ${esc(c[0])} » sera supprimé définitivement.`, `Client "${esc(c[0])}" will be permanently deleted.`)}</p>
+      <p class="mut">${tr(`سيتم حذف الزبون «${esc(c[0])}» نهائيًا.`, `Le client « ${esc(c[0])} » sera supprimé définitivement.`, `Client "${esc(c[0])}" will be permanently deleted.`)}</p>
     `}
     <div class="grid mt-2">
       <button type="button" class="danger" onclick="doDelClient(${i})">${t('confirm_delete')}</button>
@@ -380,7 +380,7 @@ export function doDelClient(i) {
       return;
     }
     if (isOfflineNow() || S.OFFLINE) {
-      throw new Error(tr('حذف عميل يتطلب اتصالًا بالإنترنت.', 'La suppression d’un client nécessite Internet.', 'Deleting a client requires an internet connection.'));
+      throw new Error(tr('حذف زبون يتطلب اتصالًا بالإنترنت.', 'La suppression d’un client nécessite Internet.', 'Deleting a client requires an internet connection.'));
     }
     if (!id) return;
 
@@ -418,7 +418,7 @@ export function doDelClient(i) {
       const msg = String(delRes.error.message || '');
       if (/foreign key|23503|violates|policy/i.test(msg)) {
         throw new Error(tr(
-          'تعذر حذف العميل لأن لديه فواتير مؤكدة محمية في قاعدة البيانات.',
+          'تعذر حذف الزبون لأن لديه فواتير مؤكدة محمية في قاعدة البيانات.',
           'Impossible de supprimer ce client car il a des factures protégées dans la base de données.',
           'Cannot delete this client because they have protected invoices in the database.'
         ));
@@ -427,20 +427,20 @@ export function doDelClient(i) {
     }
     if (Array.isArray(delRes.data) && delRes.data.length === 0) {
       throw new Error(tr(
-        'قاعدة البيانات منعت حذف هذا العميل.',
+        'قاعدة البيانات منعت حذف هذا الزبون.',
         'La base de données a refusé la suppression de ce client.',
         'Database permission prevented deleting this client.'
       ));
     }
-  }, tr('تم حذف العميل نهائيًا ✓', 'Client supprimé définitivement ✓', 'Client permanently deleted ✓'));
+  }, tr('تم حذف الزبون نهائيًا ✓', 'Client supprimé définitivement ✓', 'Client permanently deleted ✓'));
 }
 
 export function saveClient(e, i) {
   e.preventDefault();
   if (i < 0 && !canAddClient()) {
     return showUpgrade(
-      tr(`وصلت للحد الأقصى (${LIMITS.clients} عميل)`, `Limite atteinte (${LIMITS.clients} clients)`, `Limit reached (${LIMITS.clients} clients)`),
-      tr('اشترك في باقة التاجر (600 أوقية/شهر) أو Pro لإضافة عملاء بلا حدود.', 'Passez à Starter (600 MRU) ou Pro pour ajouter des clients illimités.', 'Upgrade to Starter (600 MRU) or Pro for unlimited clients.'),
+      tr(`وصلت للحد الأقصى (${LIMITS.clients} زبون)`, `Limite atteinte (${LIMITS.clients} clients)`, `Limit reached (${LIMITS.clients} clients)`),
+      tr('اشترك في باقة التاجر (600 أوقية/شهر) أو Pro لإضافة زبناء بلا حدود.', 'Passez à Starter (600 MRU) ou Pro pour ajouter des clients illimités.', 'Upgrade to Starter (600 MRU) or Pro for unlimited clients.'),
       null,
       'starter'
     );
@@ -471,11 +471,11 @@ export function saveClient(e, i) {
         return;
       }
       throw new Error(tr(
-        'تعديل عميل محفوظ يتطلب اتصالًا بالإنترنت — يمكنك إضافة عملاء وفواتير جديدة بدون إنترنت.',
+        'تعديل زبون محفوظ يتطلب اتصالًا بالإنترنت — يمكنك إضافة زبناء وفواتير جديدة بدون إنترنت.',
         'La modification d’un client existant nécessite Internet — vous pouvez ajouter de nouveaux clients hors ligne.',
         'Editing an existing client requires internet — you can add new clients and invoices offline.'
       ));
     }
     ok(await (i < 0 ? S.db.from('clients').insert(row) : S.db.from('clients').update(row).eq('id', S.C[i][4])));
-  }, offlineNew ? tr('تم حفظ العميل بدون إنترنت وسيُزامَن تلقائيًا ✓', 'Client enregistré hors ligne (sync auto) ✓', 'Client saved offline (auto-sync ready) ✓') : null);
+  }, offlineNew ? tr('تم حفظ الزبون بدون إنترنت وسيُزامَن تلقائيًا ✓', 'Client enregistré hors ligne (sync auto) ✓', 'Client saved offline (auto-sync ready) ✓') : null);
 }

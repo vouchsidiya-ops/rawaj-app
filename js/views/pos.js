@@ -9,15 +9,15 @@ import { methodPillsHTML, nextInvoiceNumber } from './invoices.js';
 /* --- 1. Quick POS (Instant Sale) [Starter / PRO] --- */
 export function quickPOS(trialAllowed = false) {
   if (!trialAllowed && !requireStarter(
-    tr('كاشير البيع السريع (نقطة البيع الفورية)', 'Caisse rapide (POS instantané)', 'Quick POS (Instant Sale)'),
+    tr('البيع السريع (نقطة البيع الفورية)', 'Caisse rapide (POS instantané)', 'Quick POS (Instant Sale)'),
     tr('أتمّ عمليات البيع وأصدر فاتورة وإيصالًا فوريًا خلال 5 ثوانٍ مع دعم Bankily وSedad وMasrvi — متاح في باقة التاجر (600 أوقية) وPro.', 'Encaissez vos ventes et créez un reçu en 5 secondes avec Bankily, Sedad et Masrvi — inclus dès Starter (600 MRU).', 'Complete sales and issue an instant receipt in 5 seconds — included in Merchant Plan (600 MRU) & Pro.'),
     () => quickPOS(true)
   )) return;
 
   if (!S.P.length) {
     return open_(`
-      <h2>${tr('تجهيز الكاشير السريع', 'Configurer la caisse rapide', 'Setup Quick POS')}</h2>
-      <p class="mut">${tr('أضف منتجًا واحدًا على الأقل لاستخدام الكاشير السريع.', 'Ajoutez au moins un produit pour utiliser la caisse rapide.', 'Add at least one product to use Quick POS.')}</p>
+      <h2>${tr('تجهيز البيع السريع', 'Configurer la caisse rapide', 'Setup Quick POS')}</h2>
+      <p class="mut">${tr('أضف منتجًا واحدًا على الأقل لاستخدام البيع السريع.', 'Ajoutez au moins un produit pour utiliser la caisse rapide.', 'Add at least one product to use Quick POS.')}</p>
       <div class="row-start mt-2">
         <button class="p" onclick="dlg.close();go(2);itemForm()">+ ${t('nav_products')}</button>
       </div>
@@ -33,7 +33,7 @@ function renderPOSModal() {
   const mroTxt = total > 0 ? `≈ ${(Math.round(total * 10)).toLocaleString('en-US')} ${t('mro_equiv')}` : '';
   const clientOpts = [
     ...S.C.map((c, i) => `<option value="${i}">${esc(c[0])}</option>`),
-    `<option value="__walkin__" ${S.C.length ? '' : 'selected'}>${tr('عميل نقدي عابر', 'Client de passage', 'Walk-in customer')}</option>`
+    `<option value="__walkin__" ${S.C.length ? '' : 'selected'}>${tr('زبون نقدي عابر', 'Client de passage', 'Walk-in customer')}</option>`
   ].join('');
 
   open_(`
@@ -80,7 +80,7 @@ function renderPOSModal() {
           <strong>${t('total_lbl')}</strong>
           ${mroTxt ? `<span class="mro-hint" style="margin:0">${mroTxt}</span>` : ''}
         </div>
-        <strong style="font-size:19px;color:var(--pri)"><bdi>${f(total)}</bdi></strong>
+        <strong class="pri-val" style="font-size:19px"><bdi>${f(total)}</bdi></strong>
       </div>
     </div>
 
@@ -145,11 +145,11 @@ export function posCheckout(e) {
     return toast(tr('أدخل مبلغ دفع صحيح', 'Entrez un montant valide', 'Enter a valid payment amount'));
   }
 
-  const walkinName = tr('عميل نقدي', 'Client comptant', 'Walk-in client');
+  const walkinName = tr('زبون نقدي', 'Client comptant', 'Walk-in client');
   let createdNum = '';
   const offlineMode = !S.DEMO && (isOfflineNow() || S.OFFLINE);
   run(async () => {
-    let clientIdx = rawC === '__walkin__' ? S.C.findIndex(c => c[0] === walkinName || c[0] === 'عميل نقدي') : +rawC;
+    let clientIdx = rawC === '__walkin__' ? S.C.findIndex(c => c[0] === walkinName || c[0] === 'زبون نقدي' || c[0] === 'عميل نقدي') : +rawC;
     let dbClientId = clientIdx >= 0 ? S.C[clientIdx]?.[4] : null;
     if (clientIdx < 0) {
       if (S.DEMO) {

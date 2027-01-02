@@ -10,6 +10,12 @@ function daysOverdue(dueStr) {
   return Math.max(1, diff);
 }
 
+function daysOverdueText(dueStr) {
+  const d = daysOverdue(dueStr);
+  const ar = d === 1 ? 'يوم واحد' : d === 2 ? 'يومان' : (d >= 3 && d <= 10 ? `${d} أيام` : `${d} يوم`);
+  return tr(ar, `${d}j`, `${d}d`);
+}
+
 function clientWord(n) {
   const lang = getLang();
   if (lang === 'ar') return (n === 1 || n >= 11) ? t('client_singular') : t('clients_plural');
@@ -48,12 +54,12 @@ export function dailyCashboxCardHTML(showExpBtn = false) {
           <span class="set-ico acc">${ico('wallet', 18)}</span>
           <div>
             <strong style="font-family:'Cairo','Tajawal',sans-serif;font-size:15px;display:block;line-height:1.2">${t('daily_cashbox')}</strong>
-            <span class="mut" style="font-size:12px">${cb.date}</span>
+            <span class="mut" style="font-size:12px"><bdi dir="ltr">${cb.date}</bdi></span>
           </div>
         </div>
         <div style="text-align:end">
           <small class="mut" style="display:block;font-size:11px">${t('daily_net')}</small>
-          <strong class="fin-amt" style="color:${cb.net < 0 ? 'var(--bad)' : 'var(--pri)'}"><bdi>${f(cb.net)}</bdi></strong>
+          <strong class="fin-amt ${cb.net < 0 ? 'overdue' : ''}"><bdi>${f(cb.net)}</bdi></strong>
         </div>
       </div>
 
@@ -78,7 +84,7 @@ export function dailyCashboxCardHTML(showExpBtn = false) {
 
       <div class="fin-foot">
         <span class="fin-foot-meta">
-          ${cb.todayExp > 0 ? `${t('expenses_lbl')}: <strong class="overdue">-${f(cb.todayExp)}</strong>` : `${t('collected_lbl')}: <strong style="color:var(--ink)">${f(cb.totalIn)}</strong>`}
+          ${cb.todayExp > 0 ? `${t('expenses_lbl')}: <strong class="overdue"><bdi dir="ltr">-${f(cb.todayExp)}</bdi></strong>` : `${t('collected_lbl')}: <strong style="color:var(--ink)"><bdi>${f(cb.totalIn)}</bdi></strong>`}
         </span>
         <div class="fin-foot-btns">
           ${showExpBtn ? `<button type="button" class="sm" onclick="expForm()">${t('new_expense')}</button>` : ''}
@@ -161,12 +167,12 @@ export function openNotifications() {
           <div class="fin-row" onclick="show('${esc(v.n)}')">
             <div class="fin-body">
               <strong class="fin-title">${esc(clientName(v.c))}</strong>
-              <div class="fin-sub">${esc(v.n)} · <span class="overdue">${t('status_overdue')} (${tr(`${daysOverdue(v.due)} يوم`, `${daysOverdue(v.due)}j`, `${daysOverdue(v.due)}d`)})</span></div>
+              <div class="fin-sub"><bdi dir="ltr">${esc(v.n)}</bdi> · <span class="overdue">${t('status_overdue')} (${daysOverdueText(v.due)})</span></div>
             </div>
             <strong class="overdue fin-amt"><bdi>${f(rem(v))}</bdi></strong>
           </div>
           <div class="fin-foot">
-            <span class="fin-foot-meta">${v.due}</span>
+            <span class="fin-foot-meta"><bdi dir="ltr">${v.due}</bdi></span>
             <div class="fin-foot-btns">
               <button class="sm acc" onclick="payForm('${esc(v.n)}','partial')">${t('btn_collect')}</button>
               <button class="sm" onclick="show('${esc(v.n)}')">${t('btn_preview')}</button>
@@ -182,7 +188,7 @@ export function openNotifications() {
           <div class="fin-row" onclick="show('${esc(v.n)}')">
             <div class="fin-body">
               <strong class="fin-title">${esc(clientName(v.c))}</strong>
-              <div class="fin-sub">${esc(v.n)} · <bdi>${f(v.t)}</bdi></div>
+              <div class="fin-sub"><bdi dir="ltr">${esc(v.n)}</bdi> · <bdi>${f(v.t)}</bdi></div>
             </div>
             <button class="sm p" onclick="show('${esc(v.n)}')">${t('btn_preview')}</button>
           </div>
@@ -197,15 +203,20 @@ export function lateList() {
   if (!l.length) return '';
   return `
     <h2>${t('overdue_alert_title')} (${l.length})</h2>
-    <div class="card">
-      ${l.map(v => `
-        <div class="row" style="padding:9px 0;border-bottom:1px solid var(--line)">
-          <div style="min-width:0;flex:1">
-            <strong>${esc(clientName(v.c))}</strong>
-            <div class="mut">${esc(v.n)} · <span class="overdue">${t('status_overdue')} (${tr(`${daysOverdue(v.due)} يوم`, `${daysOverdue(v.due)}j`, `${daysOverdue(v.due)}d`)})</span></div>
+    ${l.map(v => `
+      <div class="fin-card" style="padding:12px 14px">
+        <div class="fin-row" onclick="show('${esc(v.n)}')">
+          <div class="fin-body">
+            <strong class="fin-title">${esc(clientName(v.c))}</strong>
+            <div class="fin-sub"><bdi dir="ltr">${esc(v.n)}</bdi> · <span class="overdue">${t('status_overdue')} (${daysOverdueText(v.due)})</span></div>
           </div>
-          <div class="row-start" style="flex-shrink:0">
-            <span class="overdue" style="font-weight:800"><bdi>${f(rem(v))}</bdi></span>
+          <div class="fin-end">
+            <strong class="overdue fin-amt"><bdi>${f(rem(v))}</bdi></strong>
+          </div>
+        </div>
+        <div class="fin-foot">
+          <span class="fin-foot-meta"><bdi dir="ltr">${v.due}</bdi></span>
+          <div class="fin-foot-btns">
             <button class="sm acc" onclick="payForm('${esc(v.n)}','partial')">${t('btn_collect')}</button>
             <a class="btn sm" target="_blank" rel="noopener" href="${esc(wa(clientWa(v.c), [
               tr(
@@ -214,11 +225,11 @@ export function lateList() {
                 `Hello ${clientName(v.c)}, friendly reminder from ${S.BIZ}: the remaining balance on invoice ${v.n} is ${f(rem(v))} (due: ${v.due}).`
               ),
               ...payLines()
-            ].join('\n')))}">${tr('تذكير واتساب', 'Rappel WhatsApp', 'WhatsApp Reminder')}</a>
+            ].join('\n')))}">${ico('whatsapp', 15)}<span>${tr('تذكير واتساب', 'Rappel WhatsApp', 'WhatsApp Reminder')}</span></a>
           </div>
         </div>
-      `).join('')}
-    </div>
+      </div>
+    `).join('')}
   `;
 }
 
@@ -298,7 +309,7 @@ export function dash() {
     <div class="income-hero-card">
       <div class="income-hero-lbl">
         <span>${t('month_income')}</span>
-        <span class="mut">${ym()}</span>
+        <span class="mut"><bdi dir="ltr">${ym()}</bdi></span>
       </div>
       <div class="income-hero-val"><bdi>${f(monthInc)}</bdi></div>
       <div class="income-hero-sub">
@@ -312,7 +323,7 @@ export function dash() {
         <span class="home-stat-ico ok">✓</span>
         <span class="home-stat-txt">
           <small>${t('paid_clients_lbl')}</small>
-          <strong>${t('paid_clients_lbl')}: ${paidClients} ${clientWord(paidClients)}</strong>
+          <strong>${paidClients} ${clientWord(paidClients)}</strong>
         </span>
       </button>
 
@@ -320,7 +331,7 @@ export function dash() {
         <span class="home-stat-ico bad">!</span>
         <span class="home-stat-txt">
           <small>${overdueCardLbl}</small>
-          <strong>${overdueCardLbl}: ${displayOverdue} ${clientWord(displayOverdue)}</strong>
+          <strong>${displayOverdue} ${clientWord(displayOverdue)}</strong>
         </span>
       </button>
     </div>

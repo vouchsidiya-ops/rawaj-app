@@ -1,6 +1,6 @@
 import { day, ok, fail, toast, PAYK, payKeyLabel, logoURL, IMG_OK, hex, pal, esc } from './utils.js';
 import { t, tr, applyLangToShell } from './i18n.js';
-import { isOfflineNow, isNetworkError, saveOfflineSnapshot, loadOfflineSnapshot, getOfflineQueue } from './offline.js';
+import { isOfflineNow, isNetworkError, saveOfflineSnapshot, loadOfflineSnapshot, getOfflineQueue, mergePreservingLockedTransferKeys } from './offline.js';
 
 export const S = {
   DEMO: false,
@@ -89,7 +89,7 @@ export const isStarter = () => !S.ADM && S.PLAN !== 'pro' && (S.PLAN === 'starte
 export const hasBusinessTier = () => isPro() || isStarter();
 export const getPlanTier = () => (isPro() ? 'pro' : isStarter() ? 'starter' : 'basic');
 
-export const clientName = i => S.C[i]?.[0] || tr('عميل محذوف', 'Client supprimé', 'Deleted client');
+export const clientName = i => S.C[i]?.[0] || tr('زبون محذوف', 'Client supprimé', 'Deleted client');
 export const clientWa = i => S.C[i]?.[1] || '';
 export const clientNotes = i => S.C[i]?.[3] || '';
 
@@ -221,7 +221,10 @@ export async function persistInventoryMeta() {
   if (!S.DEMO && S.WS) persistOfflineState();
   if (S.DEMO || !S.db || !S.WS || isOfflineNow() || S.OFFLINE) return;
   try {
-    await S.db.from('workspaces').update({ transfer_accounts: S.BZ }).eq('id', S.WS);
+    const { data: wsRow } = await S.db.from('workspaces').select('transfer_accounts').eq('id', S.WS).maybeSingle();
+    const safeTa = mergePreservingLockedTransferKeys(wsRow?.transfer_accounts || {}, S.BZ);
+    S.BZ = safeTa;
+    await S.db.from('workspaces').update({ transfer_accounts: safeTa }).eq('id', S.WS);
   } catch (_) {}
 }
 
@@ -502,7 +505,7 @@ export function updateOfflineBanner() {
         );
       } else if (S.WS && !S.DEMO) {
         txt.textContent = tr(
-          '📡 وضع بدون إنترنت — بيانات متجرك متاحة، ويمكنك إضافة الفواتير والعملاء والدفعات وستُحفَظ تلقائيًا',
+          '📡 وضع بدون إنترنت — بيانات متجرك متاحة، ويمكنك إضافة الفواتير والزبناء والدفعات وستُحفَظ تلقائيًا',
           '📡 Hors ligne — vos données sont disponibles ; factures, clients et paiements seront enregistrés et synchronisés',
           '📡 Offline mode — your shop data is ready; new invoices, clients & payments save locally and auto-sync'
         );
@@ -726,7 +729,7 @@ function populateDemoData(startPlan) {
     body_font: 'Tajawal'
   };
   S.C = [
-    [tr('أحمد ولد محمد', 'Ahmed Ould Mohamed', 'Ahmed Ould Mohamed'), '22245112233', tr('متجر واحة العطور', 'Oasis Parfums', 'Oasis Perfumes'), tr('عميل VIP - يفضل الدفع عبر Bankily', 'Client VIP - préfère Bankily', 'VIP Client - prefers Bankily'), 'c1'],
+    [tr('أحمد ولد محمد', 'Ahmed Ould Mohamed', 'Ahmed Ould Mohamed'), '22245112233', tr('متجر واحة العطور', 'Oasis Parfums', 'Oasis Perfumes'), tr('زبون VIP - يفضل الدفع عبر Bankily', 'Client VIP - préfère Bankily', 'VIP Client - prefers Bankily'), 'c1'],
     [tr('فاطمة بنت سالم', 'Fatima Mint Salem', 'Fatima Mint Salem'), '22236445566', tr('مخبز النخيل', 'Boulangerie Al-Nakheel', 'Al-Nakheel Bakery'), tr('تجديد شهري كل 5 في الشهر', 'Renouvellement le 5 du mois', 'Monthly renewal on the 5th'), 'c2'],
     [tr('شركة الساحل للخدمات', 'Sahel Services SARL', 'Sahel Services Ltd'), '22222778899', tr('لوجستيك ونقل', 'Logistique & Transport', 'Logistics & Transport'), '', 'c3'],
     [tr('مريم منت الشيخ', 'Mariem Mint Cheikh', 'Mariem Mint Cheikh'), '22241990011', tr('بوتيك أناقة', 'Boutique Élégance', 'Elegance Boutique'), '', 'c4'],

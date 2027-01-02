@@ -38,7 +38,7 @@ export function reports() {
       ${dailyCashboxCardHTML(false)}
 
       <div class="debt-navy-card">
-        <div class="debt-navy-lbl">${t('month_income')} (${day(0).slice(0, 7)})</div>
+        <div class="debt-navy-lbl">${t('month_income')} (<bdi dir="ltr">${day(0).slice(0, 7)}</bdi>)</div>
         <div class="debt-navy-val"><bdi>${f(inc)}</bdi></div>
         <div class="debt-navy-sub">${t('reports_sub')}</div>
       </div>
@@ -96,9 +96,9 @@ export function reports() {
     </div>
 
     <div class="debt-navy-card">
-      <div class="debt-navy-lbl">${t('net_profit')} (${allMode ? t('filter_all') : m})</div>
+      <div class="debt-navy-lbl">${t('net_profit')} (${allMode ? t('filter_all') : `<bdi dir="ltr">${m}</bdi>`})</div>
       <div class="debt-navy-val" style="color:${net < 0 ? '#FF8A80' : '#F5A623'}"><bdi>${f(net)}</bdi></div>
-      <div class="debt-navy-sub" style="color:#DCE7EA">${t('collected_lbl')}: ${f(inc)} · ${t('expenses_lbl')}: ${f(out)}</div>
+      <div class="debt-navy-sub" style="color:#DCE7EA">${t('collected_lbl')}: <bdi>${f(inc)}</bdi> · ${t('expenses_lbl')}: <bdi>${f(out)}</bdi></div>
     </div>
 
     <div class="grid">
@@ -117,12 +117,12 @@ export function reports() {
       ${filteredEx.length
         ? filteredEx.slice().reverse().slice(0, 40).map(x => `
             <div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)">
-              <div>
+              <div style="min-width:0;flex:1">
                 <strong>${esc(x.title)}</strong>
-                <div class="mut">${x.spent_on}</div>
+                <div class="mut"><bdi dir="ltr">${x.spent_on}</bdi></div>
               </div>
-              <div class="row-start">
-                <strong class="overdue">${f(+x.amount)}</strong>
+              <div class="row-start" style="flex-shrink:0">
+                <strong class="overdue"><bdi>${f(+x.amount)}</bdi></strong>
                 <button class="sm danger noprint" aria-label="${esc(t('btn_delete'))}" onclick="delExp('${x.id}',this)">${t('btn_delete')}</button>
               </div>
             </div>
@@ -138,7 +138,7 @@ export function reports() {
           ${topServices.length
             ? topServices.map(([name, val]) => `
                 <div style="margin-bottom:10px">
-                  <div class="row" style="font-size:13.5px"><span>${esc(name)}</span><strong>${f(val)}</strong></div>
+                  <div class="row" style="font-size:13.5px"><span>${esc(name)}</span><strong><bdi>${f(val)}</bdi></strong></div>
                   <div class="bar"><i style="width:${Math.round((val / maxSvc) * 100)}%"></i></div>
                 </div>
               `).join('')
@@ -155,7 +155,7 @@ export function reports() {
                 const pct = inc > 0 ? Math.round((val / inc) * 100) : 0;
                 return `
                   <div style="margin-bottom:10px">
-                    <div class="row" style="font-size:13.5px"><span>${lbl}</span><strong>${f(val)} (${pct}%)</strong></div>
+                    <div class="row" style="font-size:13.5px"><span>${lbl}</span><strong><bdi>${f(val)}</bdi> (${pct}%)</strong></div>
                     <div class="bar"><i style="width:${pct}%"></i></div>
                   </div>
                 `;
@@ -167,21 +167,23 @@ export function reports() {
     </div>
 
     <div class="mt-2">
-      <h2>${tr('أفضل العملاء', 'Meilleurs clients', 'Top clients')}</h2>
+      <h2>${tr('أفضل الزبناء', 'Meilleurs clients', 'Top clients')}</h2>
       <div class="card">
         <table>
-          ${topClients.map((x, idx) => `<tr><td>${idx + 1}. ${esc(x[0])}</td><td style="text-align:end;font-weight:700">${f(x[1])}</td></tr>`).join('') || `<tr><td>${tr('لا توجد دفعات بعد', 'Aucun paiement', 'No payments yet')}</td></tr>`}
+          ${topClients.map((x, idx) => `<tr><td>${idx + 1}. ${esc(x[0])}</td><td style="text-align:end;font-weight:700;white-space:nowrap"><bdi>${f(x[1])}</bdi></td></tr>`).join('') || `<tr><td>${tr('لا توجد دفعات بعد', 'Aucun paiement', 'No payments yet')}</td></tr>`}
         </table>
       </div>
     </div>
 
     <div class="mt-2">
       <h2>${tr('تصدير ومشاركة', 'Exporter et partager', 'Export & share')}</h2>
-      <div class="card row-start" style="flex-wrap:wrap">
-        <button class="sm" onclick="csvInvoices()">${tr('تصدير الفواتير (Excel)', 'Factures (Excel)', 'Invoices (Excel)')}</button>
-        <button class="sm" onclick="csvExpenses()">${tr('تصدير المصروفات (Excel)', 'Dépenses (Excel)', 'Expenses (Excel)')}</button>
-        <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(summaryWa)}">${tr('ملخص واتساب', 'Résumé WhatsApp', 'WhatsApp Summary')}</a>
-        <button class="p sm" onclick="print()">${tr('طباعة PDF', 'Imprimer PDF', 'Print PDF')}</button>
+      <div class="card">
+        <div class="grid" style="margin-top:0;gap:8px">
+          <button class="sm" onclick="csvInvoices()">${tr('تصدير الفواتير (Excel)', 'Factures (Excel)', 'Invoices (Excel)')}</button>
+          <button class="sm" onclick="csvExpenses()">${tr('تصدير المصروفات (Excel)', 'Dépenses (Excel)', 'Expenses (Excel)')}</button>
+          <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(summaryWa)}">${tr('ملخص واتساب', 'Résumé WhatsApp', 'WhatsApp Summary')}</a>
+          <button class="p sm" onclick="print()">${tr('طباعة PDF', 'Imprimer PDF', 'Print PDF')}</button>
+        </div>
       </div>
     </div>
 

@@ -345,7 +345,9 @@ async function execOneQueuedAction({ db, wsId, item, idMap, isAdmin }) {
   }
 
   if (type === 'update_owner_profile') {
-    const upd = { transfer_accounts: payload.transferAccounts || {} };
+    const { data: wsRow } = await db.from('workspaces').select('transfer_accounts').eq('id', wsId).maybeSingle();
+    const safeTa = mergePreservingLockedTransferKeys(wsRow?.transfer_accounts || {}, payload.transferAccounts || {});
+    const upd = { transfer_accounts: safeTa };
     if (!isAdmin && payload.shopName) upd.name = payload.shopName;
     const { error } = await db.from('workspaces').update(upd).eq('id', wsId);
     if (error) throw error;
@@ -364,10 +366,37 @@ async function execOneQueuedAction({ db, wsId, item, idMap, isAdmin }) {
   }
 
   if (type === 'update_biz') {
-    const { error } = await db.from('workspaces').update({ transfer_accounts: payload.transferAccounts || {} }).eq('id', wsId);
+    const { data: wsRow } = await db.from('workspaces').select('transfer_accounts').eq('id', wsId).maybeSingle();
+    const safeTa = mergePreservingLockedTransferKeys(wsRow?.transfer_accounts || {}, payload.transferAccounts || {});
+    const { error } = await db.from('workspaces').update({ transfer_accounts: safeTa }).eq('id', wsId);
     if (error) throw error;
     return;
   }
+}
+
+export const LOCKED_TRANSFER_ACCOUNT_KEYS = [
+  '_plan_tier',
+  '_trial_started_at',
+  '_trial_days',
+  '_trial_revoked',
+  '_pro_expires_at',
+  '_pro_payment_request',
+  '_signup_source',
+  '_signup_at',
+  '_signup_email'
+];
+
+export function mergePreservingLockedTransferKeys(freshTa = {}, incomingTa = {}) {
+  const base = freshTa && typeof freshTa === 'object' ? freshTa : {};
+  const next = { ...(incomingTa && typeof incomingTa === 'object' ? incomingTa : {}) };
+  for (const k of LOCKED_TRANSFER_ACCOUNT_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(base, k)) {
+      next[k] = base[k];
+    } else {
+      delete next[k];
+    }
+  }
+  return next;
 }
 
 let SYNC_LOCK = false;

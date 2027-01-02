@@ -160,10 +160,26 @@ export function hasActiveStartedTrial() {
 async function persistTrialStart(iso) {
   localStorage.setItem(trialStartKey(), iso);
   if (!S.BZ || typeof S.BZ !== 'object') S.BZ = {};
-  S.BZ._trial_started_at = iso;
-  if (S.DEMO || !S.db || !S.WS) return;
+  if (S.DEMO) {
+    S.BZ._trial_started_at = iso;
+    return;
+  }
+  if (!S.db || !S.WS) return;
   try {
-    await S.db.from('workspaces').update({ transfer_accounts: S.BZ }).eq('id', S.WS);
+    const { data: { session } } = await S.db.auth.getSession();
+    if (!session?.access_token) return;
+    const resp = await fetch(apiUrl('/api/trial/start'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ workspace_id: S.WS })
+    });
+    if (resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      if (data?.trial_started_at) {
+        S.BZ._trial_started_at = data.trial_started_at;
+        localStorage.setItem(trialStartKey(), data.trial_started_at);
+      }
+    }
   } catch (_) {}
 }
 
@@ -335,7 +351,7 @@ export function proSubscribeModal(cycle = SELECTED_BILLING, tier = 'pro') {
     <div class="card mt-1" style="background:var(--surface-2);padding:12px 14px">
       <div class="row">
         <span class="mut">${tr('المبلغ المطلوب', 'Montant à payer', 'Amount due')}</span>
-        <strong style="color:var(--pri);font-size:15.5px">${esc(amountText)}</strong>
+        <strong class="pri-val" style="font-size:15.5px">${esc(amountText)}</strong>
       </div>
       <div class="row mt-1" style="padding-top:8px;border-top:1px solid var(--line)">
         <div>
@@ -372,8 +388,8 @@ export function proSubscribeModal(cycle = SELECTED_BILLING, tier = 'pro') {
       <button type="submit" class="acc mt-1" style="width:100%">${isStarterTier ? tr('تأكيد الدفع وتفعيل باقة التاجر عبر الدعم ✓', 'Confirmer et activer Starter via le support ✓', 'Confirm payment & activate Starter via support ✓') : tr('تأكيد الدفع والتواصل مع الدعم لتفعيل Pro ✓', 'Confirmer le paiement et activer Pro via le support ✓', 'Confirm payment & activate Pro via support ✓')}</button>
     </form>
 
-    <a class="btn p mt-1" style="width:100%" target="_blank" rel="noopener" href="${esc(supportWaLink(tr(`السلام عليكم، أريد تفعيل ${planName} (${amountText})${S.BIZ ? ` لحساب «${S.BIZ}»` : ''}.`, `Bonjour, je souhaite activer ${planName} (${amountText})${S.BIZ ? ` pour « ${S.BIZ} »` : ''}.`, `Hello, I want to activate ${planName} (${amountText})${S.BIZ ? ` for "${S.BIZ}"` : ''}.`)))}">
-      ${ico('whatsapp', 16)}<span>${tr(`تفعيل عبر الدعم مباشرة (${SUPPORT_PHONE_DISPLAY})`, `Activer via le support (${SUPPORT_PHONE_DISPLAY})`, `Activate via support (${SUPPORT_PHONE_DISPLAY})`)}</span>
+    <a class="btn p mt-1" style="width:100%;flex-wrap:wrap;white-space:normal" target="_blank" rel="noopener" href="${esc(supportWaLink(tr(`السلام عليكم، أريد تفعيل ${planName} (${amountText})${S.BIZ ? ` لحساب «${S.BIZ}»` : ''}.`, `Bonjour, je souhaite activer ${planName} (${amountText})${S.BIZ ? ` pour « ${S.BIZ} »` : ''}.`, `Hello, I want to activate ${planName} (${amountText})${S.BIZ ? ` for "${S.BIZ}"` : ''}.`)))}">
+      ${ico('whatsapp', 16)}<span>${tr('تفعيل عبر الدعم مباشرة', 'Activer via le support', 'Activate via support')} <bdi dir="ltr" style="white-space:nowrap">(${SUPPORT_PHONE_DISPLAY})</bdi></span>
     </a>
   `);
 }
@@ -407,8 +423,8 @@ export async function submitProPayment(e) {
     open_(`
       <h2>${tr('تم تأكيد الاشتراك في المعاينة ✓', 'Abonnement confirmé en démo ✓', 'Subscription confirmed in Demo ✓')}</h2>
       <p class="paid">${tr(`تم تفعيل ${tierLabel} عبر ${methodLabel} (رقم العملية: ${ref}).`, `${tierLabel} activé via ${methodLabel} (Réf : ${ref}).`, `${tierLabel} activated via ${methodLabel} (Ref: ${ref}).`)}</p>
-      <p class="mut">${tr(`في حسابك الحقيقي يتم توجيهك مباشرة لمحادثة الدعم (${SUPPORT_PHONE_DISPLAY}) لتفعيل الباقة فورًا.`, `Dans un compte réel, vous êtes redirigé directement vers le support (${SUPPORT_PHONE_DISPLAY}).`, `In a live account, you are directed straight to support (${SUPPORT_PHONE_DISPLAY}) for instant activation.`)}</p>
-      <a class="btn p mt-2" style="width:100%" target="_blank" rel="noopener" href="${esc(waConfirm)}">${ico('whatsapp', 16)}<span>${t('contact_support')} (${SUPPORT_PHONE_DISPLAY})</span></a>
+      <p class="mut">${tr('في حسابك الحقيقي يتم توجيهك مباشرة لمحادثة الدعم لتفعيل الباقة فورًا:', 'Dans un compte réel, vous êtes redirigé directement vers le support :', 'In a live account, you are directed straight to support for instant activation:')} <bdi dir="ltr" style="white-space:nowrap">${SUPPORT_PHONE_DISPLAY}</bdi></p>
+      <a class="btn p mt-2" style="width:100%;flex-wrap:wrap;white-space:normal" target="_blank" rel="noopener" href="${esc(waConfirm)}">${ico('whatsapp', 16)}<span>${t('contact_support')} <bdi dir="ltr" style="white-space:nowrap">(${SUPPORT_PHONE_DISPLAY})</bdi></span></a>
     `);
     return;
   }
@@ -424,21 +440,16 @@ export async function submitProPayment(e) {
   };
 
   try {
-    if (S.WS && S.db) {
-      const nextTa = { ...(S.BZ || {}), _pro_payment_request: reqPayload };
-      await S.db.from('workspaces').update({ transfer_accounts: nextTa }).eq('id', S.WS);
-      S.BZ = nextTa;
-    }
-  } catch (_) {}
-
-  try {
     const { data: { session } } = await S.db.auth.getSession();
     if (session?.access_token && S.WS) {
-      await fetch(apiUrl('/api/billing/submit'), {
+      const resp = await fetch(apiUrl('/api/billing/submit'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({ workspace_id: S.WS, ...reqPayload })
       }).catch(() => null);
+      if (resp?.ok) {
+        S.BZ = { ...(S.BZ || {}), _pro_payment_request: reqPayload };
+      }
     }
   } catch (_) {}
 
@@ -450,7 +461,7 @@ export async function submitProPayment(e) {
       <strong class="paid">${tr(`تم تسجيل طلب تفعيل ${tierLabel} (${methodLabel} · ${ref})`, `Demande enregistrée (${tierLabel} · ${methodLabel} · ${ref})`, `Request recorded (${tierLabel} · ${methodLabel} · ${ref})`)}</strong>
       <p class="mut" style="margin:6px 0 0;font-size:13px">${tr('تواصل مباشرة مع الدعم على واتساب ليتم تفعيل الباقة على حسابك فورًا.', 'Contactez directement le support sur WhatsApp pour activer votre forfait immédiatement.', 'Contact support directly on WhatsApp to activate your plan right away.')}</p>
     </div>
-    <a class="btn p mt-2" style="width:100%" target="_blank" rel="noopener" href="${esc(waConfirm)}">${ico('whatsapp', 16)}<span>${t('contact_support')} (${SUPPORT_PHONE_DISPLAY})</span></a>
+    <a class="btn p mt-2" style="width:100%;flex-wrap:wrap;white-space:normal" target="_blank" rel="noopener" href="${esc(waConfirm)}">${ico('whatsapp', 16)}<span>${t('contact_support')} <bdi dir="ltr" style="white-space:nowrap">(${SUPPORT_PHONE_DISPLAY})</bdi></span></a>
   `);
 }
 
@@ -478,7 +489,7 @@ export function showUpgrade(featureTitle = '', reasonText = '', onTrialAllow = n
       <span class="${isStarterTarget ? 'starter-pill lg' : 'pro-pill lg'}">${isStarterTarget ? tr('باقة التاجر 600', 'Starter 600', 'Starter 600') : 'PRO'}</span>
       <h2 style="margin:8px 0 4px">${esc(title)}</h2>
       <div class="sheet-hero-sub">${esc(reasonText || (isStarterTarget
-        ? tr('فواتير وعملاء ومنتجات بلا حدود + التقارير والنسخ الاحتياطي بـ 600 أوقية فقط في الشهر.', 'Factures, clients et produits illimités + rapports et sauvegarde dès 600 MRU/mois.', 'Unlimited invoices, clients & products + reports and backup from 600 MRU/month.')
+        ? tr('فواتير وزبناء ومنتجات بلا حدود + التقارير والنسخ الاحتياطي بـ 600 أوقية فقط في الشهر.', 'Factures, clients et produits illimités + rapports et sauvegarde dès 600 MRU/mois.', 'Unlimited invoices, clients & products + reports and backup from 600 MRU/month.')
         : tr('افتح الذكاء الاصطناعي ووكيل واتساب التلقائي وجميع أدوات التاجر المحترف بدون قيود.', 'Débloquez l’IA, l’Agent WhatsApp et tous les outils professionnels sans limites.', 'Unlock AI assistants, WhatsApp Agent, and all professional tools with no limits.')))}</div>
     </div>
 
@@ -496,7 +507,7 @@ export function showUpgrade(featureTitle = '', reasonText = '', onTrialAllow = n
     ` : ''}
 
     <div class="upgrade-perks">
-      <div class="perk"><strong>∞</strong><span>${tr('فواتير وعملاء ومنتجات غير محدودة', 'Factures, clients et produits illimités', 'Unlimited invoices, clients & products')}</span></div>
+      <div class="perk"><strong>∞</strong><span>${tr('فواتير وزبناء ومنتجات غير محدودة', 'Factures, clients et produits illimités', 'Unlimited invoices, clients & products')}</span></div>
       <div class="perk"><strong>${ico('chart', 16)}</strong><span>${tr('تقارير الأرباح والمصروفات + تصدير Excel + نسخ احتياطي + إزالة العلامة', 'Bénéfices, dépenses, Excel, sauvegarde et retrait de la marque', 'Profit reports, expenses, Excel, backup & watermark removal')}</span></div>
       ${!isStarterTarget ? `
         <div class="perk"><strong>${ico('whatsapp', 16)}</strong><span><strong>${t('nav_whatsapp')}</strong> (${tr(`${PRO_WA_QUOTA} رسالة في الشهر`, `${PRO_WA_QUOTA} messages / mois`, `${PRO_WA_QUOTA} messages / month`)})</span></div>
@@ -555,7 +566,7 @@ export function planUsageCard() {
         <div class="row">
           <div>
             <strong style="font-size:15.5px">${tr('باقتك الحالية: باقة التاجر (600 أوقية/شهر)', 'Forfait actuel : Commerçant Starter (600 MRU/mois)', 'Current plan: Merchant Starter (600 MRU/mo)')}</strong>
-            <div class="mut">${tr('فواتير وعملاء ومنتجات غير محدودة · التقارير والأرباح · نسخ احتياطي · بدون علامة رواج', 'Factures, clients & produits illimités · Rapports · Sauvegarde · Sans marque Rawaj', 'Unlimited invoices, clients & products · Reports · Backup · No watermark')}</div>
+            <div class="mut">${tr('فواتير وزبناء ومنتجات غير محدودة · التقارير والأرباح · نسخ احتياطي · بدون علامة رواج', 'Factures, clients & produits illimités · Rapports · Sauvegarde · Sans marque Rawaj', 'Unlimited invoices, clients & products · Reports · Backup · No watermark')}</div>
           </div>
           <button class="sm acc" onclick="plans()">${tr('ترقية لـ PRO', 'Passer à PRO', 'Upgrade to PRO')}</button>
         </div>
@@ -574,7 +585,7 @@ export function planUsageCard() {
       <div class="row">
         <div>
           <strong style="font-size:15.5px">${tr('باقتك الحالية: الأساسية (مجانية)', 'Plan actuel : Basic (Gratuit)', 'Current plan: Basic (Free)')}</strong>
-          <div class="mut">${tr('25 فاتورة/شهر · 20 عميل · 20 منتج · أصناف وأقساط متعددة', '25 factures/mois · 20 clients · 20 produits · multi-articles & acomptes', '25 invoices/mo · 20 clients · 20 products · multi-item & partials')}</div>
+          <div class="mut">${tr('25 فاتورة/شهر · 20 زبون · 20 منتج · أصناف وأقساط متعددة', '25 factures/mois · 20 clients · 20 produits · multi-articles & acomptes', '25 invoices/mo · 20 clients · 20 products · multi-item & partials')}</div>
         </div>
         <button class="sm acc" onclick="plans()">${tr('الباقات (من 600)', 'Offres (dès 600)', 'Plans (from 600)')}</button>
       </div>
@@ -615,7 +626,7 @@ export function plansComparisonHTML(inModal = true) {
   const curTier = getPlanTier();
   const rows = [
     [tr('الفواتير شهريًا', 'Factures / mois', 'Invoices / mo'), `${LIMITS.invoicesPerMonth}`, tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)'), tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)')],
-    [tr('العملاء والمنتجات', 'Clients & produits', 'Clients & products'), `${LIMITS.clients} / ${LIMITS.services}`, tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)'), tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)')],
+    [tr('الزبناء والمنتجات', 'Clients & produits', 'Clients & products'), `${LIMITS.clients} / ${LIMITS.services}`, tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)'), tr('بلا حدود (∞)', 'Illimité (∞)', 'Unlimited (∞)')],
     [tr('التقارير والأرباح', 'Rapports & profits', 'Profit reports'), '—', '✓', '✓'],
     [tr('Excel + نسخ احتياطي', 'Excel + sauvegarde', 'Excel + backup'), '—', '✓', '✓'],
     [tr('تذكير واتساب اليدوي', 'Rappel WhatsApp manuel', 'Manual WA reminder'), '✓', '✓', '✓'],
@@ -649,7 +660,7 @@ export function plansComparisonHTML(inModal = true) {
         <p class="mut" style="margin:6px 0 10px">${tr('للبدء وتجربة التطبيق مجانًا، مع شهر مجاني كامل لمزايا Pro.', 'Pour démarrer gratuitement, avec 1 mois gratuit complet de Pro.', 'Start free with all essentials plus 1 full free month of Pro.')}</p>
         <ul class="plan-list">
           <li><strong>${tr(`${LIMITS.invoicesPerMonth} فاتورة في الشهر`, `${LIMITS.invoicesPerMonth} factures / mois`, `${LIMITS.invoicesPerMonth} invoices / month`)}</strong></li>
-          <li><strong>${tr(`${LIMITS.clients} عميل و ${LIMITS.services} منتج`, `${LIMITS.clients} clients et ${LIMITS.services} produits`, `${LIMITS.clients} clients & ${LIMITS.services} products`)}</strong></li>
+          <li><strong>${tr(`${LIMITS.clients} زبون و ${LIMITS.services} منتج`, `${LIMITS.clients} clients et ${LIMITS.services} produits`, `${LIMITS.clients} clients & ${LIMITS.services} products`)}</strong></li>
           <li><strong>${tr('فواتير متعددة الأصناف + دفع جزئي متعدد', 'Multi-articles + paiements partiels multiples', 'Multi-item + multiple partial payments')}</strong></li>
           <li><strong>${t('trial_banner_cta')}</strong></li>
         </ul>
@@ -659,7 +670,7 @@ export function plansComparisonHTML(inModal = true) {
         <div class="row">
           <div>
             <strong style="font-size:18px;display:block">${tr('باقة التاجر (Starter)', 'Forfait Commerçant (Starter)', 'Merchant Plan (Starter)')}</strong>
-            <div id="starterPriceDisplay" style="color:var(--pri);font-weight:800;font-size:16.5px;margin-top:2px">${esc(isAnnual ? starterAnnualText() : starterMonthlyText())}</div>
+            <div id="starterPriceDisplay" class="pri-val" style="font-weight:800;font-size:16.5px;margin-top:2px">${esc(isAnnual ? starterAnnualText() : starterMonthlyText())}</div>
             <div id="starterPriceNote" class="mut" style="font-size:12px">${isAnnual
               ? tr('توفّر شهرين مجاناً مقارنة بالاشتراك الشهري', '2 mois offerts par rapport au tarif mensuel', 'Save 2 months free compared to monthly')
               : tr('أو 6,000 أوقية / سنة (شهران مجاناً)', 'Ou 6,000 MRU / an (2 mois offerts)', 'Or 6,000 MRU / year (2 months free)')}</div>
@@ -668,11 +679,11 @@ export function plansComparisonHTML(inModal = true) {
         </div>
         <p class="mut" style="margin:8px 0 10px">${tr('كل أدوات إدارة المحل والحسابات بلا قيود بسعر مناسب — بدون ذكاء اصطناعي.', 'Tous les outils boutique sans limites à petit prix — sans IA.', 'All unlimited shop & accounting tools at a budget price — without AI.')}</p>
         <ul class="plan-list">
-          <li><strong>${tr('فواتير وعملاء ومنتجات غير محدودة (∞)', 'Factures, clients et produits illimités (∞)', 'Unlimited invoices, clients & products (∞)')}</strong></li>
+          <li><strong>${tr('فواتير وزبناء ومنتجات غير محدودة (∞)', 'Factures, clients et produits illimités (∞)', 'Unlimited invoices, clients & products (∞)')}</strong></li>
           <li><strong>${tr('التقارير والأرباح والمصروفات', 'Rapports, bénéfices et dépenses', 'Reports, profits & expenses')}</strong></li>
           <li><strong>${tr('تصدير Excel + نسخ احتياطي (JSON)', 'Export Excel + sauvegarde (JSON)', 'Excel export + backup (JSON)')}</strong></li>
           <li><strong>${tr('تذكير واتساب اليدوي + إزالة علامة رواج', 'Rappel WhatsApp manuel + retrait marque Rawaj', 'Manual WhatsApp reminder + remove Rawaj watermark')}</strong></li>
-          <li class="locked">${tr('بدون وكيل واتساب التلقائي ومزايا الذكاء الاصطناعي', 'Sans Agent WhatsApp auto ni outils IA', 'Without WhatsApp AI Agent & AI assistants')}</li>
+          <li class="locked">${tr('وكيل واتساب التلقائي ومزايا الذكاء الاصطناعي (في Pro)', 'Agent WhatsApp auto & outils IA (inclus dans Pro)', 'WhatsApp AI Agent & AI assistants (in Pro)')}</li>
         </ul>
         <div class="row-start mt-2" style="flex-direction:column;align-items:stretch">
           ${curTier === 'starter'
@@ -695,7 +706,7 @@ export function plansComparisonHTML(inModal = true) {
         <div class="row">
           <div>
             <strong style="font-size:19px;display:block">${tr('الباقة الاحترافية (Pro)', 'Plan Professionnel (Pro)', 'Pro Plan')}</strong>
-            <div id="proPriceDisplay" style="color:var(--pri);font-weight:800;font-size:17px;margin-top:2px">${esc(isAnnual ? proAnnualText() : proMonthlyText())}</div>
+            <div id="proPriceDisplay" class="pri-val" style="font-weight:800;font-size:17px;margin-top:2px">${esc(isAnnual ? proAnnualText() : proMonthlyText())}</div>
             <div id="proPriceNote" class="mut" style="font-size:12px">${isAnnual
               ? tr('توفّر شهرين مجاناً مقارنة بالاشتراك الشهري', '2 mois offerts par rapport au tarif mensuel', 'Save 2 months free compared to monthly')
               : tr('أو 11,000 أوقية / سنة (شهران مجاناً)', 'Ou 11,000 MRU / an (2 mois offerts)', 'Or 11,000 MRU / year (2 months free)')}</div>

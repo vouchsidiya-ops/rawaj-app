@@ -87,13 +87,13 @@ export function invCard(v) {
   let footMeta = '';
   let primaryBtn = '';
   if (v.draft) {
-    footMeta = `${t('status_draft')} · ${v.due}`;
+    footMeta = `${t('status_draft')} · <bdi dir="ltr">${v.due}</bdi>`;
     primaryBtn = `<button type="button" class="sm p" onclick="issue('${esc(v.n)}')">${t('btn_issue')}</button>`;
   } else if (rAmt > 0) {
-    footMeta = `${t('remaining_lbl')}: <strong class="overdue"><bdi>${f(rAmt)}</bdi></strong> · ${v.due}`;
+    footMeta = `${t('remaining_lbl')}: <strong class="overdue"><bdi>${f(rAmt)}</bdi></strong> · <bdi dir="ltr">${v.due}</bdi>`;
     primaryBtn = `<button type="button" class="sm acc" onclick="payForm('${esc(v.n)}','partial')">${t('btn_collect')}</button>`;
   } else {
-    footMeta = `<span class="paid" style="font-weight:700">${t('status_paid')}</span> · ${v.due}`;
+    footMeta = `<span class="paid" style="font-weight:700">${t('status_paid')}</span> · <bdi dir="ltr">${v.due}</bdi>`;
     primaryBtn = `<button type="button" class="sm" onclick="show('${esc(v.n)}')">${t('btn_receipt')}</button>`;
   }
 
@@ -103,7 +103,7 @@ export function invCard(v) {
         <div class="fin-avatar ${s}">${ico(s === 'paid' ? 'check' : 'receipt', 19)}</div>
         <div class="fin-body">
           <strong class="fin-title">${esc(clientName(v.c))}</strong>
-          <div class="fin-sub">${esc(v.n)} · ${esc(pn(v))}</div>
+          <div class="fin-sub"><bdi dir="ltr">${esc(v.n)}</bdi> · ${esc(pn(v))}</div>
         </div>
         <div class="fin-end">
           <strong class="fin-amt"><bdi>${f(v.t)}</bdi></strong>
@@ -180,12 +180,12 @@ export function list() {
   ];
 
   return `
-    <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">
-      <div class="search-box" style="flex:1 1 215px;margin:0;min-width:0">
+    <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:nowrap">
+      <div class="search-box" style="flex:1;margin:0;min-width:0">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
         <input type="search" value="${esc(S.invSearch)}" placeholder="${esc(t('search_inv_or_client'))}" aria-label="${esc(t('search_inv_or_client'))}" oninput="searchInv(this.value)">
       </div>
-      <select aria-label="${esc(tr('ترتيب', 'Trier', 'Sort'))}" onchange="setInvSort(this.value)" style="flex:0 1 auto;width:auto;min-width:110px;max-width:150px;margin:0;background:var(--surface)">
+      <select aria-label="${esc(tr('ترتيب', 'Trier', 'Sort'))}" onchange="setInvSort(this.value)" style="width:auto;min-width:108px;max-width:140px;margin:0;background:var(--surface);flex-shrink:0">
         <option value="newest" ${curSort === 'newest' ? 'selected' : ''}>${t('sort_newest')}</option>
         <option value="status" ${curSort === 'status' ? 'selected' : ''}>${t('sort_status')}</option>
         <option value="due_soon" ${curSort === 'due_soon' ? 'selected' : ''}>${t('sort_due_soon')}</option>
@@ -677,7 +677,7 @@ export function addInv(e) {
   const qcName = (form.qc_name?.value || '').trim();
   let qcPhone = (form.qc_phone?.value || '').replace(/\D/g, '');
   if (qcPhone.length === 8) qcPhone = '222' + qcPhone;
-  if (isQuickClient && !qcName) return toast(tr('اكتب اسم العميل أولًا', 'Entrez le nom du client d’abord', 'Enter the client name first'));
+  if (isQuickClient && !qcName) return toast(tr('اكتب اسم الزبون أولًا', 'Entrez le nom du client d’abord', 'Enter the client name first'));
 
   const dueDate = form.due?.value || day(7);
   const mode = editNum ? 'draft' : (form.inv_mode?.value || 'unpaid');
@@ -768,7 +768,7 @@ export function addInv(e) {
   };
 
   run(async () => {
-    // Auto-create quick client if user chose "+ عميل جديد سريع"
+    // Auto-create quick client if user chose "+ زبون جديد سريع"
     let dbClientId = !isQuickClient ? S.C[finalClientIdx]?.[4] : null;
     if (isQuickClient) {
       if (S.DEMO) {
@@ -981,7 +981,7 @@ export function addInv(e) {
 export function dupInv(n) {
   if (!requireStarter(
     tr('تكرار الفواتير بضغطة واحدة', 'Dupliquer une facture en 1 clic', 'Duplicate invoices in 1 tap'),
-    tr('وفر وقتك وكرّر فواتير عملائك المتكررين بضغطة واحدة في باقة التاجر (600 أوقية) أو Pro.', 'Dupliquez vos factures récurrentes en un clic dès Starter (600 MRU).', 'Duplicate recurring invoices in one tap starting from Starter (600 MRU).')
+    tr('وفر وقتك وكرّر فواتير زبنائك المتكررين بضغطة واحدة في باقة التاجر (600 أوقية) أو Pro.', 'Dupliquez vos factures récurrentes en un clic dès Starter (600 MRU).', 'Duplicate recurring invoices in one tap starting from Starter (600 MRU).')
   )) return;
   const v = get(n);
   if (!v) return;
@@ -1135,7 +1135,7 @@ export function payForm(n, initialMode = 'partial') {
     <div class="row-start" style="gap:10px;margin-bottom:10px">
       <span class="set-ico acc">${ico('wallet', 20)}</span>
       <div>
-        <h2 style="margin:0">${t('btn_collect')} · ${esc(n)}</h2>
+        <h2 style="margin:0">${t('btn_collect')} · <bdi dir="ltr">${esc(n)}</bdi></h2>
         <div class="mut">${esc(clientName(v.c))}</div>
       </div>
     </div>
@@ -1190,11 +1190,13 @@ export function payForm(n, initialMode = 'partial') {
 
       <div id="payDupWarn" class="mro-warn" hidden></div>
 
-      <button type="submit" id="paySubmitBtn" class="p mt-2" style="width:100%">${tr('تأكيد تسجيل الدفعة', 'Confirmer le paiement', 'Confirm payment')}</button>
+      <button type="submit" id="paySubmitBtn" class="p mt-2" style="width:100%">${t('btn_collect')}</button>
     </form>
   `);
   updatePayRem(r, tot, alreadyPaid);
-  if (isPartial) document.getElementById('payAmtInput')?.focus();
+  const dlgEl = document.getElementById('dlg');
+  if (dlgEl) dlgEl.scrollTop = 0;
+  if (isPartial) document.getElementById('payAmtInput')?.focus({ preventScroll: true });
 }
 
 export function setPayAmt(val, r, tot, alreadyPaid) {
@@ -1214,7 +1216,7 @@ export function setPayMode(mode, r, tot, alreadyPaid, btn) {
   } else {
     inp.value = '';
     inp.placeholder = tr(`أدخل جزءًا من ${r}`, `Montant partiel (max ${r})`, `Partial amount (max ${r})`);
-    inp.focus();
+    inp.focus({ preventScroll: true });
   }
   updatePayRem(r, tot, alreadyPaid);
 }
@@ -1240,7 +1242,7 @@ export function updatePayRem(r, tot = r, alreadyPaid = 0) {
   if (btn) {
     btn.textContent = val > 0
       ? `${t('btn_collect')} ${f(val)} · ${payMethodLabel(methodKey)} ✓`
-      : t('paid_now_lbl');
+      : t('btn_collect');
   }
 }
 
@@ -1332,7 +1334,7 @@ export function delPay(n, payIdx, btn) {
 export function sendReceiptWa(n) {
   if (!requireStarter(
     tr('إرسال إيصال استلام رسمي عبر واتساب', 'Envoyer un reçu officiel WhatsApp', 'Send official WhatsApp receipt'),
-    tr('أرسل إيصالات استلام احترافية لعملائك فور كل دفعة لزيادة الثقة — متاحة في باقة التاجر (600 أوقية) وPro.', 'Envoyez des reçus professionnels sur WhatsApp dès Starter (600 MRU).', 'Send professional payment receipts via WhatsApp starting from Starter (600 MRU).')
+    tr('أرسل إيصالات استلام احترافية لزبنائك فور كل دفعة لزيادة الثقة — متاحة في باقة التاجر (600 أوقية) وPro.', 'Envoyez des reçus professionnels sur WhatsApp dès Starter (600 MRU).', 'Send professional payment receipts via WhatsApp starting from Starter (600 MRU).')
   )) return;
   const v = get(n);
   const receiptMsg = [
@@ -1349,7 +1351,7 @@ export function sendReceiptWa(n) {
 export function sendQuoteWa(n) {
   if (!requireStarter(
     tr('إرسال عرض سعر عبر واتساب', 'Envoyer un devis via WhatsApp', 'Send quote via WhatsApp'),
-    tr('حوّل مسوداتك إلى عروض أسعار أنيقة جاهزة للإرسال لعملائك عبر واتساب في باقة التاجر (600 أوقية) أو Pro.', 'Envoyez vos brouillons en devis WhatsApp dès Starter (600 MRU).', 'Turn drafts into quotes ready for WhatsApp starting from Starter (600 MRU).')
+    tr('حوّل مسوداتك إلى عروض أسعار أنيقة جاهزة للإرسال لزبنائك عبر واتساب في باقة التاجر (600 أوقية) أو Pro.', 'Envoyez vos brouillons en devis WhatsApp dès Starter (600 MRU).', 'Turn drafts into quotes ready for WhatsApp starting from Starter (600 MRU).')
   )) return;
   const v = get(n);
   const items = (v.items && v.items.length) ? v.items : [{ description: pn(v), unit_price: v.t }];
@@ -1387,9 +1389,9 @@ export function show(n) {
     ${invHead()}
     <div class="row">
       <div>
-        <strong style="font-size:18px">${tr('فاتورة', 'Facture', 'Invoice')} ${esc(n)}</strong>
+        <strong style="font-size:18px">${tr('فاتورة', 'Facture', 'Invoice')} <bdi dir="ltr">${esc(n)}</bdi></strong>
         <div class="mut">${esc(clientName(v.c))} · <bdi>${esc(clientWa(v.c))}</bdi></div>
-        <div class="mut">${t('due_lbl')}: ${v.due}</div>
+        <div class="mut">${t('due_lbl')}: <bdi dir="ltr">${v.due}</bdi></div>
       </div>
       <span class="tag ${s}">${statusLabel(s)}</span>
     </div>
@@ -1398,21 +1400,21 @@ export function show(n) {
 
     <table class="mt-2">
       <thead>
-        <tr><th>${t('product_lbl')}</th><th style="text-align:end">${t('price_lbl')}</th></tr>
+        <tr><th>${t('product_lbl')}</th><th style="text-align:end;white-space:nowrap">${t('price_lbl')}</th></tr>
       </thead>
       <tbody>
-        ${items.map(it => `<tr><td>${esc(it.description)}</td><td style="text-align:end">${f(it.unit_price)}</td></tr>`).join('')}
-        <tr><td><strong>${t('total_lbl')}</strong></td><td style="text-align:end"><strong>${f(v.t)}</strong></td></tr>
+        ${items.map(it => `<tr><td>${esc(it.description)}</td><td style="text-align:end;white-space:nowrap"><bdi>${f(it.unit_price)}</bdi></td></tr>`).join('')}
+        <tr><td><strong>${t('total_lbl')}</strong></td><td style="text-align:end;white-space:nowrap"><strong><bdi>${f(v.t)}</bdi></strong></td></tr>
         ${v.pay.map((p, idx) => `
           <tr>
             <td class="paid">
-              ${p.d} · ${payMethodLabel(p.m)} ${esc(p.r)}
+              <bdi dir="ltr">${p.d}</bdi> · ${payMethodLabel(p.m)} ${esc(p.r)}
               <button type="button" class="del-inline noprint" onclick="delPay('${n}',${idx},this)">${t('btn_delete')}</button>
             </td>
-            <td class="paid" style="text-align:end">- ${f(p.a)}</td>
+            <td class="paid" style="text-align:end;white-space:nowrap"><bdi dir="ltr">- ${f(p.a)}</bdi></td>
           </tr>
         `).join('')}
-        <tr><td><strong>${t('remaining_lbl')}</strong></td><td style="text-align:end"><strong class="${rem(v) > 0 && !v.draft ? 'overdue' : 'paid'}">${f(rem(v))}</strong></td></tr>
+        <tr><td><strong>${t('remaining_lbl')}</strong></td><td style="text-align:end;white-space:nowrap"><strong class="${rem(v) > 0 && !v.draft ? 'overdue' : 'paid'}"><bdi>${f(rem(v))}</bdi></strong></td></tr>
       </tbody>
     </table>
 

@@ -1,5 +1,5 @@
 import { S, isPro, isStarter, hasBusinessTier, run, resetApp, brand, getOwnerName, getLoginWhatsApp, getBrandIdentity, getOwnerInitials, avatarBadgeHTML, BRAND_PRESETS } from '../state.js';
-import { isOfflineNow, enqueueOfflineAction, clearOfflineWorkspace } from '../offline.js';
+import { isOfflineNow, enqueueOfflineAction, clearOfflineWorkspace, mergePreservingLockedTransferKeys } from '../offline.js';
 import { esc, f, L, PAYK, payKeyLabel, open_, fail, ok, sum, toast, SITE_URL, APP_VERSION, getApiBase, apiUrl, pwInput, IMG_OK, compressAvatarFile, svgToPngDataUrl } from '../utils.js';
 import { t, tr, getLang, statusLabel } from '../i18n.js';
 import { ico } from '../icons.js';
@@ -32,7 +32,7 @@ function getSubscriptionExpiryLabel() {
   if (S.ADM) return tr('حساب إدارة دائم', 'Compte Admin', 'Admin account');
   if (S.BZ?._pro_expires_at) {
     const dt = String(S.BZ._pro_expires_at).slice(0, 10);
-    if (dt) return dt;
+    if (dt) return `\u2066${dt}\u2069`;
   }
   if (isPro() || isStarter()) return tr('مفعّل (بدون تاريخ انتهاء محدد)', 'Actif (sans date limite)', 'Active (no fixed expiry)');
   const trial = getTrialStatus();
@@ -42,7 +42,7 @@ function getSubscriptionExpiryLabel() {
     if (Number.isFinite(startMs)) {
       const days = Number(S.BZ?._trial_days || TRIAL_DAYS) || TRIAL_DAYS;
       const endDate = new Date(startMs + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      return `${endDate} (${tr('الشهر المجاني', 'mois gratuit', 'free month')})`;
+      return `\u2066${endDate}\u2069 (${tr('الشهر المجاني', 'mois gratuit', 'free month')})`;
     }
   }
   if (trial.active && !trial.started) {
@@ -355,9 +355,12 @@ export function saveOwnerProfile(e) {
       brand();
       return;
     }
-    const upd = { transfer_accounts: nextBz };
+    const { data: freshWs } = await S.db.from('workspaces').select('transfer_accounts').eq('id', S.WS).single();
+    const safeTa = mergePreservingLockedTransferKeys(freshWs?.transfer_accounts, nextBz);
+    const upd = { transfer_accounts: safeTa };
     if (!S.ADM && cleanShop) upd.name = cleanShop;
     ok(await S.db.from('workspaces').update(upd).eq('id', S.WS));
+    S.BZ = safeTa;
     try {
       await S.db.auth.updateUser({
         data: { owner_name: cleanOwner, shop_name: cleanShop, ...(cleanPhone ? { whatsapp: cleanPhone } : {}) }
@@ -375,7 +378,7 @@ export function siteLinkModal() {
     <h2>${t('brand')}</h2>
     <p class="mut">${t('slogan')}</p>
     <div class="row mt-1" style="background:var(--surface-2);padding:10px 12px;border-radius:12px">
-      <a href="${esc(url)}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none;flex:1">${t('brand')} — <bdi dir="ltr" style="font-weight:600;font-size:13px">${esc(url)}</bdi></a>
+      <a href="${esc(url)}" target="_blank" rel="noopener" class="pri-val" style="font-weight:800;text-decoration:none;flex:1">${t('brand')} — <bdi dir="ltr" style="font-weight:600;font-size:13px">${esc(url)}</bdi></a>
     </div>
     <div class="row-start mt-2">
       <a class="btn p" target="_blank" rel="noopener" href="${esc(url)}">${t('brand')}</a>
@@ -443,7 +446,7 @@ export function more() {
 export function exportBackup() {
   if (!requireStarter(
     tr('النسخ الاحتياطي الكامل (JSON)', 'Sauvegarde complète (JSON)', 'Full Backup (JSON)'),
-    tr('احفظ نسخة احتياطية كاملة من عملائك وفواتيرك ومصروفاتك على جهازك بضغطة زر في باقة التاجر (600 أوقية) أو Pro.', 'Sauvegardez tous vos clients, factures et dépenses en un clic dès le Forfait Commerçant (600 MRU).', 'Save a full backup of your clients, invoices, and expenses in one click starting from Starter (600 MRU).')
+    tr('احفظ نسخة احتياطية كاملة من زبنائك وفواتيرك ومصروفاتك على جهازك بضغطة زر في باقة التاجر (600 أوقية) أو Pro.', 'Sauvegardez tous vos clients, factures et dépenses en un clic dès le Forfait Commerçant (600 MRU).', 'Save a full backup of your clients, invoices, and expenses in one click starting from Starter (600 MRU).')
   )) return;
 
   const safeAccounts = Object.fromEntries(
@@ -500,7 +503,10 @@ export function saveBiz(e) {
       enqueueOfflineAction(S.WS, 'update_biz', { transferAccounts: x });
       return;
     }
-    ok(await S.db.from('workspaces').update({ transfer_accounts: x }).eq('id', S.WS));
+    const { data: freshWs } = await S.db.from('workspaces').select('transfer_accounts').eq('id', S.WS).single();
+    const safeTa = mergePreservingLockedTransferKeys(freshWs?.transfer_accounts, x);
+    ok(await S.db.from('workspaces').update({ transfer_accounts: safeTa }).eq('id', S.WS));
+    S.BZ = safeTa;
   }, offlineMode ? tr('تم حفظ حسابات الدفع بدون إنترنت وستُزامَن تلقائيًا ✓', 'Comptes enregistrés hors ligne (sync auto) ✓', 'Payment accounts saved offline (auto-sync ready) ✓') : null);
 }
 
@@ -831,11 +837,11 @@ export function accounts() {
       <div class="row-start">
         <div class="tile-3d"><img src="assets/ico-clients.jpg" alt=""></div>
         <div>
-          <h2 style="margin:0">${tr('إدارة حسابات العملاء', 'Gestion des comptes', 'Client Accounts')} (${S.A.length})</h2>
+          <h2 style="margin:0">${tr('إدارة حسابات الزبناء', 'Gestion des comptes', 'Client Accounts')} (${S.A.length})</h2>
           <div class="mut">${proCount} PRO · ${starterCount} ${tr('تاجر (600)', 'Starter', 'Starter')} · ${trialCount} ${tr('عرض مجاني', 'essais', 'trials')} · ${newCount} ${tr('تسجيل جديد', 'nouveaux', 'new')} · ${f(totalVol)}</div>
         </div>
       </div>
-      <button class="p" onclick="accForm()">+ ${tr('حساب عميل', 'Nouveau compte', 'New account')}</button>
+      <button class="p" onclick="accForm()">+ ${tr('حساب زبون', 'Nouveau compte', 'New account')}</button>
     </div>
 
     <div class="filter-bar">
@@ -1043,7 +1049,7 @@ function pwBlock() {
 }
 
 export function accForm() {
-  open_(`<h2>${tr('حساب عميل جديد', 'Nouveau compte client', 'New Client Account')}</h2><form onsubmit="adminCall(event,{action:'create'})"><label>${t('shop_name_lbl')}<input name="name" required></label><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩۰-۹ ]{8,16}" required></label><label>${tr('البريد الإلكتروني (اختياري)', 'E-mail (optionnel)', 'Email (optional)')}<input name="email" type="email" dir="ltr" placeholder="${esc(tr('اختياري', 'Optionnel', 'Optional'))}"></label>${pwBlock()}<button class="p">${tr('إنشاء الحساب', 'Créer le compte', 'Create Account')}</button></form>`);
+  open_(`<h2>${tr('حساب زبون جديد', 'Nouveau compte client', 'New Client Account')}</h2><form onsubmit="adminCall(event,{action:'create'})"><label>${t('shop_name_lbl')}<input name="name" required></label><label>${t('phone_lbl')}<input name="wa" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩۰-۹ ]{8,16}" required></label><label>${tr('البريد الإلكتروني (اختياري)', 'E-mail (optionnel)', 'Email (optional)')}<input name="email" type="email" dir="ltr" placeholder="${esc(tr('اختياري', 'Optionnel', 'Optional'))}"></label>${pwBlock()}<button class="p">${tr('إنشاء الحساب', 'Créer le compte', 'Create Account')}</button></form>`);
 }
 
 function normAdminWa(raw) {

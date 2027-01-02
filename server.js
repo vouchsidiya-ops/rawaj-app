@@ -331,7 +331,7 @@ async function createRawajOrderInvoice({ sb, workspaceId, customerPhone, custome
       .from('clients')
       .insert({
         workspace_id: workspaceId,
-        name: (customerName || 'عميل واتساب').slice(0, 80),
+        name: (customerName || 'زبون واتساب').slice(0, 80),
         whatsapp: phone,
         business: 'طلب عبر واتساب',
         notes: 'أُنشئ تلقائيًا بواسطة وكيل واتساب'
@@ -874,7 +874,7 @@ export function createApp(opts = {}) {
               paymentRef: latestPay ? formatPaymentRefBadge(latestPay) : '',
               items: itemsArr.map(i => i.description).join(' + '),
               rawItems: itemsArr,
-              customerName: customerName || 'عميل واتساب',
+              customerName: customerName || 'زبون واتساب',
               customerPhone
             };
             const existingIdx = customerInvoices.findIndex(x => x.number === row.number);
@@ -962,7 +962,7 @@ export function createApp(opts = {}) {
     }
 
     if (!effectiveBody && !finalImageBase64) return null;
-    const loggedBody = effectiveBody || '[صورة من العميل]';
+    const loggedBody = effectiveBody || '[صورة من الزبون]';
 
     // 3. Log incoming message & load conversation history
     let history = getChatMemory(ws.id, customerPhone);
@@ -1079,7 +1079,7 @@ export function createApp(opts = {}) {
             invoiceNumber: matchedInv.number,
             date: matchedInv.date || today,
             dueDate: matchedInv.due_date || today,
-            customerName: matchedInv.customerName || customerName || 'عميل واتساب',
+            customerName: matchedInv.customerName || customerName || 'زبون واتساب',
             customerPhone,
             items: matchedInv.rawItems || [{ description: matchedInv.items || 'طلب', unit_price: matchedInv.total }],
             total: matchedInv.total,
@@ -1095,7 +1095,7 @@ export function createApp(opts = {}) {
           await appendOwnerAlert(db || sb, ws, {
             type: 'bankily_manual_confirm',
             customer_phone: customerPhone,
-            customer_name: customerName || 'عميل واتساب',
+            customer_name: customerName || 'زبون واتساب',
             invoice_number: matchedInv.number,
             amount: bankilyResult.amount,
             reference: bankilyResult.reference,
@@ -1126,7 +1126,7 @@ export function createApp(opts = {}) {
         await appendOwnerAlert(db || sb, ws, {
           type: 'bankily_draft',
           customer_phone: customerPhone,
-          customer_name: customerName || 'عميل واتساب',
+          customer_name: customerName || 'زبون واتساب',
           amount: bankilyResult.amount,
           reference: bankilyResult.reference,
           invoice_number: createdInvoice?.number || '',
@@ -1138,7 +1138,7 @@ export function createApp(opts = {}) {
           type: 'bankily_rejected',
           reason: bankilyResult.reason,
           customer_phone: customerPhone,
-          customer_name: customerName || 'عميل واتساب',
+          customer_name: customerName || 'زبون واتساب',
           amount: bankilyResult.amount || 0,
           reference: bankilyResult.reference || '',
           message: `إيصال بانكيلي يحتاج مراجعة (${bankilyResult.reason}) من ${customerName || customerPhone}`
@@ -1157,11 +1157,11 @@ export function createApp(opts = {}) {
         await appendOwnerAlert(db || sb, ws, {
           type: 'out_of_stock',
           customer_phone: customerPhone,
-          customer_name: customerName || 'عميل واتساب',
+          customer_name: customerName || 'زبون واتساب',
           product: u.name,
           requested_qty: u.requestedQty,
           available_qty: u.availableQty,
-          message: `العميل طلب «${u.name}» (الكمية: ${u.requestedQty}) والمتوفر ${u.availableQty} فقط.`
+          message: `الزبون طلب «${u.name}» (الكمية: ${u.requestedQty}) والمتوفر ${u.availableQty} فقط.`
         });
       } else {
         const orderTotal = aiRes.verifiedItems.reduce((a, b) => a + Number(b.unit_price || 0), 0);
@@ -1188,7 +1188,7 @@ export function createApp(opts = {}) {
           invoiceNumber: invNum,
           date: today,
           dueDate: todayISO(3),
-          customerName: customerName || 'عميل واتساب',
+          customerName: customerName || 'زبون واتساب',
           customerPhone,
           items: aiRes.verifiedItems,
           total: orderTotal,
@@ -1208,7 +1208,7 @@ export function createApp(opts = {}) {
           paymentStatus: isDraftOrder ? 'draft' : 'unpaid',
           items: aiRes.verifiedItems.map(i => i.description).join(' + '),
           rawItems: aiRes.verifiedItems,
-          customerName: customerName || 'عميل واتساب',
+          customerName: customerName || 'زبون واتساب',
           customerPhone
         });
         const payNums = [
@@ -1226,7 +1226,7 @@ export function createApp(opts = {}) {
         await appendOwnerAlert(db || sb, ws, {
           type: 'out_of_stock',
           customer_phone: customerPhone,
-          customer_name: customerName || 'عميل واتساب',
+          customer_name: customerName || 'زبون واتساب',
           product: aiRes.outOfStockProduct,
           message: `استفسار عن منتج غير متوفر: «${aiRes.outOfStockProduct}» من ${customerName || customerPhone}`
         });
@@ -1242,7 +1242,7 @@ export function createApp(opts = {}) {
             invoiceNumber: target.number,
             date: target.date || today,
             dueDate: target.due_date || todayISO(3),
-            customerName: target.customerName || customerName || 'عميل واتساب',
+            customerName: target.customerName || customerName || 'زبون واتساب',
             customerPhone,
             items: target.rawItems || [{ description: target.items || 'خدمة', unit_price: target.total }],
             total: target.total,
@@ -1563,9 +1563,10 @@ export function createApp(opts = {}) {
     res.json({
       ok: true,
       service: 'rawaj-app',
-      version: 'v52',
+      version: 'v53',
       cors: true,
       starter_plan_supported: true,
+      trial_start_endpoint_supported: true,
       offline_pwa_supported: true,
       whatsapp_qr_supported: true,
       whatsapp_voice_supported: Boolean(aiKey),
@@ -1857,6 +1858,36 @@ export function createApp(opts = {}) {
       return res.json({ ok: true, tier: cleanTier });
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'تعذر تسجيل طلب الاشتراك' });
+    }
+  });
+
+  // DB-lock-safe 1-month Pro free trial activation (uses service_role so merchant client never mutates locked keys directly)
+  app.post('/api/trial/start', async (req, res) => {
+    try {
+      const { workspace_id } = req.body || {};
+      if (!workspace_id) return res.status(400).json({ error: 'workspace_id مطلوب' });
+
+      const { isAdmin, userSb } = await authMember(req, workspace_id);
+      const { ws, db } = await loadWorkspace(getAdminSb(), workspace_id, userSb);
+      if (ws.active === false) return res.status(403).json({ error: 'الحساب موقوف' });
+
+      const trial = evaluateTrial(ws, isAdmin);
+      if (!trial.isTrial) {
+        return res.json({ ok: true, plan: 'pro', trial_started_at: null });
+      }
+      if (trial.expired) {
+        return res.status(403).json({ error: trial.isStarter ? STARTER_NO_AI_MSG : TRIAL_EXPIRED_MSG });
+      }
+      await ensureTrialStarted(ws, db);
+      wsCache.delete(ws.id);
+      return res.json({
+        ok: true,
+        plan: 'basic',
+        trial_started_at: ws.transfer_accounts?._trial_started_at || null,
+        trial_days: trial.days
+      });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || 'تعذر تفعيل التجربة المجانية' });
     }
   });
 
@@ -3062,7 +3093,7 @@ export function createApp(opts = {}) {
         invoiceNumber: invNum,
         date: String(date || todayISO(0)).slice(0, 10),
         dueDate: String(due_date || '').slice(0, 10),
-        customerName: String(customer_name || 'عميل').slice(0, 60),
+        customerName: String(customer_name || 'زبون').slice(0, 60),
         customerPhone: String(customer_phone || '').slice(0, 24),
         items: Array.isArray(items) && items.length ? items : [{ description: 'خدمة', unit_price: Number(truth.total || total || 0) }],
         total: Number(truth.total || total || 0),
@@ -3085,7 +3116,7 @@ export function createApp(opts = {}) {
       let sent = false;
       if (send_to_whatsapp) {
         const cleanPhone = normalizeMrPhoneStrict(customer_phone);
-        if (!cleanPhone) return res.status(400).json({ error: 'رقم واتساب العميل غير صالح' });
+        if (!cleanPhone) return res.status(400).json({ error: 'رقم واتساب الزبون غير صالح' });
         await qrManager.sendDirectToPhone(workspace_id, cleanPhone, {
           text: `فاتورة رقم ${invoiceData.invoiceNumber} من ${invoiceData.shopName} — الإجمالي: ${invoiceData.total.toLocaleString('en-US')} أوقية — ${statusCaption}`,
           imageBuffer: media.imageBuffer,
@@ -3225,7 +3256,7 @@ export function createApp(opts = {}) {
             invoiceNumber: invNum,
             date: String(invoice_data.date || todayISO(0)).slice(0, 10),
             dueDate: String(invoice_data.due_date || '').slice(0, 10),
-            customerName: cleanName || String(invoice_data.customer_name || 'عميل').slice(0, 60),
+            customerName: cleanName || String(invoice_data.customer_name || 'زبون').slice(0, 60),
             customerPhone: phone,
             items: Array.isArray(invoice_data.items) && invoice_data.items.length
               ? invoice_data.items

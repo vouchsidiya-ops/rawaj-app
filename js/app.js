@@ -249,7 +249,7 @@ export function login() {
             </div>
             <h2 style="margin-top:6px;font-size:clamp(22px,4.5vw,30px)">${t('slogan')}</h2>
             <p>${tr(
-              `فواتير فورية، تتبّع العملاء والديون، طرق الدفع Bankily وSedad وMasrvi ونقداً، المخزون والأرباح، والتقارير في مكان واحد. ${t('trial_no_card_note')}`,
+              `فواتير فورية، تتبّع الزبناء والديون، طرق الدفع Bankily وSedad وMasrvi ونقداً، المخزون والأرباح، والتقارير في مكان واحد. ${t('trial_no_card_note')}`,
               `Factures instantanées, suivi des clients et dettes, paiements Bankily, Sedad, Masrvi et espèces, stock et rapports au même endroit. ${t('trial_no_card_note')}`,
               `Instant invoices, clients & debts tracking, Bankily, Sedad, Masrvi & cash payments, inventory, and reports in one place. ${t('trial_no_card_note')}`
             )}</p>
@@ -394,9 +394,9 @@ export function login() {
       ${plansComparisonHTML(false)}
 
       <div class="card mt-2" style="text-align:center">
-        <a href="${SITE_URL}" target="_blank" rel="noopener" style="font-weight:800;color:var(--pri);text-decoration:none">${t('brand')} · <bdi dir="ltr" style="font-weight:700">rawaj-app.onrender.com</bdi></a>
+        <a href="${SITE_URL}" target="_blank" rel="noopener" class="pri-val" style="font-weight:800;text-decoration:none">${t('brand')} · <bdi dir="ltr" style="font-weight:700">rawaj-app.onrender.com</bdi></a>
         <div class="mut" style="margin-top:6px">
-          ${t('contact_support')}: <a href="${esc(supportWaLink())}" target="_blank" rel="noopener" dir="ltr" style="font-weight:700;color:var(--pri);text-decoration:none">${SUPPORT_PHONE_DISPLAY}</a>
+          ${t('contact_support')}: <a href="${esc(supportWaLink())}" target="_blank" rel="noopener" class="pri-val" dir="ltr" style="font-weight:700;text-decoration:none;white-space:nowrap">${SUPPORT_PHONE_DISPLAY}</a>
         </div>
         <div class="mut" style="margin-top:4px;font-size:12px">${tr(`الإصدار ${APP_VERSION}`, `Version ${APP_VERSION}`, `Version ${APP_VERSION}`)}</div>
       </div>
@@ -524,7 +524,7 @@ export function forgotPassForm(stepPhone = '') {
           <input name="whatsapp" type="tel" inputmode="tel" dir="ltr" pattern="[+0-9٠-٩۰-۹ ]{8,16}" required placeholder="46123456">
         </label>
         <p id="resetErr" class="overdue"></p>
-        <button class="acc mt-1" style="width:100%">${ico('whatsapp', 17)}<span>${tr('استعادة عبر واتساب الدعم', 'Réinitialiser via WhatsApp', 'Reset via WhatsApp support')} (${SUPPORT_PHONE_DISPLAY})</span></button>
+        <button class="acc mt-1" style="width:100%;flex-wrap:wrap;white-space:normal">${ico('whatsapp', 17)}<span>${tr('استعادة عبر واتساب الدعم', 'Réinitialiser via WhatsApp', 'Reset via WhatsApp support')} <bdi dir="ltr" style="white-space:nowrap">(${SUPPORT_PHONE_DISPLAY})</bdi></span></button>
       </form>
     `);
     return;
@@ -601,13 +601,13 @@ export async function sendWaResetOtp(e) {
       : (data.error || tr('تعذر إرسال الرمز على واتساب حاليًا.', 'Impossible d’envoyer le code WhatsApp.', 'Could not send WhatsApp code.'));
     if (errEl) errEl.textContent = fallbackErr;
     if (fbBox) {
-      fbBox.innerHTML = `<a class="btn acc" style="width:100%" target="_blank" rel="noopener" href="${esc(data.wa_support_url || supportWaLink())}">${ico('whatsapp', 16)}<span>${t('contact_support')} (${SUPPORT_PHONE_DISPLAY})</span></a>`;
+      fbBox.innerHTML = `<a class="btn acc" style="width:100%;flex-wrap:wrap;white-space:normal" target="_blank" rel="noopener" href="${esc(data.wa_support_url || supportWaLink())}">${ico('whatsapp', 16)}<span>${t('contact_support')} <bdi dir="ltr" style="white-space:nowrap">(${SUPPORT_PHONE_DISPLAY})</bdi></span></a>`;
       fbBox.hidden = false;
     }
   } catch (_) {
     if (errEl) errEl.textContent = tr('تعذر الاتصال بالخادم — تواصل مع الدعم عبر واتساب للاستعادة الفورية.', 'Serveur indisponible — contactez le support sur WhatsApp.', 'Server unavailable — contact support on WhatsApp.');
     if (fbBox) {
-      fbBox.innerHTML = `<a class="btn acc" style="width:100%" target="_blank" rel="noopener" href="${esc(supportWaLink())}">${ico('whatsapp', 16)}<span>${t('contact_support')} (${SUPPORT_PHONE_DISPLAY})</span></a>`;
+      fbBox.innerHTML = `<a class="btn acc" style="width:100%;flex-wrap:wrap;white-space:normal" target="_blank" rel="noopener" href="${esc(supportWaLink())}">${ico('whatsapp', 16)}<span>${t('contact_support')} <bdi dir="ltr" style="white-space:nowrap">(${SUPPORT_PHONE_DISPLAY})</bdi></span></a>`;
       fbBox.hidden = false;
     }
   } finally {
@@ -738,13 +738,14 @@ async function provisionSelfWorkspace(shopName, whatsapp, ownerName = '', avatar
       try {
         const { data: wsRow } = await S.db.from('workspaces').select('transfer_accounts').eq('id', r.data.workspace_id).maybeSingle();
         const curTa = wsRow?.transfer_accounts || {};
-        const patch = {
-          ...curTa,
-          ...(!curTa._trial_started_at ? { _trial_started_at: new Date().toISOString() } : {}),
-          ...(cleanOwner && !curTa._owner_name ? { _owner_name: cleanOwner } : {}),
-          ...(cleanAvatar ? { _avatar: cleanAvatar, _avatar_fit: cleanFit } : {})
-        };
-        if (cleanOwner || cleanAvatar || !curTa._trial_started_at) {
+        const needsOwner = Boolean(cleanOwner && !curTa._owner_name);
+        const needsAvatar = Boolean(cleanAvatar);
+        if (needsOwner || needsAvatar) {
+          const patch = {
+            ...curTa,
+            ...(needsOwner ? { _owner_name: cleanOwner } : {}),
+            ...(needsAvatar ? { _avatar: cleanAvatar, _avatar_fit: cleanFit } : {})
+          };
           await S.db.from('workspaces').update({ transfer_accounts: patch }).eq('id', r.data.workspace_id);
         }
       } catch (_) {}

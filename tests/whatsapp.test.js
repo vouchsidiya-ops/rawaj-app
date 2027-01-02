@@ -19,7 +19,9 @@ import {
   getOfflineQueue,
   enqueueOfflineAction,
   clearOfflineWorkspace,
-  syncOfflineQueue
+  syncOfflineQueue,
+  LOCKED_TRANSFER_ACCOUNT_KEYS,
+  mergePreservingLockedTransferKeys
 } from '../js/offline.js';
 
 const SECRET = 'rawaj-test-encryption-key-32-chars-min';
@@ -305,8 +307,9 @@ test('Express server routes, CORS, static isolation, Training/Invoice-Media/QR g
     assert.equal(typeof hj.whatsapp_otp_configured, 'boolean');
     assert.equal(hj.trial_days, 30);
     assert.equal(hj.monthly_wa_limit, 100);
-    assert.equal(hj.version, 'v52');
+    assert.equal(hj.version, 'v53');
     assert.equal(hj.starter_plan_supported, true);
+    assert.equal(hj.trial_start_endpoint_supported, true);
     assert.equal(hj.offline_pwa_supported, true);
     assert.equal(hj.bankily_verify_supported, true);
     assert.equal(hj.invoice_truth_check_supported, true);
@@ -2571,6 +2574,208 @@ test('v52 Starter Tier (600 MRU / 6,000 MRU, No AI) + Admin Set-Plan + Simplifie
     await new Promise(resolve => srv.close(resolve));
   }
 });
+
+test('v53: terminology rename (بيع سريع / زبون / الزبناء), DB-lock transfer_accounts guard, /api/trial/start, and mobile/dark-mode fixes', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+
+  // 1. Unit test mergePreservingLockedTransferKeys against DB-locked plan/trial keys
+  assert.ok(Array.isArray(LOCKED_TRANSFER_ACCOUNT_KEYS) && LOCKED_TRANSFER_ACCOUNT_KEYS.includes('_plan_tier'));
+  assert.ok(LOCKED_TRANSFER_ACCOUNT_KEYS.includes('_trial_started_at'));
+  const freshLocked = {
+    bankily: '46111111',
+    _plan_tier: 'starter',
+    _trial_started_at: '2026-12-01T00:00:00.000Z',
+    _trial_days: 30,
+    _trial_revoked: true,
+    _pro_expires_at: '2027-01-01T00:00:00.000Z',
+    _pro_payment_request: { ref: 'BK-999' }
+  };
+  const merged = mergePreservingLockedTransferKeys(freshLocked, {
+    bankily: '46999999',
+    sedad: '36123456',
+    _owner_name: 'محمد سالم',
+    _plan_tier: 'pro',
+    _trial_revoked: false,
+    _trial_days: 999,
+    _signup_source: 'tampered'
+  });
+  assert.equal(merged.bankily, '46999999', 'Merchant editable keys must update');
+  assert.equal(merged.sedad, '36123456', 'Merchant editable keys must be added');
+  assert.equal(merged._owner_name, 'محمد سالم', 'Owner profile metadata must update');
+  assert.equal(merged._plan_tier, 'starter', 'Locked _plan_tier must preserve server value');
+  assert.equal(merged._trial_revoked, true, 'Locked _trial_revoked must preserve server value');
+  assert.equal(merged._trial_days, 30, 'Locked _trial_days must preserve server value');
+  assert.equal(merged._trial_started_at, '2026-12-01T00:00:00.000Z');
+  assert.equal(merged._pro_expires_at, '2027-01-01T00:00:00.000Z');
+  assert.deepEqual(merged._pro_payment_request, { ref: 'BK-999' });
+  assert.equal(merged._signup_source, undefined, 'Locked keys absent on server must not be injected by client');
+
+  // 2. Test POST /api/trial/start server endpoint across Basic, idempotent Basic, Starter, Revoked, and Pro workspaces
+  const basicWs = { id: 'ws-v53-basic', name: 'متجر أساسي', plan: 'basic', active: true, transfer_accounts: { bankily: '46000001' } };
+  const starterWs = { id: 'ws-v53-starter', name: 'متجر تاجر', plan: 'basic', active: true, transfer_accounts: { _plan_tier: 'starter', _trial_revoked: true } };
+  const revokedWs = { id: 'ws-v53-revoked', name: 'متجر منتهي', plan: 'basic', active: true, transfer_accounts: { _trial_revoked: true } };
+  const proWs = { id: 'ws-v53-pro', name: 'متجر برو', plan: 'pro', active: true, transfer_accounts: {} };
+  const wsStore = new Map([[basicWs.id, basicWs], [starterWs.id, starterWs], [revokedWs.id, revokedWs], [proWs.id, proWs]]);
+
+  const mockSb = {
+    from(table) {
+      let targetId = null;
+      const q = {
+        select() { return q; },
+        eq(_c, v) { targetId = v; return q; },
+        async single() {
+          if (table === 'workspaces') return { data: wsStore.get(targetId) || null, error: null };
+          return { data: null, error: null };
+        },
+        async maybeSingle() {
+          return q.single();
+        },
+        update(patch) {
+          return {
+            eq: async (_c, id) => {
+              if (table === 'workspaces') {
+                const cur = wsStore.get(id);
+                if (cur) Object.assign(cur, patch);
+              }
+              return { data: null, error: null };
+            }
+          };
+        }
+      };
+      return q;
+    }
+  };
+
+  const app = createApp({
+    serviceSupabaseFactory: () => mockSb,
+    authOverride: async () => ({ user: { id: 'u-v53' }, isAdmin: false, userSb: mockSb })
+  });
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    // 2a. Basic account starts 30-day trial via server endpoint
+    const r1 = await fetch(`${base}/api/trial/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: basicWs.id })
+    });
+    assert.equal(r1.status, 200);
+    const j1 = await r1.json();
+    assert.equal(j1.ok, true);
+    assert.equal(j1.plan, 'basic');
+    assert.equal(j1.trial_days, 30);
+    assert.ok(typeof j1.trial_started_at === 'string' && j1.trial_started_at.length > 10);
+    assert.equal(wsStore.get(basicWs.id).transfer_accounts._trial_started_at, j1.trial_started_at);
+
+    // 2b. Second call is idempotent (preserves original _trial_started_at)
+    const r2 = await fetch(`${base}/api/trial/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: basicWs.id })
+    });
+    assert.equal(r2.status, 200);
+    const j2 = await r2.json();
+    assert.equal(j2.trial_started_at, j1.trial_started_at);
+
+    // 2c. Starter account returns 403 with STARTER_NO_AI_MSG
+    const rStarter = await fetch(`${base}/api/trial/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: starterWs.id })
+    });
+    assert.equal(rStarter.status, 403);
+    assert.equal((await rStarter.json()).error, STARTER_NO_AI_MSG);
+
+    // 2d. Revoked trial returns 403
+    const rRevoked = await fetch(`${base}/api/trial/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: revokedWs.id })
+    });
+    assert.equal(rRevoked.status, 403);
+
+    // 2e. Pro account returns plan='pro' and trial_started_at=null
+    const rPro = await fetch(`${base}/api/trial/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id: proWs.id })
+    });
+    assert.equal(rPro.status, 200);
+    const jPro = await rPro.json();
+    assert.equal(jPro.ok, true);
+    assert.equal(jPro.plan, 'pro');
+    assert.equal(jPro.trial_started_at, null);
+
+    // 3. Invoice SVG renders الزبون and فاتورة مؤكدة (never العميل / فاتورة معتمدة)
+    const svg = buildInvoiceSvg({
+      shopName: 'متجر السلام',
+      invoiceNumber: 'RW-503',
+      date: '2027-01-02',
+      items: [{ description: 'شاحن أصلي', unit_price: 500 }],
+      total: 500,
+      isDraft: false
+    });
+    assert.ok(svg.includes('الزبون'), 'Invoice SVG must use الزبون');
+    assert.ok(svg.includes('زبون واتساب'), 'Default invoice SVG customer fallback must be زبون واتساب');
+    assert.ok(svg.includes('فاتورة مؤكدة'), 'Confirmed invoice SVG badge must use فاتورة مؤكدة');
+    assert.ok(!svg.includes('العميل'), 'Invoice SVG must not contain العميل');
+
+    // 4. Static terminology guard across all user-facing source files (ZERO visible كاشير/عميل/العملاء)
+    const filesToCheck = [
+      'index.html',
+      'manifest.webmanifest',
+      'js/i18n.js',
+      'js/plans.js',
+      'js/app.js',
+      'js/state.js',
+      'js/views/dashboard.js',
+      'js/views/clients.js',
+      'js/views/invoices.js',
+      'js/views/pos.js',
+      'js/views/reports.js',
+      'js/views/services.js',
+      'js/views/assistant.js',
+      'js/views/settings.js',
+      'js/views/whatsapp.js',
+      'lib/invoice-render.js',
+      'lib/invoice-ai.js',
+      'lib/whatsapp-ai.js',
+      'lib/whatsapp-qr.js',
+      'server.js'
+    ];
+    const forbiddenRe = /كاشير|عميل|عملاء|عملائ|عملاؤ/;
+    for (const rel of filesToCheck) {
+      const lines = (await fs.readFile(path.resolve(rel), 'utf8')).split('\n');
+      for (let idx = 0; idx < lines.length; idx++) {
+        const line = lines[idx];
+        if (!forbiddenRe.test(line)) continue;
+        const isAllowedCompat =
+          (rel === 'js/views/pos.js' && line.includes("'زبون نقدي' || c[0] === 'عميل نقدي'")) ||
+          ((rel === 'lib/whatsapp-ai.js' || rel === 'js/views/whatsapp.js') && line.includes('(?:\\s+الزبون|\\s+العميل)?'));
+        assert.ok(isAllowedCompat, `Unexpected old Arabic term in ${rel}:${idx + 1}: ${line.trim()}`);
+      }
+    }
+
+    // 5. Verify v53 version bumps, DB-lock client guards, and mobile/Dark Mode CSS polish
+    const utilsSrc = await fs.readFile(path.resolve('js/utils.js'), 'utf8');
+    assert.ok(utilsSrc.includes("APP_VERSION = 'v53'"), 'js/utils.js must declare v53');
+    const swSrc = await fs.readFile(path.resolve('sw.js'), 'utf8');
+    assert.ok(swSrc.includes("CACHE = 'rawaj-v53'"), 'sw.js must bump cache to rawaj-v53');
+    const plansSrc = await fs.readFile(path.resolve('js/plans.js'), 'utf8');
+    assert.ok(plansSrc.includes("/api/trial/start"), 'plans.js must use /api/trial/start');
+    assert.ok(!plansSrc.includes(".from('workspaces').update"), 'plans.js must not directly update workspaces table');
+    const cssSrc = await fs.readFile(path.resolve('css/styles.css'), 'utf8');
+    assert.ok(cssSrc.includes('.pri-val'), 'styles.css must define .pri-val');
+    assert.ok(cssSrc.includes(':root[data-theme="dark"] .link-btn'), 'styles.css must fix Dark Mode .link-btn');
+    assert.ok(cssSrc.includes(':root[data-theme="dark"] .seg-tabs button.on'), 'styles.css must fix Dark Mode .seg-tabs button.on');
+    assert.ok(cssSrc.includes('.grid.grid-2'), 'styles.css must stack .grid.grid-2 on mobile');
+    assert.ok(cssSrc.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'), 'styles.css must render .tools-strip as 2-col grid on mobile');
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
+
 
 
 
